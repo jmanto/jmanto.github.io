@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cinématique – Mesure de g par la chute libre</title>
+<meta name="claude:search" content="Saisie en direct des mesures d'une expérience de chute libre (distance h, temps t) : graphe de h en fonction de ½t², droite de régression (avec ou sans ordonnée à l'origine), valeur de g avec incertitude, R², résidus et comparaison à la valeur de référence. Mesures conservées dans le navigateur, export CSV et copie pour Excel.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     CANEVAS DES SIMULATIONS WEB (three.js) — Jean-Marie Antonietti, 2026
+     Page de saisie d'expérience (pas de scène 3D) : mesure de g à partir de h et t.
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+
+/* ---------- [À ADAPTER] Règles propres à cette page : champs de saisie et tableau des mesures ---------- */
+.saisie{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+input[type=text]{font:inherit;font-size:20px;color:var(--jaune);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:44px;padding:6px 10px;width:100%;font-variant-numeric:tabular-nums;text-align:right}
+input[type=text]:focus{border-color:var(--acc)}
+input[type=checkbox]{accent-color:var(--acc);width:17px;height:17px;vertical-align:middle;cursor:pointer}
+.chk{display:flex;align-items:center;gap:8px;font-weight:600;cursor:pointer;margin-bottom:12px}
+button.prim{background:var(--acc);border-color:var(--acc);color:#fff}
+.msg{min-height:1.4em;font-size:13px;margin:6px 0 0;color:var(--orange)}
+.tab{max-height:250px;overflow:auto;border:1px solid var(--line);border-radius:6px;background:#22272d}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:14px}
+th{position:sticky;top:0;background:#323842;color:var(--mute);font-weight:600;text-align:right;padding:4px 6px;white-space:nowrap}
+td{text-align:right;padding:3px 6px;border-top:1px solid var(--line)}
+td.c,th.c{text-align:center}
+tr.last td{color:var(--jaune)}
+tr.off td.n{color:var(--mute);text-decoration:line-through}
+.vide{color:var(--mute);text-align:center;padding:10px}
+button.del{min-height:0;width:auto;margin:0;padding:0 6px;font-size:17px;line-height:1;background:none;border:none;color:var(--mute)}
+button.del:hover{color:var(--rose)}
+.duo{display:grid;grid-template-columns:1fr 1fr;gap:0 8px}
+.duo button{font-size:14px}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau : réglages, saisie, tableau des mesures, résultats ---------- -->
+  <aside class="box">
+    <h1>Mesure de g par la chute libre</h1>
+    <div class="row">
+      <label for="selU">Unités de saisie</label>
+      <select id="selU">
+        <option value="m-s">distance en m, temps en s</option>
+        <option value="cm-s">distance en cm, temps en s</option>
+        <option value="m-ms">distance en m, temps en ms</option>
+        <option value="cm-ms">distance en cm, temps en ms</option>
+      </select>
+    </div>
+    <div class="row">
+      <label for="selM">Modèle de régression</label>
+      <select id="selM">
+        <option value="ab">Droite h = g·x + b</option>
+        <option value="a">Droite par l'origine h = g·x</option>
+      </select>
+    </div>
+    <label class="chk"><input type="checkbox" id="chkRef" checked> Afficher la droite de référence</label>
+
+    <h2>Nouvelle mesure</h2>
+    <div class="saisie">
+      <div class="row"><label for="inH" id="labH">Distance h (m)</label><input type="text" id="inH" inputmode="decimal" autocomplete="off" spellcheck="false"></div>
+      <div class="row"><label for="inT" id="labT">Temps t (s)</label><input type="text" id="inT" inputmode="decimal" autocomplete="off" spellcheck="false"></div>
+    </div>
+    <button id="bAdd" class="prim">Ajouter la mesure</button>
+    <p class="msg" id="msg" role="status"></p>
+
+    <h2>Mesures</h2>
+    <div class="tab">
+      <table>
+        <thead><tr><th>n°</th><th id="thH">h (m)</th><th id="thT">t (s)</th><th>½t² (s²)</th><th class="c" title="Utilisée dans la régression">✓</th><th></th></tr></thead>
+        <tbody id="tb"></tbody>
+      </table>
+    </div>
+    <div class="duo">
+      <button id="bUndo">Annuler la dernière</button>
+      <button id="bClear">Tout effacer</button>
+      <button id="bCopy">Copier pour Excel</button>
+      <button id="bCsv">Télécharger CSV</button>
+    </div>
+    <button id="bDemo">Charger des données d'exemple</button>
+
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p><p id="l5"></p><p id="l6"></p></div>
+    <p class="hint">Entrée dans le champ distance passe au temps ; Entrée dans le champ temps ajoute la mesure, en gardant la distance pour la répétition suivante. Décocher ✓ exclut une mesure de la régression. Les mesures restent enregistrées dans ce navigateur.</p>
+  </aside>
+
+  <main class="box res" style="--rows:minmax(300px,3fr) minmax(150px,1.2fr) 92px;--rows-m:340px 200px 92px">
+    <div class="fig" id="vG1"><canvas id="cG1"></canvas><div class="cap"><span><b>Distance de chute en fonction de ½t²</b> &nbsp;(pente = g)</span><span class="val" id="eq"></span></div></div>
+    <div class="fig" id="vG2"><canvas id="cG2"></canvas><div class="cap"><span><b>Résidus</b> &nbsp;(écart entre la mesure et la droite)</span><span class="val" id="rms"></span></div></div>
+    <div class="fig" id="vG3"><canvas id="cG3"></canvas></div>
+  </main>
+</div>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// Améliorations de plot2D à reporter dans le canevas (rétrocompatibles) :
+//   opt.mt (marge haute), opt.xfmt / opt.yfmt (format des graduations),
+//   série {marker:'o' | 'oh', r, line:false} pour des points de mesure, séries vides ignorées dans la légende.
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');
+const fr = (x, d) => x.toFixed(d).replace('.', ',');
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1;
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+// opt = {xlim, ylim, xticks, yticks, xlabel, ylabel, mt, xfmt, yfmt,
+//        series:[{x, y, color, label, dash, marker:'o'|'oh', r, line}], vlines:[{x, color, dash}], zero:true}
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = opt.mt ?? 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const defFmt = t => fr(t, Number.isInteger(t) ? 0 : 1), xf = opt.xfmt || defFmt, yf = opt.yfmt || defFmt;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(xf(t), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(yf(t), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    if (s.line !== false) {
+      g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+      s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+    }
+    if (s.marker) {
+      g.setLineDash([]); const r = s.r || 4;
+      s.x.forEach((x, i) => { g.beginPath(); g.arc(X(x), Y(s.y[i]), r, 0, 2 * Math.PI);
+        if (s.marker === 'oh') { g.strokeStyle = s.color; g.lineWidth = 1.5; g.stroke(); } else { g.fillStyle = s.color; g.fill(); } });
+    }
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label && s.x.length)) {
+    const lx = W - mr - 150;
+    if (s.marker && s.line === false) { g.beginPath(); g.arc(lx + 11, ly - 4, s.r || 4, 0, 2 * Math.PI);
+      if (s.marker === 'oh') { g.strokeStyle = s.color; g.lineWidth = 1.5; g.stroke(); } else { g.fillStyle = s.color; g.fill(); } }
+    else { g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke(); g.setLineDash([]); }
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et calculs
+// =====================================================================================
+const G_REF = 9.81;                         // m/s², valeur de référence affichée
+const CLE = 'mesure-g-chute-libre';         // clé de sauvegarde dans le navigateur
+const UNITES = {'m-s':{h:['m', 1], t:['s', 1]}, 'cm-s':{h:['cm', 0.01], t:['s', 1]},
+                'm-ms':{h:['m', 1], t:['ms', 0.001]}, 'cm-ms':{h:['cm', 0.01], t:['ms', 0.001]}};
+const S = {mes:[], last:-1, reg:null};      // mes : [{h (m), t (s), on}]
+
+const U = () => UNITES[$('selU').value];
+const fmtN = x => String(Number(x.toPrecision(4))).replace('.', ',');
+const lireNombre = s => { s = s.trim().replace(',', '.'); return s === '' ? NaN : Number(s); };
+// Valeur ± incertitude, incertitude arrondie à 2 chiffres significatifs
+function fmtU(v, u, unite) {
+  if (!isFinite(u) || u <= 0) return `${fmtN(v)} ${unite}`;
+  const d = Math.min(6, Math.max(0, 1 - Math.floor(Math.log10(u))));
+  return `(${fr(v, d)} ± ${fr(u, d)}) ${unite}`;
+}
+// Graduations « rondes » de 0 à max (pas de 1, 2, 2,5 ou 5 × 10ⁿ)
+function graduations(max, n = 5) {
+  if (!(max > 0)) max = 1;
+  const brut = max / n, p = 10 ** Math.floor(Math.log10(brut)), m = brut / p;
+  const pas = Number(((m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * p).toPrecision(6));
+  const dec = (String(pas).split('.')[1] || '').length, k = Math.ceil(max / pas - 1e-9);
+  const ticks = Array.from({length:k + 1}, (_, i) => Number((i * pas).toFixed(dec)));
+  return {ticks, lim:ticks[ticks.length - 1], fmt:t => fr(t, dec)};
+}
+
+// Régression linéaire par moindres carrés ; origine = true : droite forcée par (0, 0)
+function regression(pts, origine) {
+  const n = pts.length;
+  if (n < (origine ? 1 : 2)) return null;
+  const sum = f => pts.reduce((s, p) => s + f(p), 0);
+  const ym = sum(p => p.y) / n, sst = sum(p => (p.y - ym) ** 2);
+  let a, b = 0, ua = NaN, ub = NaN, ssr;
+  if (origine) {
+    const sxx = sum(p => p.x * p.x); if (!(sxx > 0)) return null;
+    a = sum(p => p.x * p.y) / sxx;
+    ssr = sum(p => (p.y - a * p.x) ** 2);
+    if (n >= 2) ua = Math.sqrt(ssr / (n - 1) / sxx);
+  } else {
+    const xm = sum(p => p.x) / n, sxx = sum(p => (p.x - xm) ** 2);
+    if (!(sxx > 1e-12 * sum(p => p.x * p.x))) return null;          // toutes les distances identiques
+    a = sum(p => (p.x - xm) * (p.y - ym)) / sxx; b = ym - a * xm;
+    ssr = sum(p => (p.y - a * p.x - b) ** 2);
+    if (n >= 3) { const s2 = ssr / (n - 2); ua = Math.sqrt(s2 / sxx); ub = Math.sqrt(s2 * (1 / n + xm * xm / sxx)); }
+  }
+  return {a, b, ua, ub, n, origine, r2:sst > 0 ? 1 - ssr / sst : NaN, rms:Math.sqrt(ssr / n)};
+}
+
+function charger() {
+  try {
+    const d = JSON.parse(localStorage.getItem(CLE) || 'null');
+    if (d && Array.isArray(d.mes)) {
+      S.mes = d.mes.filter(m => m.h > 0 && m.t > 0).map(m => ({h:+m.h, t:+m.t, on:m.on !== false}));
+      if (d.u in UNITES) $('selU').value = d.u;
+      if (d.m === 'a' || d.m === 'ab') $('selM').value = d.m;
+      if (typeof d.ref === 'boolean') $('chkRef').checked = d.ref;
+    }
+  } catch (e) {}
+}
+function sauver() {
+  try { localStorage.setItem(CLE, JSON.stringify({mes:S.mes, u:$('selU').value, m:$('selM').value, ref:$('chkRef').checked})); } catch (e) {}
+}
+
+// =====================================================================================
+// [À ADAPTER] Saisie et tableau
+// =====================================================================================
+function message(txt, err = false) { const m = $('msg'); m.textContent = txt; m.style.color = err ? COL.rose : COL.orange; }
+
+function ajouter() {
+  const u = U(), hs = lireNombre($('inH').value), ts = lireNombre($('inT').value);
+  if (!(hs > 0)) { message('Distance invalide : entrer un nombre positif.', true); $('inH').focus(); return; }
+  if (!(ts > 0)) { message('Temps invalide : entrer un nombre positif.', true); $('inT').focus(); return; }
+  const h = hs * u.h[1], t = ts * u.t[1];
+  S.mes.push({h, t, on:true}); S.last = S.mes.length - 1;
+  const gp = 2 * h / t ** 2;
+  message(gp < 5 || gp > 15 ? `Attention : cette mesure seule donne 2h/t² = ${fmt3(gp)} m/s². Vérifier la saisie ou les unités.` : '');
+  $('inT').value = ''; $('inT').focus();
+  miseAJour();
+}
+
+function majUnites() {
+  const u = U();
+  $('labH').textContent = `Distance h (${u.h[0]})`; $('labT').textContent = `Temps t (${u.t[0]})`;
+  $('thH').textContent = `h (${u.h[0]})`; $('thT').textContent = `t (${u.t[0]})`;
+}
+
+function remplirTableau() {
+  const u = U(), tb = $('tb');
+  if (!S.mes.length) { tb.innerHTML = '<tr><td colspan="6" class="vide">Aucune mesure pour l\'instant</td></tr>'; return; }
+  tb.innerHTML = S.mes.map((m, i) => `<tr class="${i === S.last ? 'last' : ''} ${m.on ? '' : 'off'}">
+    <td>${i + 1}</td><td class="n">${fmtN(m.h / u.h[1])}</td><td class="n">${fmtN(m.t / u.t[1])}</td><td class="n">${fmtN(0.5 * m.t ** 2)}</td>
+    <td class="c"><input type="checkbox" data-i="${i}" ${m.on ? 'checked' : ''} aria-label="Utiliser la mesure ${i + 1}"></td>
+    <td class="c"><button class="del" data-i="${i}" title="Supprimer la mesure ${i + 1}" aria-label="Supprimer la mesure ${i + 1}">×</button></td></tr>`).join('');
+  const r = tb.querySelector('tr.last'); if (r) r.scrollIntoView({block:'nearest'});
+}
+
+function miseAJour() {
+  const pts = S.mes.filter(m => m.on).map(m => ({x:0.5 * m.t ** 2, y:m.h}));
+  S.reg = regression(pts, $('selM').value === 'a');
+  remplirTableau(); calculs(); drawGraphes(); sauver();
+}
+
+function calculs() {
+  const R = S.reg, nOn = S.mes.filter(m => m.on).length;
+  $('l1').textContent = `Mesures utilisées : ${nOn} sur ${S.mes.length}`;
+  for (const id of ['l2', 'l3', 'l4', 'l5', 'l6']) $(id).textContent = '';
+  if (!R) { $('l2').textContent = 'Régression : au moins 2 distances différentes sont nécessaires.'; $('eq').textContent = ''; $('rms').textContent = ''; return; }
+  $('l2').innerHTML = `Pente : g = <span class="val">${fmtU(R.a, R.ua, 'm/s²')}</span>`;
+  $('l3').textContent = R.origine ? 'Ordonnée à l\'origine : fixée à 0' : `Ordonnée à l'origine : b = ${fmtU(R.b * 1000, R.ub * 1000, 'mm')}`;
+  $('l4').textContent = isFinite(R.r2) ? `Coefficient de détermination : R² = ${fr(R.r2, 4)}` : '';
+  const ecart = R.a - G_REF;
+  $('l5').textContent = `Écart à ${fr(G_REF, 2)} m/s² : ${ecart >= 0 ? '+' : '−'}${fr(Math.abs(ecart), 2)} m/s² (${ecart >= 0 ? '+' : '−'}${fr(Math.abs(ecart) / G_REF * 100, 1)} %)`;
+  if (isFinite(R.ua)) {
+    const k = Math.abs(ecart) / R.ua;
+    $('l6').textContent = k <= 2 ? `Compatible avec la référence (écart = ${fr(k, 1)} u)` : `Écart significatif : ${fr(k, 1)} fois l'incertitude u`;
+  } else $('l6').textContent = 'Incertitude : au moins 3 mesures nécessaires' + (R.origine ? ' (2 par l\'origine).' : '.');
+  $('eq').textContent = R.origine ? `h = ${fmtN(R.a)} · ½t²` : `h = ${fmtN(R.a)} · ½t² ${R.b >= 0 ? '+' : '−'} ${fmtN(Math.abs(R.b * 1000))} mm`;
+  $('rms').textContent = `écart quadratique moyen : ${fmt3(R.rms * 1000)} mm`;
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin des graphiques
+// =====================================================================================
+function drawGraphes() {
+  const u = U(), ky = 1 / u.h[1], R = S.reg;
+  const on = S.mes.map((m, i) => ({m, i})).filter(o => o.m.on), off = S.mes.map((m, i) => ({m, i})).filter(o => !o.m.on);
+  const xs = S.mes.map(m => 0.5 * m.t ** 2), hs = S.mes.map(m => m.h);
+  const gx = graduations(xs.length ? Math.max(...xs) * 1.08 : 0.25);
+  const gy = graduations((hs.length ? Math.max(...hs) * 1.08 : 1) * ky);
+  const series = [];
+  if ($('chkRef').checked) series.push({x:[0, gx.lim], y:[0, G_REF * gx.lim * ky], color:COL.vert, dash:[6, 5], label:`Référence ${fr(G_REF, 2)} m/s²`});
+  if (R) series.push({x:[0, gx.lim], y:[R.b * ky, (R.a * gx.lim + R.b) * ky], color:COL.rose, label:'Régression'});
+  series.push({x:on.map(o => 0.5 * o.m.t ** 2), y:on.map(o => o.m.h * ky), color:COL.bleu, marker:'o', line:false, label:'Mesures'});
+  series.push({x:off.map(o => 0.5 * o.m.t ** 2), y:off.map(o => o.m.h * ky), color:COL.mute, marker:'oh', line:false, label:'Exclues'});
+  const dern = S.mes[S.last];
+  if (dern) series.push({x:[0.5 * dern.t ** 2], y:[dern.h * ky], color:COL.jaune, marker:'oh', r:8, line:false, label:'Dernière'});
+  const P = plot2D($('cG1'), {xlim:[0, gx.lim], ylim:[0, gy.lim], xticks:gx.ticks, yticks:gy.ticks, xfmt:gx.fmt, yfmt:gy.fmt, mt:30,
+    xlabel:'½ t² (s²)', ylabel:`Distance de chute h (${u.h[0]})`, series});
+  if (!S.mes.length) { P.g.fillStyle = COL.mute; P.g.textAlign = 'center'; P.g.font = '16px "Source Sans 3", sans-serif'; P.g.fillText('Entrer une première mesure dans le panneau de gauche', P.W / 2, P.H / 2); }
+
+  // Résidus en mm
+  const res = R ? S.mes.map(m => (m.h - (R.a * 0.5 * m.t ** 2 + R.b)) * 1000) : [];
+  const gr = graduations(res.length ? Math.max(...res.map(Math.abs)) * 1.15 || 1 : 5, 2);
+  const rt = [...gr.ticks.slice(1).reverse().map(t => -t), ...gr.ticks];
+  plot2D($('cG2'), {xlim:[0, gx.lim], ylim:[-gr.lim, gr.lim], xticks:gx.ticks, yticks:rt, xfmt:gx.fmt, yfmt:gr.fmt, mt:30,
+    xlabel:'½ t² (s²)', ylabel:'Résidu (mm)',
+    series:R ? [{x:on.map(o => 0.5 * o.m.t ** 2), y:on.map(o => res[o.i]), color:COL.bleu, marker:'o', line:false},
+                {x:off.map(o => 0.5 * o.m.t ** 2), y:off.map(o => res[o.i]), color:COL.mute, marker:'oh', line:false}] : []});
+
+  drawBandeau();
+}
+
+// Bandeau : g mesuré (± u en trait épais, ± 2u en trait fin) comparé à la référence
+function drawBandeau() {
+  const [g, W, H] = fitCanvas($('cG3')), R = S.reg, ml = 24, mr = 24;
+  g.clearRect(0, 0, W, H); g.font = '13px "Source Sans 3", sans-serif';
+  if (!R) { g.fillStyle = COL.mute; g.textAlign = 'center'; g.fillText('La comparaison à la valeur de référence apparaît dès que la régression est possible.', W / 2, H / 2 + 4); return; }
+  const u = isFinite(R.ua) ? R.ua : 0;
+  const demi = graduations(Math.max(0.4, Math.abs(R.a - G_REF) * 1.25 + 2.5 * u), 3);
+  const lo = G_REF - demi.lim, hi = G_REF + demi.lim, X = v => ml + (v - lo) / (hi - lo) * (W - ml - mr);
+  const ya = H - 30, yb = 46;
+  g.strokeStyle = COL.grid; g.lineWidth = 1; g.beginPath(); g.moveTo(ml, ya); g.lineTo(W - mr, ya); g.stroke();
+  g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of demi.ticks) for (const v of t ? [G_REF - t, G_REF + t] : [G_REF]) {
+    g.beginPath(); g.moveTo(X(v), ya - 4); g.lineTo(X(v), ya + 4); g.stroke(); g.fillText(fr(v, Math.max(2, demi.fmt(t).split(',')[1]?.length || 0)), X(v), ya + 18);
+  }
+  g.strokeStyle = COL.vert; g.setLineDash([5, 4]); g.beginPath(); g.moveTo(X(G_REF), 8); g.lineTo(X(G_REF), ya); g.stroke(); g.setLineDash([]);
+  const xg = Math.min(Math.max(X(R.a), ml), W - mr);
+  if (u > 0) {
+    g.strokeStyle = COL.jaune; g.globalAlpha = 0.5; g.lineWidth = 2; g.beginPath(); g.moveTo(X(R.a - 2 * u), yb); g.lineTo(X(R.a + 2 * u), yb); g.stroke();
+    g.globalAlpha = 1; g.lineWidth = 6; g.beginPath(); g.moveTo(X(R.a - u), yb); g.lineTo(X(R.a + u), yb); g.stroke();
+  }
+  g.fillStyle = COL.jaune; g.beginPath(); g.arc(xg, yb, 5, 0, 2 * Math.PI); g.fill();
+  g.textAlign = 'left'; g.fillStyle = COL.ink; g.fillText('g mesuré (± u, ± 2u)', ml, 18);
+  g.textAlign = 'right'; g.fillStyle = COL.vert; g.fillText(`référence ${fr(G_REF, 2)} m/s²`, W - mr, 18);
+}
+
+// =====================================================================================
+// [À ADAPTER] Boutons et événements
+// =====================================================================================
+// Confirmation en deux clics (les boîtes confirm() sont bloquées dans certaines intégrations)
+function deuxClics(btn, action) {
+  const txt = btn.textContent; let arme = null;
+  btn.addEventListener('click', () => {
+    if (!S.mes.length) { action(); return; }
+    if (arme) { clearTimeout(arme); arme = null; btn.textContent = txt; btn.classList.remove('on'); action(); return; }
+    btn.textContent = 'Confirmer ?'; btn.classList.add('on');
+    arme = setTimeout(() => { arme = null; btn.textContent = txt; btn.classList.remove('on'); }, 3000);
+  });
+}
+
+$('bAdd').addEventListener('click', ajouter);
+$('inH').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('inT').focus(); $('inT').select(); } });
+$('inT').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); ajouter(); } });
+$('tb').addEventListener('change', e => { const i = e.target.dataset.i; if (i !== undefined) { S.mes[+i].on = e.target.checked; miseAJour(); } });
+$('tb').addEventListener('click', e => {
+  const b = e.target.closest('button.del'); if (!b) return;
+  const i = +b.dataset.i; S.mes.splice(i, 1);
+  S.last = S.last === i ? -1 : S.last > i ? S.last - 1 : S.last; miseAJour();
+});
+$('bUndo').addEventListener('click', () => { if (!S.mes.length) return; S.mes.pop(); S.last = -1; message(''); miseAJour(); });
+deuxClics($('bClear'), () => { S.mes = []; S.last = -1; message(''); miseAJour(); });
+deuxClics($('bDemo'), () => {
+  seed = 1; S.mes = [];
+  const gauss = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd());
+  for (const h of [0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6]) for (let k = 0; k < 3; k++)
+    S.mes.push({h, t:Math.round((Math.sqrt(2 * h / G_REF) + 0.004 * gauss()) * 1000) / 1000, on:true});
+  S.last = -1; message('Données d\'exemple : g = 9,81 m/s², bruit de 4 ms sur le temps.'); miseAJour();
+});
+$('selU').addEventListener('change', () => { majUnites(); miseAJour(); });
+$('selM').addEventListener('change', miseAJour);
+$('chkRef').addEventListener('change', miseAJour);
+
+// Tableau des mesures : séparateur ; et virgule décimale (Excel en français)
+function tableau(sep) {
+  const l = [['n°', 'h (m)', 't (s)', '1/2 t^2 (s^2)', 'utilisée'].join(sep)];
+  S.mes.forEach((m, i) => l.push([i + 1, fmtN(m.h), fmtN(m.t), fmtN(0.5 * m.t ** 2), m.on ? 'oui' : 'non'].join(sep)));
+  return l.join('\r\n');
+}
+$('bCopy').addEventListener('click', async () => {
+  if (!S.mes.length) return message('Aucune mesure à copier.');
+  try { await navigator.clipboard.writeText(tableau('\t')); message('Tableau copié : coller dans Excel avec Ctrl+V.'); }
+  catch (e) { message('Copie refusée par le navigateur : utiliser « Télécharger CSV ».', true); }
+});
+$('bCsv').addEventListener('click', () => {
+  if (!S.mes.length) return message('Aucune mesure à exporter.');
+  try {
+    const a = document.createElement('a'), d = new Date();
+    a.href = URL.createObjectURL(new Blob(['﻿' + tableau(';')], {type:'text/csv;charset=utf-8'}));
+    a.download = `mesures-chute-libre-${d.toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  } catch (e) { message('Téléchargement refusé : utiliser « Copier pour Excel ».', true); }
+});
+
+const ro = new ResizeObserver(drawGraphes);
+for (const id of ['vG1', 'vG2', 'vG3']) ro.observe($(id));
+if (document.fonts) document.fonts.ready.then(drawGraphes);
+
+charger(); majUnites(); miseAJour(); $('inH').focus();
+}
+</script>
+</body>
+</html>
