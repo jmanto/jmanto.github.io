@@ -196,7 +196,7 @@ const SIMS = [
   {fichier:'Rotation-Moment-Vectoriel.html',       titre:'Conservation de l\'énergie dans un système masse-ressort',       desc:'Collisions élastique et non-élastique entre deux particules.', tags:['système de particules', 'collision', 'quantité de mouvement']},
   {fichier:'Rotation-Roulement.html',       titre:'Conservation de l\'énergie dans un système masse-ressort',       desc:'Collisions élastique et non-élastique entre deux particules.', tags:['système de particules', 'collision', 'quantité de mouvement']},
   {fichier:'Rotation-Toupie.html',       titre:'Conservation de l\'énergie dans un système masse-ressort',       desc:'Collisions élastique et non-élastique entre deux particules.', tags:['système de particules', 'collision', 'quantité de mouvement']},
-  {fichier:'Thermique-Conduction1.html',       titre:'Conservation de l\'énergie dans un système masse-ressort',       desc:'Collisions élastique et non-élastique entre deux particules.', tags:['système de particules', 'collision', 'quantité de mouvement']},
+  {fichier:'Thermique-Conduction.html',       titre:'Conduction thermique', desc:'Visualisation du flux de chaleur à travers un matériau placé entre deux sources de température.', tags:[]},
 ];
 
 // =====================================================================================
@@ -226,12 +226,14 @@ function surligne(txt, mots) {
   return out + esc(txt.slice(i));
 }
 
+// // <span class="ouvrir">Ouvrir →</span>
 function carte(s, t, mots) {
   const tags = (s.tags || []).map(x => `<i>${surligne(x, mots)}</i>`).join('');
   return `<a class="carte" href="${esc(s.fichier)}" style="--c:${t.c}">
     <b>${surligne(s.titre, mots)}</b>
     <span class="d">${surligne(s.desc || '', mots)}</span>
-    <span class="pied"><span class="etiq">${tags}</span><span class="ouvrir">Ouvrir →</span></span></a>`;
+    <span class="pied"><span class="etiq">${tags}</span>
+    </span></a>`;
 }
 
 function afficher() {
