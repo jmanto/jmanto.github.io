@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rotation – Angles d'Euler</title>
+<meta name="claude:search" content="Outil three.js sur les angles d'Euler : convention Z-X-Z (précession, nutation, rotation propre, avec une toupie) ou lacet-tangage-roulis (avec un avion). Construction pas à pas des trois rotations successives avec repères intermédiaires, ligne des nœuds et arcs d'angle, matrice de rotation en direct, blocage de cardan, et mode mouvement montrant ω = dφ/dt z + dψ/dt e₃.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     ROTATION – ANGLES D'EULER (three.js) — Jean-Marie Antonietti, 2026
+     Construit sur claude/Canevas-Simulation.html, scène reprise de Rotation-Gyroscope.html et Rotation-Toupie.html.
+     Ne modifier que les sections marquées [À ADAPTER].
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+/* Rangée de plusieurs figures côte à côte : colonnes réglées par --cols ; .col empile des figures dans une colonne */
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+/* Notation vectorielle : flèche dessinée au-dessus de la lettre (le caractère combinant U+20D7 s'affiche mal selon les polices) */
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Règles propres à cette simulation ---------- */
+.chk{display:flex;align-items:center;gap:8px;margin:4px 0 8px;font-weight:600;cursor:pointer}
+.chk input{width:18px;height:18px;accent-color:var(--acc);margin:0}
+.cap.g{left:58px;right:auto;max-width:calc(100% - 240px)}
+.cap.g span{background:rgba(23,26,30,.85);padding:0 4px;border-radius:3px}
+.cap.m{left:12px}
+.leg i{font-style:normal;font-weight:700}
+.alerte{color:var(--rose)}
+.ok{color:var(--vert)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres ---------- -->
+  <aside class="box">
+    <h1>Angles d'Euler</h1>
+    <div class="row">
+      <label for="selConv">Convention</label>
+      <select id="selConv">
+        <option value="zxz" selected>Z-X-Z (mécanique classique) : φ, θ, ψ</option>
+        <option value="aero">Lacet, tangage, roulis (aéronautique)</option>
+      </select>
+    </div>
+    <div class="row">
+      <label for="selMode">Mode</label>
+      <select id="selMode">
+        <option value="pas" selected>Construction pas à pas</option>
+        <option value="mvt">Mouvement à vitesse constante</option>
+      </select>
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sA1" id="lA1"></label><span class="val" id="vA1"></span></div>
+      <input type="range" id="sA1" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sA2" id="lA2"></label><span class="val" id="vA2"></span></div>
+      <input type="range" id="sA2" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sA3" id="lA3"></label><span class="val" id="vA3"></span></div>
+      <input type="range" id="sA3" min="0" max="200" step="1">
+    </div>
+    <div class="row" id="rowR1" hidden>
+      <div class="lab"><label for="sR1" id="lR1"></label><span class="val" id="vR1"></span></div>
+      <input type="range" id="sR1" min="0" max="200" step="1">
+    </div>
+    <div class="row" id="rowR3" hidden>
+      <div class="lab"><label for="sR3" id="lR3"></label><span class="val" id="vR3"></span></div>
+      <input type="range" id="sR3" min="0" max="200" step="1">
+    </div>
+    <label class="chk"><input type="checkbox" id="cbInt" checked>Afficher les repères intermédiaires</label>
+    <label class="chk"><input type="checkbox" id="cbArc" checked>Afficher les arcs des angles</label>
+    <label class="chk"><input type="checkbox" id="cbPlan" checked>Afficher les plans</label>
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <button id="bCam">Vue initiale de la caméra</button>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p></div>
+    <p class="hint" id="hint1"></p>
+    <p class="hint">Vue 3D : glisser pour tourner, molette pour zoomer, clic droit pour déplacer.</p>
+  </aside>
+  <!-- ---------- Zone des résultats : vue 3D, puis matrice de rotation et graphique ---------- -->
+  <main class="box res" style="--rows:minmax(340px,3fr) minmax(200px,1.4fr); --rows-m:380px auto">
+    <div class="fig" id="v3d"><div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+    <div class="multi" style="--cols:1fr 1.5fr">
+      <div class="fig" id="vG1"><canvas id="cG1"></canvas></div>
+      <div class="fig" id="vG2"><canvas id="cG2"></canvas><div class="cap g"><span id="titreG2"></span></div></div>
+    </div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');          // équivalent de :.3g, virgule décimale
+const fr = (x, d) => x.toFixed(d).replace('.', ',');                            // nombre fixe de décimales
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1;
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke(); g.setLineDash([]);
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+function scene3D(container, {cam, target, fov = 34, fovNarrow = 58}) {
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0x171a1e);
+  container.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(fov, 2, 0.1, 100);
+  const C0 = new THREE.Vector3(...cam), T0 = new THREE.Vector3(...target);
+  camera.position.copy(C0); camera.lookAt(T0);
+  let controls = null;
+  if (THREE.OrbitControls) { controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.copy(T0); controls.enableDamping = true; }
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(-2, 4, 5); scene.add(dl);
+  const resize = () => { const w = container.clientWidth, h = container.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.fov = w / h < 1.4 ? fovNarrow : fov; camera.updateProjectionMatrix(); };
+  const reset = () => { camera.position.copy(C0); if (controls) controls.target.copy(T0); camera.lookAt(T0); };
+  return {renderer, scene, camera, controls, resize, reset, render(){ if (controls) controls.update(); renderer.render(scene, camera); }};
+}
+
+// =====================================================================================
+// [À ADAPTER] Conventions, état et cinématique
+// Angles intrinsèques : R = R_a₁(α₁) · R_a₂(α₂) · R_a₃(α₃), chaque rotation se faisant autour d'un axe
+// du repère déjà tourné. Repères intermédiaires : F₀ = I, F₁ = R_a₁(α₁), F₂ = F₁ R_a₂(α₂), F₃ = R.
+// =====================================================================================
+const deg = Math.PI / 180;
+const VIOLET = '#b388ff';
+const COUL_AXES = [COL.bleu, COL.rose, COL.vert];
+const COUL_ANG = [COL.jaune, COL.orange, VIOLET];
+const IND = ['₁', '₂', '₃'], NOM_AXE = ['x', 'y', 'z'];
+const T_PAUSE = 0.6, T_ROT = 1.8, T_ETAPE = T_PAUSE + T_ROT, T_SEQ = 3 * T_ETAPE;   // s, construction pas à pas
+const T_FEN = 10;                                                                   // s, fenêtre du graphe ω(t)
+const CONV = {
+  zxz:{axes:[2, 0, 2], refs:[0, 2, 0], noms:['φ', 'θ', 'ψ'], roles:['Précession', 'Nutation', 'Rotation propre'],
+    rng:[[0, 360], [0, 180], [0, 360]], init:[40, 35, 30], rate:[0.6, 4], titre:'Angles d\'Euler Z-X-Z', axe2:'N',
+    seq:'R = R_z(φ) · R_N(θ) · R_e₃(ψ) : autour de z, puis de la ligne des nœuds N, puis de l\'axe propre e₃',
+    hint:'φ (précession) fait tourner le repère autour de la verticale z ; θ (nutation) incline l\'axe e₃ autour de la ligne des nœuds N, intersection du plan horizontal et du plan (e₁, e₂) ; ψ (rotation propre) fait tourner le solide autour de son axe e₃. Ce sont les angles utilisés pour le gyroscope et la toupie.'},
+  aero:{axes:[2, 1, 0], refs:[0, 0, 1], noms:['ψ', 'θ', 'φ'], roles:['Lacet', 'Tangage', 'Roulis'],
+    rng:[[-180, 180], [-90, 90], [-180, 180]], init:[30, 20, 25], rate:[0.5, 3], titre:'Lacet, tangage, roulis', axe2:'y′',
+    seq:'R = R_z(ψ) · R_y′(θ) · R_x″(φ) : lacet autour de la verticale, tangage autour de l\'axe des ailes, roulis autour du fuselage',
+    hint:'Repère fixe x (nord), y (est), z vers le bas ; repère de l\'avion e₁ vers le nez, e₂ vers l\'aile droite, e₃ vers le bas. Lacet ψ : le nez tourne à droite ; tangage θ : le nez monte ; roulis φ : l\'aile droite descend.'}
+};
+const S = {t:T_SEQ, running:false, conv:'zxz', mode:'pas', hist:{t:[], w:[[], [], []]}};
+const C = () => CONV[S.conv];
+const AXV = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1)];
+const qAxe = (k, a) => new THREE.Quaternion().setFromAxisAngle(AXV[k], a);
+
+// Angles actuels (rad) et avancement de chaque étape (0 → 1)
+function etat() {
+  const c = C(), A = [pA1.value, pA2.value, pA3.value].map(v => v * deg);
+  if (S.mode === 'mvt') return {ang:[A[0] + pR1.value * S.t, A[1], A[2] + pR3.value * S.t], p:[1, 1, 1]};
+  const p = [0, 1, 2].map(k => { const u = Math.min(1, Math.max(0, (S.t - k * T_ETAPE - T_PAUSE) / T_ROT)); return u * u * (3 - 2 * u); });
+  return {ang:A.map((a, k) => a * p[k]), p};
+}
+function reperes(ang) {
+  const c = C(), F = [new THREE.Quaternion()];
+  for (let k = 0; k < 3; k++) F.push(F[k].clone().multiply(qAxe(c.axes[k], ang[k])));
+  return F;
+}
+
+// =====================================================================================
+// [À ADAPTER] Scène 3D. Repère de simulation (x, y, z vers le haut) → three.js (y vers le haut)
+// En aéronautique, le repère fixe a z vers le bas (nord, est, bas) : on retourne le groupe de 180° autour de x.
+// =====================================================================================
+const V = scene3D($('v3d'), {cam:[2.5, 1.55, 2.9], target:[0, 0.1, 0]});
+const BASE = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0)));
+const labo = new THREE.Group(); V.scene.add(labo);
+
+function etiquette(txt, color, h = 0.11) {
+  const cv = document.createElement('canvas'), g0 = cv.getContext('2d'); g0.font = '600 44px "Source Sans 3", sans-serif';
+  const w = Math.max(64, Math.ceil(g0.measureText(txt).width) + 16); cv.width = w; cv.height = 64;
+  const g = cv.getContext('2d'); g.font = '600 44px "Source Sans 3", sans-serif'; g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(txt, w / 2, 34);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(cv), depthTest:false, transparent:true}));
+  sp.scale.set(h * w / 64, h, 1); sp.renderOrder = 10; return sp;
+}
+function fleche(color, r = 0.016, txt = '', dLab = 0.09) {
+  const grp = new THREE.Group(), mat = new THREE.MeshStandardMaterial({color, roughness:0.45});
+  const tige = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 1, 16), mat), tete = new THREE.Mesh(new THREE.ConeGeometry(2.6 * r, 1, 20), mat);
+  grp.add(tige, tete);
+  let lab = null;
+  const Yv = new THREE.Vector3(0, 1, 0);
+  grp.texte = t => { if (lab) { grp.remove(lab); lab.material.map.dispose(); } lab = t ? etiquette(t, color) : null; if (lab) grp.add(lab); };
+  grp.texte(txt);
+  grp.set = (dir, len) => {
+    const hl = Math.min(0.15 * len, 0.09);
+    tige.scale.y = Math.max(len - hl, 1e-4); tige.position.y = (len - hl) / 2;
+    tete.scale.y = hl; tete.position.y = len - hl / 2;
+    if (lab) lab.position.y = len + dLab;
+    grp.quaternion.setFromUnitVectors(Yv, dir.clone().normalize());
+  };
+  return grp;
+}
+const ligne = (pts, color, opacity = 1, dash = false) => {
+  const geo = new THREE.BufferGeometry().setFromPoints(pts);
+  const mat = dash ? new THREE.LineDashedMaterial({color, dashSize:0.06, gapSize:0.04, transparent:true, opacity})
+                   : new THREE.LineBasicMaterial({color, transparent:true, opacity});
+  const l = new THREE.Line(geo, mat); if (dash) l.computeLineDistances(); return l;
+};
+
+// Repère fixe (gris) et plan horizontal
+const axesFixes = [0, 1, 2].map(k => { const f = fleche('#9aa3ad', 0.009, NOM_AXE[k]); f.set(AXV[k], 1.45); labo.add(f); return f; });
+const planH = new THREE.Mesh(new THREE.CircleGeometry(1.3, 72), new THREE.MeshBasicMaterial({color:0x9aa3ad, transparent:true, opacity:0.08, side:THREE.DoubleSide, depthWrite:false}));
+labo.add(planH);
+labo.add(ligne(Array.from({length:97}, (_, i) => new THREE.Vector3(1.3 * Math.cos(i * Math.PI / 48), 1.3 * Math.sin(i * Math.PI / 48), 0)), 0x6d7782, 0.6));
+
+// Solide : axes e₁, e₂, e₃, plan (e₁, e₂) et objet (toupie ou avion)
+const solide = new THREE.Group(); labo.add(solide);
+const axesSolide = [0, 1, 2].map(k => { const f = fleche(COUL_AXES[k], 0.02, 'e' + IND[k]); f.set(AXV[k], 1.1); solide.add(f); return f; });
+const planS = new THREE.Mesh(new THREE.CircleGeometry(1.0, 72), new THREE.MeshBasicMaterial({color:0x448aff, transparent:true, opacity:0.12, side:THREE.DoubleSide, depthWrite:false}));
+solide.add(planS);
+const toupie = new THREE.Group(), avion = new THREE.Group(); solide.add(toupie, avion);
+{
+  const d = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.05, 64), new THREE.MeshStandardMaterial({color:0x448aff, roughness:0.45}));
+  d.rotation.x = Math.PI / 2; toupie.add(d);
+  const b = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.05, 0.056), new THREE.MeshBasicMaterial({color:0xe8eaed})); b.position.x = 0.2; toupie.add(b);   // repère selon e₁ : on voit ψ
+  const c = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.35, 32), new THREE.MeshStandardMaterial({color:0xa1887f, roughness:0.6}));
+  c.rotation.x = -Math.PI / 2; c.position.z = -0.2; toupie.add(c);
+}
+{
+  const gris = new THREE.MeshStandardMaterial({color:0xcfd8dc, roughness:0.5}), bleu = new THREE.MeshStandardMaterial({color:0x448aff, roughness:0.45});
+  const fus = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.05, 1.1, 24), gris); fus.rotation.z = -Math.PI / 2; avion.add(fus);
+  const nez = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.2, 24), gris); nez.rotation.z = -Math.PI / 2; nez.position.x = 0.65; avion.add(nez);
+  const ailes = new THREE.Mesh(new THREE.BoxGeometry(0.3, 1.4, 0.025), bleu); ailes.position.x = 0.05; avion.add(ailes);
+  const stab = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.5, 0.02), bleu); stab.position.x = -0.48; avion.add(stab);
+  const derive = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.02, 0.24), gris); derive.position.set(-0.5, 0, -0.13); avion.add(derive);   // vers le haut = −e₃
+  const bout = new THREE.Mesh(new THREE.SphereGeometry(0.04, 16, 12), new THREE.MeshStandardMaterial({color:0xf48fb1})); bout.position.y = 0.7; avion.add(bout);   // aile droite
+}
+// Repères intermédiaires F₁ et F₂ (traits fins en pointillés), axe de la 2e rotation (ligne des nœuds N ou y′)
+const interm = [1, 2].map(() => {
+  const g = new THREE.Group();
+  for (let k = 0; k < 3; k++) g.add(ligne([new THREE.Vector3(), AXV[k].clone().multiplyScalar(1.0)], COUL_AXES[k], 0.7, true));
+  labo.add(g); return g;
+});
+const noeuds = new THREE.Group(); labo.add(noeuds);
+const ligneNoeuds = ligne([new THREE.Vector3(-1.45, 0, 0), new THREE.Vector3(1.45, 0, 0)], 0xffd54f, 0.95, true);
+noeuds.add(ligneNoeuds);
+let labNoeuds = null;
+// Arcs des trois angles
+const N_ARC = 64, R_ARC = [0.72, 0.55, 0.88];
+const arcs = [0, 1, 2].map(k => {
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * N_ARC), 3));
+  const l = new THREE.Line(geo, new THREE.LineBasicMaterial({color:COUL_ANG[k]})); l.frustumCulled = false; labo.add(l);
+  return {l, geo, lab:null};
+});
+// Vecteurs vitesse angulaire (mode mouvement) : ω = (dα₁/dt) a₁ + (dα₃/dt) e(a₃)
+const flW = fleche('#ffffff', 0.02, 'ω', 0.24), flW1 = fleche(COL.jaune, 0.014), flW3 = fleche(VIOLET, 0.014);
+labo.add(flW, flW1, flW3);
+
+function majConventionScene() {
+  const c = C(), aero = S.conv === 'aero';
+  labo.quaternion.copy(BASE); if (aero) labo.quaternion.multiply(qAxe(0, Math.PI));
+  toupie.visible = !aero; avion.visible = aero;
+  const nomsF = aero ? ['x (nord)', 'y (est)', 'z (bas)'] : NOM_AXE;
+  axesFixes.forEach((f, k) => { f.texte(nomsF[k]); f.set(AXV[k], 1.45); });
+  if (labNoeuds) noeuds.remove(labNoeuds);
+  labNoeuds = etiquette(c.axe2, COL.jaune); noeuds.add(labNoeuds);
+  ligneNoeuds.geometry.setFromPoints([AXV[c.axes[1]].clone().multiplyScalar(-1.45), AXV[c.axes[1]].clone().multiplyScalar(1.45)]); ligneNoeuds.computeLineDistances();
+  labNoeuds.position.copy(AXV[c.axes[1]]).multiplyScalar(1.58);
+  arcs.forEach((a, k) => { if (a.lab) labo.remove(a.lab); a.lab = etiquette(c.noms[k], COUL_ANG[k], 0.13); labo.add(a.lab); });
+  flW1.texte(`d${c.noms[0]}/dt`); flW3.texte(`d${c.noms[2]}/dt`);
+}
+function majArc(k, F, ang) {
+  const c = C(), ax = c.axes[k], ref = AXV[c.refs[k]], p = arcs[k].geo.attributes.position.array, v = new THREE.Vector3();
+  for (let i = 0; i < N_ARC; i++) {
+    v.copy(ref).applyQuaternion(qAxe(ax, ang * i / (N_ARC - 1))).applyQuaternion(F[k]).multiplyScalar(R_ARC[k]);
+    p[3 * i] = v.x; p[3 * i + 1] = v.y; p[3 * i + 2] = v.z;
+  }
+  arcs[k].geo.attributes.position.needsUpdate = true;
+  v.copy(ref).applyQuaternion(qAxe(ax, ang / 2)).applyQuaternion(F[k]).multiplyScalar(R_ARC[k] + 0.12);
+  arcs[k].lab.position.copy(v);
+}
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+const fmtDeg = y => `${fr(y, 0)}°`;
+const pA1 = slider('sA1', 'vA1', [0, 360], {init:40, format:fmtDeg, onChange:changeAngle});
+const pA2 = slider('sA2', 'vA2', [0, 180], {init:35, format:fmtDeg, onChange:changeAngle});
+const pA3 = slider('sA3', 'vA3', [0, 360], {init:30, format:fmtDeg, onChange:changeAngle});
+const pR1 = slider('sR1', 'vR1', [-2, 2], {init:0.6, format:y => `${fr(y, 2)} rad/s`, onChange:updateParametres});
+const pR3 = slider('sR3', 'vR3', [-10, 10], {init:4, format:y => `${fr(y, 1)} rad/s`, onChange:updateParametres});
+$('selConv').addEventListener('change', () => { S.conv = $('selConv').value; majConvention(); });
+$('selMode').addEventListener('change', () => { S.mode = $('selMode').value; updateParametres(); });
+$('cbInt').addEventListener('change', drawState);
+$('cbArc').addEventListener('change', drawState);
+$('cbPlan').addEventListener('change', drawState);
+
+function majConvention() {
+  const c = C();
+  [pA1, pA2, pA3].forEach((p, k) => { p.setRange(c.rng[k]); p.set(c.init[k]); $('lA' + (k + 1)).textContent = `${c.roles[k]} ${c.noms[k]}`; });
+  pR1.set(c.rate[0]); pR3.set(c.rate[1]);
+  $('lR1').textContent = `Vitesse d${c.noms[0]}/dt (${c.roles[0].toLowerCase()})`;
+  $('lR3').textContent = `Vitesse d${c.noms[2]}/dt (${c.roles[2].toLowerCase()})`;
+  $('hint1').textContent = c.hint;
+  majConventionScene();
+  updateParametres();
+}
+// En mode pas à pas, un changement d'angle montre directement l'orientation finale
+function changeAngle() { if (S.mode === 'pas' && !S.running) S.t = T_SEQ; majCalc(); if (S.mode === 'mvt') initPlot(); else drawState(); }
+function updateParametres() {
+  const mvt = S.mode === 'mvt';
+  $('rowR1').hidden = $('rowR3').hidden = !mvt;
+  majCalc();
+  initPlot();
+}
+function majCalc() {
+  const c = C(), n = c.noms, a2 = pA2.value;
+  $('l1').textContent = c.seq;
+  // Blocage de cardan : la 1re et la 3e rotation se font autour du même axe
+  const bloc = S.conv === 'zxz' ? (a2 < 0.5 || a2 > 179.5) : Math.abs(Math.abs(a2) - 90) < 0.5;
+  if (bloc) {
+    const comb = S.conv === 'zxz' ? (a2 < 90 ? `${n[0]} + ${n[2]}` : `${n[0]} − ${n[2]}`) : (a2 > 0 ? `${n[2]} − ${n[0]}` : `${n[2]} + ${n[0]}`);
+    $('l2').innerHTML = `<span class="alerte">Blocage de cardan : ${n[0]} et ${n[2]} tournent autour du même axe, seule la combinaison ${comb} compte (un degré de liberté est perdu).</span>`;
+  } else $('l2').innerHTML = `<span class="ok">Orientation régulière :</span> les trois angles sont indépendants (blocage de cardan pour ${n[1]} = ${S.conv === 'zxz' ? '0° ou 180°' : '±90°'}).`;
+  if (S.mode === 'mvt') {
+    const w1 = pR1.value, w3 = pR3.value, ct = S.conv === 'zxz' ? Math.cos(a2 * deg) : -Math.sin(a2 * deg);
+    const e3n = S.conv === 'zxz' ? 'e₃' : 'e₁', gam = S.conv === 'zxz' ? 'θ' : '90° + θ';
+    $('l3').innerHTML = `${vec('ω')} = (d${n[0]}/dt) z + (d${n[2]}/dt) ${e3n} : |${vec('ω')}| = ${fmt3(Math.sqrt(Math.max(0, w1 * w1 + w3 * w3 + 2 * w1 * w3 * ct)))} rad/s (angle entre z et ${e3n} : ${gam})`;
+  } else $('l3').textContent = `Démarrer rejoue les trois rotations l'une après l'autre ; Initialiser revient au repère de départ.`;
+}
+function initPlot() {
+  S.t = S.mode === 'mvt' ? 0 : (S.running ? 0 : T_SEQ);
+  S.hist = {t:[], w:[[], [], []]};
+  $('titreG2').textContent = S.mode === 'mvt' ? 'Composantes de ω dans le repère du solide' : 'Angles au cours de la construction';
+  drawState();
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+function wSolide(F) {   // ω dans le repère du labo et dans celui du solide (mode mouvement)
+  const c = C(), a1 = AXV[c.axes[0]].clone(), a3 = AXV[c.axes[2]].clone().applyQuaternion(F[3]);
+  const wl = a1.multiplyScalar(pR1.value).add(a3.multiplyScalar(pR3.value));
+  return {wl, wb:wl.clone().applyQuaternion(F[3].clone().invert())};
+}
+function drawState() {
+  const c = C(), {ang, p} = etat(), F = reperes(ang), mvt = S.mode === 'mvt';
+  solide.quaternion.copy(F[3]);
+  const vInt = $('cbInt').checked, vArc = $('cbArc').checked;
+  interm[0].quaternion.copy(F[1]); interm[1].quaternion.copy(F[2]);
+  interm[0].visible = vInt && p[0] > 0; interm[1].visible = vInt && p[1] > 0;
+  noeuds.quaternion.copy(F[1]); noeuds.visible = true;
+  planH.visible = planS.visible = $('cbPlan').checked;
+  for (let k = 0; k < 3; k++) {
+    const aa = !mvt ? ang[k] : S.conv === 'aero' ? Math.atan2(Math.sin(ang[k]), Math.cos(ang[k])) : ((ang[k] % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+    majArc(k, F, aa);
+    arcs[k].l.visible = arcs[k].lab.visible = vArc && p[k] > 0 && Math.abs(aa) > 1e-3;
+  }
+  flW.visible = flW1.visible = flW3.visible = mvt;
+  if (mvt) {
+    const {wl, wb} = wSolide(F), sc = 1.3 / Math.max(0.5, Math.abs(pR1.value) + Math.abs(pR3.value)), a1 = AXV[c.axes[0]].clone(), a3 = AXV[c.axes[2]].clone().applyQuaternion(F[3]);
+    const v1 = a1.multiplyScalar(pR1.value * sc), v3 = a3.multiplyScalar(pR3.value * sc);
+    flW1.position.set(0, 0, 0); flW1.visible = v1.length() > 1e-3; if (flW1.visible) flW1.set(v1, v1.length());
+    flW3.position.copy(v1); flW3.visible = v3.length() > 1e-3; if (flW3.visible) flW3.set(v3, v3.length());
+    const vw = wl.clone().multiplyScalar(sc); flW.visible = vw.length() > 1e-3; if (flW.visible) flW.set(vw, vw.length());
+    S.hist.t.push(S.t); for (let k = 0; k < 3; k++) S.hist.w[k].push(wb.getComponent(k));
+    while (S.hist.t.length && S.hist.t[0] < S.t - T_FEN) { S.hist.t.shift(); for (let k = 0; k < 3; k++) S.hist.w[k].shift(); }
+  }
+  const angAff = ang.map(a => mvt ? (S.conv === 'aero' ? Math.atan2(Math.sin(a), Math.cos(a)) : ((a % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) / deg : a / deg);
+  let txt = `${c.noms[0]} = ${fr(angAff[0], 0)}°  |  ${c.noms[1]} = ${fr(angAff[1], 0)}°  |  ${c.noms[2]} = ${fr(angAff[2], 0)}°`;
+  if (!mvt) {
+    const e = Math.min(2, Math.floor(Math.max(0, S.t - 1e-6) / T_ETAPE)), axeN = [c.axes[0] === 2 ? 'z' : NOM_AXE[c.axes[0]], c.axe2, S.conv === 'zxz' ? 'e₃' : 'x″'];
+    txt = (S.t >= T_SEQ ? 'Orientation finale' : `Étape ${e + 1}/3 : ${c.roles[e].toLowerCase()} ${c.noms[e]} autour de ${axeN[e]}`) + '  |  ' + txt;
+  } else txt = `t = ${fr(S.t, 2)} s  |  ` + txt;
+  $('temps').textContent = txt;
+  $('titre').innerHTML = `<b>${c.titre}</b> &nbsp;<span class="leg">(repère fixe en gris, solide <i style="color:${COL.bleu}">e₁</i> <i style="color:${COL.rose}">e₂</i> <i style="color:${COL.vert}">e₃</i>, pointillés : repères intermédiaires, <i style="color:${COL.jaune}">${c.axe2}</i> : axe de la 2e rotation${S.conv === 'zxz' ? ' (ligne des nœuds)' : ''})</span>`;
+  drawGraphes(F);
+}
+function drawGraphes(F) {
+  if (!F) F = reperes(etat().ang);
+  // Matrice de rotation : colonnes = composantes de e₁, e₂, e₃ dans le repère fixe
+  const [g, W, H] = fitCanvas($('cG1'));
+  g.clearRect(0, 0, W, H);
+  const m = new THREE.Matrix4().makeRotationFromQuaternion(F[3]).elements;   // ordre colonne
+  const cw = Math.min(78, (W - 90) / 3), x0 = (W - 3 * cw) / 2 + 18, rh = Math.min(30, (H - 70) / 3.4), y0 = 54;
+  g.font = '600 14px "Source Sans 3", sans-serif'; g.textAlign = 'left'; g.fillStyle = COL.ink;
+  g.fillText('Matrice de rotation R', 12, 22);
+  g.textAlign = 'center';
+  for (let j = 0; j < 3; j++) { g.fillStyle = COUL_AXES[j]; g.fillText('e' + IND[j], x0 + (j + 0.5) * cw, y0 - 10); }
+  g.font = '15px "Source Sans 3", sans-serif';
+  for (let i = 0; i < 3; i++) {
+    g.fillStyle = COL.mute; g.textAlign = 'right'; g.fillText((S.conv === 'aero' ? ['x', 'y', 'z'] : NOM_AXE)[i], x0 - 14, y0 + (i + 0.7) * rh);
+    g.textAlign = 'center';
+    for (let j = 0; j < 3; j++) { const v = m[4 * j + i]; g.fillStyle = COUL_AXES[j]; g.fillText(fr(Math.abs(v) < 5e-4 ? 0 : v, 3), x0 + (j + 0.5) * cw, y0 + (i + 0.7) * rh); }
+  }
+  g.strokeStyle = COL.ink; g.lineWidth = 1.5; const yb = y0 + 3 * rh + 6, yt = y0 + 2;
+  for (const [x, s] of [[x0 - 4, 1], [x0 + 3 * cw + 4, -1]]) { g.beginPath(); g.moveTo(x + 6 * s, yt); g.lineTo(x, yt); g.lineTo(x, yb); g.lineTo(x + 6 * s, yb); g.stroke(); }
+  g.font = '13px "Source Sans 3", sans-serif'; g.fillStyle = COL.mute; g.textAlign = 'left';
+  g.fillText('Colonnes : e₁, e₂, e₃ exprimés dans le repère fixe', 12, Math.min(H - 10, yb + 24));
+  // Graphe : angles (construction) ou composantes de ω dans le repère du solide (mouvement)
+  const c = C();
+  if (S.mode === 'mvt') {
+    const h = S.hist, t0 = Math.max(0, S.t - T_FEN), xt = Array.from({length:11}, (_, i) => Math.ceil(t0) + i).filter(t => t <= t0 + T_FEN);
+    const wm = Math.max(0.5, Math.abs(pR1.value) + Math.abs(pR3.value)), st = wm > 6 ? 2 : wm > 2.5 ? 1 : 0.5, ym = Math.ceil(wm / st) * st;
+    plot2D($('cG2'), {xlim:[t0, t0 + T_FEN], ylim:[-ym, ym], xticks:xt, yticks:Array.from({length:Math.round(2 * ym / st) + 1}, (_, i) => +(-ym + i * st).toFixed(3)),
+      xlabel:'Temps t (s)', ylabel:'ω (rad/s)', series:[0, 1, 2].map(k => ({x:h.t, y:h.w[k], color:COUL_AXES[k], label:'ω' + IND[k]}))});
+  } else {
+    const ts = Array.from({length:201}, (_, i) => i * T_SEQ / 200), A = [pA1.value, pA2.value, pA3.value];
+    const ser = [0, 1, 2].map(k => ({x:ts, y:ts.map(t => { const u = Math.min(1, Math.max(0, (t - k * T_ETAPE - T_PAUSE) / T_ROT)); return A[k] * u * u * (3 - 2 * u); }), color:COUL_ANG[k], label:`${c.noms[k]} (${c.roles[k].toLowerCase()})`}));
+    const lo = Math.min(0, ...A), hi = Math.max(0, ...A), st = (hi - lo) > 200 ? 90 : 45;
+    const yl = [Math.floor(lo / st) * st - (lo < 0 ? 0 : 0), Math.max(st, Math.ceil(hi / st) * st)];
+    plot2D($('cG2'), {xlim:[0, T_SEQ], ylim:yl, xticks:Array.from({length:Math.floor(T_SEQ) + 1}, (_, i) => i), yticks:Array.from({length:Math.round((yl[1] - yl[0]) / st) + 1}, (_, i) => yl[0] + i * st),
+      xlabel:'Temps t (s)', ylabel:'Angle (°)', vlines:[{x:Math.min(S.t, T_SEQ)}], series:ser});
+  }
+}
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+const stop = () => { S.running = false; bStart.classList.remove('on'); };
+bStart.addEventListener('click', () => { if (S.mode === 'pas' && S.t >= T_SEQ) S.t = 0; S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', stop);
+$('bInit').addEventListener('click', () => { stop(); S.t = 0; S.hist = {t:[], w:[[], [], []]}; drawState(); });
+$('bCam').addEventListener('click', V.reset);
+
+const ro = new ResizeObserver(() => { V.resize(); drawGraphes(); });
+for (const id of ['v3d', 'vG1', 'vG2']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) {
+    S.t += dt;
+    if (S.mode === 'pas' && S.t >= T_SEQ) { S.t = T_SEQ; stop(); }
+    drawState();
+  }
+  V.render();
+  requestAnimationFrame(loop);
+}
+majConvention();
+V.resize();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

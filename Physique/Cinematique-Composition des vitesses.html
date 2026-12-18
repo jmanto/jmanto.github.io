@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cinématique – Composition des vitesses</title>
+<meta name="claude:search" content="Changement de référentiel galiléen et composition des vitesses v = v′ + u : bateau traversant une rivière (cap pour arriver en face), pluie vue d'une voiture (traces obliques), balle lancée dans un train (droite pour le passager, parabole pour le quai), point d'une roue (cercle pour l'axe, cycloïde pour le sol). Vue 3D liée au sol ou au référentiel mobile, trajectoires dans les deux référentiels et triangle des vitesses.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     CANEVAS DES SIMULATIONS WEB (three.js) — Jean-Marie Antonietti, 2026
+     Cinématique : changement de référentiel galiléen, composition des vitesses.
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+
+/* ---------- [À ADAPTER] Règles propres à cette simulation ---------- */
+.cache{display:none}
+.calc .msg{color:var(--jaune)}
+.formule{font-size:13px;color:var(--mute);margin:2px 0 8px}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres ---------- -->
+  <aside class="box">
+    <h1>Composition des vitesses</h1>
+    <div class="row">
+      <label for="selS">Situation</label>
+      <select id="selS">
+        <option value="riviere">Bateau traversant une rivière</option>
+        <option value="pluie">Pluie vue d'une voiture</option>
+        <option value="train">Balle lancée dans un train</option>
+        <option value="roue">Point d'une roue qui roule</option>
+      </select>
+    </div>
+    <div class="row">
+      <label for="selVue">Vue 3D liée à</label>
+      <select id="selVue"><option value="R">R : le sol (ou la rive)</option><option value="Rp">R′ : le référentiel mobile</option></select>
+    </div>
+    <div class="row">
+      <label for="selVit">Vitesse de lecture</label>
+      <select id="selVit"><option value="0.25">ralenti × 1/4</option><option value="0.5">ralenti × 1/2</option><option value="1" selected>temps réel</option><option value="2">accéléré × 2</option><option value="5">accéléré × 5</option></select>
+    </div>
+
+    <div class="row" data-s="riviere"><div class="lab"><label for="sU">Courant u (eau / rive)</label><span class="val" id="vU"></span></div><input type="range" id="sU" min="0" max="200" step="1"></div>
+    <div class="row" data-s="riviere"><div class="lab"><label for="sC">Vitesse du bateau / eau</label><span class="val" id="vC"></span></div><input type="range" id="sC" min="0" max="200" step="1"></div>
+    <div class="row" data-s="riviere"><div class="lab"><label for="sAl">Cap α (vers l'amont)</label><span class="val" id="vAl"></span></div><input type="range" id="sAl" min="0" max="200" step="1"></div>
+    <button data-s="riviere" id="bVise">Viser pour arriver en face</button>
+
+    <div class="row" data-s="pluie"><div class="lab"><label for="sUc">Vitesse de la voiture u</label><span class="val" id="vUc"></span></div><input type="range" id="sUc" min="0" max="200" step="1"></div>
+    <div class="row" data-s="pluie"><div class="lab"><label for="sW">Vitesse de chute de la pluie</label><span class="val" id="vW"></span></div><input type="range" id="sW" min="0" max="200" step="1"></div>
+
+    <div class="row" data-s="train"><div class="lab"><label for="sUt">Vitesse du train u</label><span class="val" id="vUt"></span></div><input type="range" id="sUt" min="0" max="200" step="1"></div>
+    <div class="row" data-s="train"><div class="lab"><label for="sV0">Lancer vertical v′ᵧ</label><span class="val" id="vV0"></span></div><input type="range" id="sV0" min="0" max="200" step="1"></div>
+    <div class="row" data-s="train"><div class="lab"><label for="sVx">Lancer horizontal v′ₓ (/ train)</label><span class="val" id="vVx"></span></div><input type="range" id="sVx" min="0" max="200" step="1"></div>
+    <button data-s="train" id="bArr">Lancer vers l'arrière à −u</button>
+
+    <div class="row" data-s="roue"><div class="lab"><label for="sRr">Rayon de la roue r</label><span class="val" id="vRr"></span></div><input type="range" id="sRr" min="0" max="200" step="1"></div>
+    <div class="row" data-s="roue"><div class="lab"><label for="sUr">Vitesse de l'axe u</label><span class="val" id="vUr"></span></div><input type="range" id="sUr" min="0" max="200" step="1"></div>
+    <div class="row" data-s="roue"><div class="lab"><label for="sK">Rapport u / (ωr)</label><span class="val" id="vK"></span></div><input type="range" id="sK" min="0" max="200" step="1"></div>
+
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <button id="bCam">Vue initiale de la caméra</button>
+    <h2>Grandeurs calculées</h2>
+    <p class="formule" id="formule"></p>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p><p id="l5" class="msg"></p></div>
+    <p class="hint">Vue 3D : glisser pour tourner, molette pour zoomer, clic droit pour déplacer. La trace 3D est la trajectoire vue depuis le référentiel choisi pour la caméra. Le référentiel R′ est en translation rectiligne uniforme à la vitesse u par rapport à R.</p>
+  </aside>
+
+  <main class="box res" style="--rows:minmax(260px,1.5fr) minmax(220px,1.1fr);--rows-m:280px auto">
+    <div class="fig" id="v3d"><div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+    <div class="multi" style="--cols:1.15fr 1.15fr 0.8fr">
+      <div class="fig" id="vG1"><canvas id="cG1"></canvas><div class="cap"><span id="capR"></span></div></div>
+      <div class="fig" id="vG2"><canvas id="cG2"></canvas><div class="cap"><span id="capRp"></span></div></div>
+      <div class="fig" id="vG3"><canvas id="cG3"></canvas><div class="cap"><span><b>Triangle des vitesses</b></span></div></div>
+    </div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// (plot2D avec les options rétrocompatibles mt, xfmt, yfmt et marqueurs, comme dans Cinematique-Mesure-g)
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');
+const fr = (x, d) => x.toFixed(d).replace('.', ',');
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1;
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = opt.mt ?? 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const defFmt = t => fr(t, Number.isInteger(t) ? 0 : 1), xf = opt.xfmt || defFmt, yf = opt.yfmt || defFmt;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(xf(t), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(yf(t), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    if (s.line !== false) {
+      g.strokeStyle = s.color; g.lineWidth = s.lw || 2; g.setLineDash(s.dash || []); g.beginPath();
+      s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+    }
+    if (s.marker) {
+      g.setLineDash([]); const r = s.r || 4;
+      s.x.forEach((x, i) => { g.beginPath(); g.arc(X(x), Y(s.y[i]), r, 0, 2 * Math.PI);
+        if (s.marker === 'oh') { g.strokeStyle = s.color; g.lineWidth = 1.5; g.stroke(); } else { g.fillStyle = s.color; g.fill(); } });
+    }
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label && s.x.length)) {
+    const lx = W - mr - 150;
+    if (s.marker && s.line === false) { g.beginPath(); g.arc(lx + 11, ly - 4, s.r || 4, 0, 2 * Math.PI);
+      if (s.marker === 'oh') { g.strokeStyle = s.color; g.lineWidth = 1.5; g.stroke(); } else { g.fillStyle = s.color; g.fill(); } }
+    else { g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke(); g.setLineDash([]); }
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H, ml, mr, mt, mb};
+}
+
+function scene3D(container, {cam, target, fov = 34, fovNarrow = 58}) {
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0x171a1e);
+  container.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(fov, 2, 0.1, 100);
+  const C0 = new THREE.Vector3(...cam), T0 = new THREE.Vector3(...target);
+  camera.position.copy(C0); camera.lookAt(T0);
+  let controls = null;
+  if (THREE.OrbitControls) { controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.copy(T0); controls.enableDamping = true; }
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(-2, 4, 5); scene.add(dl);
+  const resize = () => { const w = container.clientWidth, h = container.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.fov = w / h < 1.4 ? fovNarrow : fov; camera.updateProjectionMatrix(); };
+  const reset = () => { camera.position.copy(C0); if (controls) controls.target.copy(T0); camera.lookAt(T0); };
+  return {renderer, scene, camera, controls, resize, reset, render(){ if (controls) controls.update(); renderer.render(scene, camera); }};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et situations
+// Chaque situation donne : u (vitesse de R′ par rapport à R), r(t) et v(t) dans R.
+// Dans R′ (origines confondues à t = 0) : r′ = r − u·t et v′ = v − u.
+// =====================================================================================
+const G = 9.81, D_RIV = 40, H_PLUIE = 12, Y0_TRAIN = 1.5;
+const C_R = COL.bleu, C_RP = COL.vert, C_U = COL.orange;
+const S = {t:0, running:false, sit:null, camOff:new THREE.Vector3()};
+const f2 = x => fr(Math.abs(x) < 0.005 ? 0 : x, 2).replace('-', '−');
+const deg = a => `${fr(a * 180 / Math.PI, 0)}°`;
+const norme = v => Math.hypot(v[0], v[1]);
+
+const SIT = {
+  riviere:{
+    noms:{obj:'bateau', R:'rive', Rp:'eau'}, plan:'dessus', K:0.16,
+    u:() => [pU.value, 0],
+    vp:() => { const a = pAl.value * Math.PI / 180, c = pC.value; return [-c * Math.sin(a), c * Math.cos(a)]; },
+    r(t) { const u = this.u(), w = this.vp(); return [(u[0] + w[0]) * t, (u[1] + w[1]) * t]; },
+    v(t) { const u = this.u(), w = this.vp(); return [u[0] + w[0], u[1] + w[1]]; },
+    tFin() { return D_RIV / this.vp()[1]; },
+    extra:() => [[-12, 12], [-8, D_RIV + 8]],
+    lignes(t) {
+      const tf = this.tFin(), xf = this.r(tf)[0], u = pU.value, c = pC.value;
+      return [`Durée de la traversée : D/(c cos α) = ${fr(tf, 1)} s`,
+        `Dérive à l'arrivée : ${f2(xf)} m ${xf > 0.05 ? '(vers l\'aval)' : xf < -0.05 ? '(vers l\'amont)' : '(en face)'}`,
+        u < c ? `Cap pour arriver en face : sin α = u/c → α = ${deg(Math.asin(u / c))}` : 'u ≥ c : impossible d\'arriver en face.'];
+    },
+  },
+  pluie:{
+    noms:{obj:'goutte', R:'sol', Rp:'voiture'}, plan:'cote', K:0.22,
+    u:() => [pUc.value, 0],
+    r(t) { const w = pW.value, per = H_PLUIE / w; return [-6, H_PLUIE - w * (t % per)]; },
+    v:() => [0, -pW.value],
+    debut(t) { const per = H_PLUIE / pW.value; return Math.floor(t / per) * per; },
+    tFin() { return Math.min(36 / Math.max(pUc.value, 1e-6), 12); },
+    extra(fr_) { return fr_ === 'R' ? [[-22, Math.max(-22 + pUc.value * this.tFin(), 0) + 6], [-1, H_PLUIE + 1]] : [[-34, -6], [-1, H_PLUIE + 1]]; },
+    lignes() {
+      const u = pUc.value, w = pW.value;
+      return [`Voiture : ${fr(u * 3.6, 0)} km/h`, `Angle des traces vues de la voiture : tan θ = u/w → θ = ${deg(Math.atan2(u, w))}`,
+        `Vitesse des gouttes / voiture : √(u² + w²) = ${f2(Math.hypot(u, w))} m/s`];
+    },
+  },
+  train:{
+    noms:{obj:'balle', R:'quai', Rp:'train'}, plan:'cote', K:0.22,
+    u:() => [pUt.value, 0],
+    r(t) { const u = pUt.value; return [(u + pVx.value) * t, Y0_TRAIN + pV0.value * t - 0.5 * G * t * t]; },
+    v(t) { return [pUt.value + pVx.value, pV0.value - G * t]; },
+    tFin:() => 2 * pV0.value / G,
+    extra(fr_) { const tf = this.tFin(), xs = fr_ === 'R' ? [-7, pUt.value * tf + 7] : [-7, 7]; return [xs, [-0.5, 3]]; },
+    lignes() {
+      const tf = this.tFin(), u = pUt.value, vx = pVx.value;
+      return [`Durée du vol : 2v′ᵧ/g = ${f2(tf)} s ; hauteur : v′ᵧ²/(2g) = ${f2(pV0.value ** 2 / (2 * G))} m`,
+        `Déplacement horizontal / train : ${f2(vx * tf)} m`, `Déplacement horizontal / quai : ${f2((u + vx) * tf)} m`];
+    },
+  },
+  roue:{
+    noms:{obj:'point', R:'sol', Rp:'axe'}, plan:'cote', K:1.3,
+    u:() => [pUr.value, 0],
+    om:() => pUr.value / (pK.value * pRr.value),
+    r(t) { const r = pRr.value, th = this.om() * t; return [pUr.value * t - r * Math.sin(th), r - r * Math.cos(th)]; },
+    v(t) { const r = pRr.value, w = this.om(), th = w * t; return [pUr.value - r * w * Math.cos(th), r * w * Math.sin(th)]; },
+    tFin() { return 4 * Math.PI / this.om(); },
+    extra(fr_) { const r = pRr.value; return fr_ === 'R' ? [[-r - 0.3, pUr.value * this.tFin() + r + 0.3], [-0.2, 2 * r + 0.3]] : [[-1.5 * r, 1.5 * r], [-0.3 * r, 2.3 * r]]; },
+    lignes(t) {
+      const r = pRr.value, w = this.om(), k = pK.value;
+      return [`ω = u/(k r) = ${f2(w)} rad/s ; vitesse du point / axe : ωr = ${f2(w * r)} m/s`,
+        `Point de contact : v = u − ωr = ${f2(pUr.value - w * r)} m/s`,
+        Math.abs(k - 1) < 0.02 ? 'Roulement sans glissement : le point de contact est immobile, la trajectoire est une cycloïde.'
+          : k < 1 ? 'La roue patine (ωr > u) : trochoïde avec boucles.' : 'La roue glisse (ωr < u) : trochoïde aplatie.'];
+    },
+  },
+};
+const rp = (t) => { const s = S.sit, r = s.r(t), u = s.u(); return [r[0] - u[0] * t, r[1] - u[1] * t]; };
+const vpt = (t) => { const s = S.sit, v = s.v(t), u = s.u(); return [v[0] - u[0], v[1] - u[1]]; };
+
+// =====================================================================================
+// [À ADAPTER] Scène 3D : un groupe d'objets par situation
+// =====================================================================================
+const V = scene3D($('v3d'), {cam:[0, 5, 9], target:[0, 0, 0]});
+const sol = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshStandardMaterial({color:0x1f2a22, roughness:1}));
+sol.rotation.x = -Math.PI / 2; sol.position.y = -0.02; V.scene.add(sol);
+const M = (c, o = {}) => new THREE.MeshStandardMaterial({color:c, roughness:0.6, ...o});
+const grp = {};
+function v3(x, y, h = 0) { const s = S.sit; return s.plan === 'dessus' ? new THREE.Vector3(x * s.K, h * s.K, -y * s.K) : new THREE.Vector3(x * s.K, y * s.K, 0); }
+
+// Trace 3D (trajectoire dans le référentiel de la caméra)
+const N_TR = 600, trGeo = new THREE.BufferGeometry(), trPos = new Float32Array(3 * N_TR);
+trGeo.setAttribute('position', new THREE.BufferAttribute(trPos, 3));
+const trace = new THREE.Line(trGeo, new THREE.LineBasicMaterial({color:0xffffff})); V.scene.add(trace);
+
+function construire3D() {
+  for (const g of Object.values(grp)) { g.traverse(o => { if (o.geometry) o.geometry.dispose(); }); V.scene.remove(g); }
+  const s = S.sit, K = s.K, g = new THREE.Group(); grp[$('selS').value] = g; V.scene.add(g);
+  seed = 1;
+  if (s === SIT.riviere) {
+    const L = 400;
+    const eau = new THREE.Mesh(new THREE.PlaneGeometry(L * K, D_RIV * K), M(0x2f6fa8, {transparent:true, opacity:0.85}));
+    eau.rotation.x = -Math.PI / 2; eau.position.set(0, 0.005, -D_RIV * K / 2); g.add(eau);
+    for (const y of [-6, D_RIV + 6]) { const b = new THREE.Mesh(new THREE.BoxGeometry(L * K, 0.4 * K * 3, 12 * K), M(0x4f7d4a)); b.position.set(0, 0.6 * K, -y * K); g.add(b); }
+    const arbreG = new THREE.ConeGeometry(1.2 * K, 4 * K, 10), arbreM = M(0x2e6b3a);
+    for (let x = -200; x <= 200; x += 9) for (const y of [-5, D_RIV + 5]) { const a = new THREE.Mesh(arbreG, arbreM); a.position.set(x * K, 3 * K, -y * K); g.add(a); }
+    const bouchons = new THREE.Group(), bg = new THREE.SphereGeometry(0.45 * K * 2, 10, 8), bm = M(0xffb74d);
+    for (let i = 0; i < 60; i++) { const b = new THREE.Mesh(bg, bm); b.userData.x0 = -120 + 240 * rnd(); b.userData.y = 3 + (D_RIV - 6) * rnd(); bouchons.add(b); }
+    g.add(bouchons); g.userData.bouchons = bouchons;
+    const bateau = new THREE.Group(); const coque = new THREE.Mesh(new THREE.BoxGeometry(5 * K, 1.2 * K, 2 * K), M(0xa1887f)); coque.position.y = 0.6 * K; bateau.add(coque);
+    const proue = new THREE.Mesh(new THREE.ConeGeometry(1 * K, 2 * K, 4), M(0xa1887f)); proue.rotation.z = -Math.PI / 2; proue.position.set(3.5 * K, 0.6 * K, 0); bateau.add(proue);
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(1.8 * K, 1.2 * K, 1.5 * K), M(0xe8eaed)); cab.position.set(-0.8 * K, 1.6 * K, 0); bateau.add(cab);
+    g.add(bateau); g.userData.objet = bateau;
+  } else if (s === SIT.pluie) {
+    const route = new THREE.Mesh(new THREE.PlaneGeometry(400 * K, 6 * K), M(0x4b525c)); route.rotation.x = -Math.PI / 2; route.position.y = 0.002; g.add(route);
+    const auto = new THREE.Group(), mc = M(0x448aff);
+    const caisse = new THREE.Mesh(new THREE.BoxGeometry(4.5 * K, 0.9 * K, 1.8 * K), mc); caisse.position.y = 0.75 * K; auto.add(caisse);
+    const toit = new THREE.Mesh(new THREE.BoxGeometry(2.2 * K, 0.7 * K, 1.6 * K), M(0x9ecbff, {transparent:true, opacity:0.7})); toit.position.set(-0.2 * K, 1.55 * K, 0); auto.add(toit);
+    g.add(auto); g.userData.mobile = auto;
+    const N = 1800, pos = new Float32Array(6 * N), x0 = [];
+    for (let i = 0; i < N; i++) x0.push([-40 + 90 * rnd(), -6 + 12 * rnd(), H_PLUIE * rnd()]);
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const gouttes = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({color:0x9ecbff, transparent:true, opacity:0.75})); g.add(gouttes);
+    g.userData.gouttes = {geo, x0, N};
+    const goutte = new THREE.Mesh(new THREE.SphereGeometry(0.15 * K * 2, 12, 8), new THREE.MeshBasicMaterial({color:0xffd54f})); g.add(goutte); g.userData.objet = goutte;
+  } else if (s === SIT.train) {
+    for (const z of [-0.75, 0.75]) { const rail = new THREE.Mesh(new THREE.BoxGeometry(400 * K, 0.1 * K, 0.1 * K), M(0x9aa3ad)); rail.position.set(0, 0.05 * K, z * K); g.add(rail); }
+    const quai = new THREE.Mesh(new THREE.BoxGeometry(400 * K, 0.6 * K, 3 * K), M(0x6d7782)); quai.position.set(0, 0.3 * K, -3.5 * K); g.add(quai);
+    const potG = new THREE.BoxGeometry(0.15 * K, 3 * K, 0.15 * K), potM = M(0xa1887f);
+    for (let x = -100; x <= 100; x += 5) { const p = new THREE.Mesh(potG, potM); p.position.set(x * K, 1.5 * K, -4.5 * K); g.add(p); }
+    const wagon = new THREE.Group();
+    const plat = new THREE.Mesh(new THREE.BoxGeometry(12 * K, 0.3 * K, 2.6 * K), M(0x448aff)); plat.position.y = 0.85 * K; wagon.add(plat);
+    for (const x of [-4.5, 4.5]) for (const z of [-0.75, 0.75]) { const r = new THREE.Mesh(new THREE.CylinderGeometry(0.4 * K, 0.4 * K, 0.15 * K, 16), M(0x222222)); r.rotation.x = Math.PI / 2; r.position.set(x * K, 0.4 * K, z * K); wagon.add(r); }
+    const lanceur = new THREE.Mesh(new THREE.CylinderGeometry(0.2 * K, 0.2 * K, 0.5 * K, 12), M(0xa1887f)); lanceur.position.set(0, 1.25 * K, 0); wagon.add(lanceur);
+    g.add(wagon); g.userData.mobile = wagon;
+    const balle = new THREE.Mesh(new THREE.SphereGeometry(0.22 * K, 16, 10), M(0xffd54f)); g.add(balle); g.userData.objet = balle;
+  } else {
+    const roue = new THREE.Group(), r = pRr.value;
+    const jante = new THREE.Mesh(new THREE.TorusGeometry(r * K, 0.04 * K * 2, 10, 64), M(0x6d7782)); roue.add(jante);
+    for (let k = 0; k < 6; k++) { const ray = new THREE.Mesh(new THREE.CylinderGeometry(0.015 * K * 2, 0.015 * K * 2, r * K, 6), M(0x9aa3ad)); ray.position.set(Math.cos(k * Math.PI / 3) * r * K / 2, Math.sin(k * Math.PI / 3) * r * K / 2, 0); ray.rotation.z = k * Math.PI / 3 - Math.PI / 2; roue.add(ray); }
+    const moyeu = new THREE.Mesh(new THREE.CylinderGeometry(0.06 * K, 0.06 * K, 0.2 * K, 12), M(0xa1887f)); moyeu.rotation.x = Math.PI / 2; roue.add(moyeu);
+    g.add(roue); g.userData.mobile = roue;
+    const route = new THREE.Mesh(new THREE.BoxGeometry(400 * K, 0.02, 0.6 * K), M(0x4b525c)); route.position.y = -0.01; g.add(route);
+    const repG = new THREE.BoxGeometry(0.02 * K, 0.03, 0.6 * K), repM = M(0x9aa3ad);
+    for (let x = -10; x <= 30; x += 0.5) { const m = new THREE.Mesh(repG, repM); m.position.set(x * K, 0.005, 0); g.add(m); }
+    const pt = new THREE.Mesh(new THREE.SphereGeometry(0.06 * K, 14, 10), new THREE.MeshBasicMaterial({color:0xffd54f})); g.add(pt); g.userData.objet = pt;
+  }
+}
+
+function camInit() {
+  const s = S.sit, tf = s.tFin(), enRp = $('selVue').value === 'Rp', [xa, xb] = s.extra('R')[0], ys = s.extra('R')[1];
+  let cx = (xa + xb) / 2, cy = (ys[0] + ys[1]) / 2;
+  if (enRp) { const e = s.extra('Rp'); cx = (e[0][0] + e[0][1]) / 2; }                 // centré sur R′ à t = 0
+  if (s === SIT.riviere) { cx = enRp ? 0 : s.r(tf)[0] / 2; cy = D_RIV / 2; }
+  const tgt = v3(cx, s.plan === 'dessus' ? cy : cy * 0.6), span = s.plan === 'dessus' ? 60 * s.K : Math.max(xb - xa, 8) * s.K;
+  const off = s.plan === 'dessus' ? new THREE.Vector3(0, span * 0.75, span * 0.75) : new THREE.Vector3(-span * 0.05, span * 0.28, span * 0.85);
+  V.camera.position.copy(tgt).add(off); if (V.controls) V.controls.target.copy(tgt); V.camera.lookAt(tgt);
+  S.camOff.set(0, 0, 0);
+}
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+const pU = slider('sU', 'vU', [0, 3], {init:1, format:y => `${f2(y)} m/s`, onChange:updateParametres});
+const pC = slider('sC', 'vC', [0.5, 4], {init:2, format:y => `${f2(y)} m/s`, onChange:updateParametres});
+const pAl = slider('sAl', 'vAl', [-60, 80], {init:0, format:y => `${fr(y, 0).replace('-', '−')}°`, onChange:updateParametres});
+const pUc = slider('sUc', 'vUc', [0, 30], {init:10, format:y => `${f2(y)} m/s (${fr(y * 3.6, 0)} km/h)`, onChange:updateParametres});
+const pW = slider('sW', 'vW', [2, 10], {init:6, format:y => `${f2(y)} m/s`, onChange:updateParametres});
+const pUt = slider('sUt', 'vUt', [0, 20], {init:8, format:y => `${f2(y)} m/s`, onChange:updateParametres});
+const pV0 = slider('sV0', 'vV0', [2, 12], {init:7, format:y => `${f2(y)} m/s`, onChange:updateParametres});
+const pVx = slider('sVx', 'vVx', [-20, 20], {init:0, format:y => `${f2(y)} m/s`, onChange:updateParametres});
+const pRr = slider('sRr', 'vRr', [0.3, 1], {init:0.5, format:y => `${f2(y)} m`, onChange:updateParametres});
+const pUr = slider('sUr', 'vUr', [0.2, 2], {init:0.6, format:y => `${f2(y)} m/s`, onChange:updateParametres});
+const pK = slider('sK', 'vK', [0.3, 2], {init:1, format:y => fr(y, 2), onChange:updateParametres});
+$('bVise').addEventListener('click', () => { if (pU.value < pC.value) { pAl.set(Math.asin(pU.value / pC.value) * 180 / Math.PI); updateParametres(); } });
+$('bArr').addEventListener('click', () => { pVx.set(Math.max(-20, -pUt.value)); updateParametres(); });
+
+function changerSituation() {
+  const k = $('selS').value; S.sit = SIT[k];
+  for (const r of document.querySelectorAll('[data-s]')) r.classList.toggle('cache', r.dataset.s !== k);
+  construire3D(); updateParametres(); camInit(); drawState();
+}
+function updateParametres() {
+  const s = S.sit, n = s.noms;
+  $('formule').innerHTML = `${vec('v')} (${n.obj} / ${n.R}) = ${vec('v')}′ (${n.obj} / ${n.Rp}) + ${vec('u')} (${n.Rp} / ${n.R})`;
+  $('capR').innerHTML = `<b>Référentiel R</b> &nbsp;(${n.R})`;
+  $('capRp').innerHTML = `<b>Référentiel R′</b> &nbsp;(${n.Rp})`;
+  initPlot();
+}
+function initPlot() {
+  S.t = 0;
+  $('titre').innerHTML = `<b>Vue 3D liée à ${$('selVue').value === 'R' ? 'R (' + S.sit.noms.R + ')' : 'R′ (' + S.sit.noms.Rp + ')'}</b> &nbsp;(trace : trajectoire dans ce référentiel)`;
+  drawState();
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+function drawState() {
+  const s = S.sit, t = S.t, u = s.u(), g = grp[$('selS').value], r = s.r(t), v = s.v(t), vp = vpt(t), K = s.K, enRp = $('selVue').value === 'Rp';
+  // Objets 3D
+  if (s === SIT.riviere) {
+    for (const b of g.userData.bouchons.children) b.position.copy(v3(b.userData.x0 + u[0] * t, b.userData.y, 0.3));
+    g.userData.objet.position.copy(v3(r[0], r[1])); g.userData.objet.rotation.y = Math.atan2(vp[1], vp[0]);   // le bateau pointe selon son cap (v′), pas selon v
+  } else if (s === SIT.pluie) {
+    g.userData.mobile.position.copy(v3(-20 + u[0] * t, 0));
+    const {geo, x0, N} = g.userData.gouttes, p = geo.attributes.position.array, w = pW.value, ex = 0.07, vx = enRp ? -u[0] : 0;
+    for (let i = 0; i < N; i++) {
+      const [x, z, y0] = x0[i], y = ((y0 - w * t) % H_PLUIE + H_PLUIE) % H_PLUIE;
+      p.set([x * K, y * K, z * K, (x - vx * ex) * K, (y + w * ex) * K, z * K], 6 * i);
+    }
+    geo.attributes.position.needsUpdate = true;
+    g.userData.objet.position.copy(v3(r[0], r[1]));
+  } else if (s === SIT.train) {
+    g.userData.mobile.position.copy(v3(u[0] * t, 0)); g.userData.objet.position.copy(v3(r[0], r[1]));
+  } else {
+    const ro = g.userData.mobile; ro.position.copy(v3(u[0] * t, pRr.value)); ro.rotation.z = -s.om() * t;
+    g.userData.objet.position.copy(v3(r[0], r[1])); g.userData.objet.position.z = 0.12 * K;   // devant la jante
+  }
+  // Trace dans le référentiel de la caméra : en R′, point(τ) = r(τ) + u·(t − τ)
+  const t0 = s.debut ? s.debut(t) : 0, n = N_TR;
+  for (let i = 0; i < n; i++) {
+    const tau = t0 + (t - t0) * i / (n - 1), q = s.r(tau), dx = enRp ? u[0] * (t - tau) : 0, dy = enRp ? u[1] * (t - tau) : 0;
+    const pt = v3(q[0] + dx, q[1] + dy, 0.15); if (s === SIT.roue) pt.z = 0.12 * K; trPos.set(pt.toArray(), 3 * i);
+  }
+  trGeo.attributes.position.needsUpdate = true; trace.material.color.set(enRp ? C_RP : C_R);
+  // Caméra liée à R′ : translation à la vitesse u
+  const off = enRp ? v3(u[0] * t, u[1] * t, 0) : new THREE.Vector3(), d = off.clone().sub(S.camOff);
+  V.camera.position.add(d); if (V.controls) V.controls.target.add(d); S.camOff.copy(off);
+
+  $('temps').textContent = `t = ${fr(t, 2)} s`;
+  const n2 = s.noms;
+  $('l1').innerHTML = `|${vec('v')}′| (${n2.obj} / ${n2.Rp}) = ${f2(norme(vp))} m/s`;
+  $('l2').innerHTML = `|${vec('u')}| (${n2.Rp} / ${n2.R}) = ${f2(norme(u))} m/s`;
+  $('l3').innerHTML = `|${vec('v')}| (${n2.obj} / ${n2.R}) = ${f2(norme(v))} m/s`;
+  $('l4').innerHTML = s.lignes(t).slice(0, -1).join('<br>');
+  $('l5').textContent = s.lignes(t).slice(-1)[0];
+  drawGraphes();
+}
+
+// Repère orthonormé ajusté à un rectangle, avec graduations
+function axe(lo, hi, n = 4) {
+  const brut = (hi - lo) / n, p = 10 ** Math.floor(Math.log10(brut)), r = brut / p;
+  return Number(((r <= 1 ? 1 : r <= 2 ? 2 : r <= 2.5 ? 2.5 : r <= 5 ? 5 : 10) * p).toPrecision(6));
+}
+function plan(cv, [[xa, xb], [ya, yb]], unite = 'm') {
+  const [g, W, H] = fitCanvas(cv), ml = 14, mr = 14, mt = 28, mb = 24;
+  const s = Math.min((W - ml - mr) / (xb - xa), (H - mt - mb) / (yb - ya)), cx = ml + (W - ml - mr) / 2, cy = mt + (H - mt - mb) / 2;
+  const X = x => cx + (x - (xa + xb) / 2) * s, Y = y => cy - (y - (ya + yb) / 2) * s;
+  g.clearRect(0, 0, W, H);
+  const xmin = (xa + xb) / 2 - (W / 2) / s, xmax = (xa + xb) / 2 + (W / 2) / s, ymin = (ya + yb) / 2 - (H - cy) / s, ymax = (ya + yb) / 2 + cy / s;
+  const pas = axe(0, Math.max(xmax - xmin, ymax - ymin), 6);
+  g.strokeStyle = COL.grid; g.lineWidth = 1;
+  for (let x = Math.ceil(xmin / pas) * pas; x <= xmax; x += pas) { g.beginPath(); g.moveTo(X(x), mt); g.lineTo(X(x), H - mb); g.stroke(); }
+  for (let y = Math.ceil(ymin / pas) * pas; y <= ymax; y += pas) { if (Y(y) < mt || Y(y) > H - mb) continue; g.beginPath(); g.moveTo(ml, Y(y)); g.lineTo(W - mr, Y(y)); g.stroke(); }
+  g.font = '13px "Source Sans 3", sans-serif'; g.fillStyle = COL.mute; g.textAlign = 'left';
+  g.fillText(`grille : ${fr(pas, pas < 1 ? (pas < 0.1 ? 2 : 1) : 0)} ${unite}`, ml, H - 6);
+  g.save(); g.beginPath(); g.rect(0, mt - 4, W, H - mt - mb + 4); g.clip();
+  return {g, X, Y, s, fin(){ g.restore(); }};
+}
+function fl(g, x0, y0, x1, y1, color, {w = 2.5, dash = null, head = 10} = {}) {
+  const dx = x1 - x0, dy = y1 - y0, L = Math.hypot(dx, dy); if (L < 1.5) return;
+  const ux = dx / L, uy = dy / L, h = Math.min(head, L * 0.6);
+  g.strokeStyle = color; g.fillStyle = color; g.lineWidth = w; g.setLineDash(dash || []);
+  g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1 - ux * h * 0.8, y1 - uy * h * 0.8); g.stroke(); g.setLineDash([]);
+  g.beginPath(); g.moveTo(x1, y1); g.lineTo(x1 - ux * h - uy * h * 0.42, y1 - uy * h + ux * h * 0.42); g.lineTo(x1 - ux * h + uy * h * 0.42, y1 - uy * h - ux * h * 0.42); g.closePath(); g.fill();
+}
+function etiq(g, txt, x, y, color, dx = 6, dy = -6) { g.font = '600 14px "Source Sans 3", sans-serif'; g.fillStyle = color; g.textAlign = 'left'; g.fillText(txt, x + dx, y + dy); }
+
+// Décor d'un référentiel : dx = décalage des objets fixes dans R (−u·t vu depuis R′), dxm = position de R′ vue dans le cadre
+function decor(g, P, cadre, t) {
+  const s = S.sit, u = s.u(), enRp = cadre === 'Rp', dx = enRp ? -u[0] * t : 0, dxm = enRp ? 0 : u[0] * t;
+  if (s === SIT.riviere) {
+    g.fillStyle = 'rgba(47,111,168,.35)'; g.fillRect(0, P.Y(D_RIV), 4000, P.Y(0) - P.Y(D_RIV));
+    g.fillStyle = 'rgba(79,125,74,.35)'; g.fillRect(0, P.Y(0), 4000, 4000); g.fillRect(0, 0, 4000, P.Y(D_RIV));
+    g.fillStyle = '#2e6b3a'; for (let x = -200; x <= 200; x += 9) for (const y of [-4, D_RIV + 4]) { g.beginPath(); g.arc(P.X(x + dx), P.Y(y), 4, 0, 2 * Math.PI); g.fill(); }
+    if (!enRp) for (let x = -60; x <= 60; x += 12) for (const y of [10, 20, 30]) fl(g, P.X(x), P.Y(y), P.X(x + 5 * Math.sign(u[0] || 1) * Math.min(1, u[0])), P.Y(y), 'rgba(158,203,255,.5)', {w:1.5, head:6});
+    g.fillStyle = COL.orange; for (const [x, y] of [[-30, 8], [-10, 25], [12, 14], [30, 32], [-45, 17], [45, 6]]) { g.beginPath(); g.arc(P.X(x + dxm), P.Y(y), 3, 0, 2 * Math.PI); g.fill(); }
+  } else if (s === SIT.pluie) {
+    g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(0, P.Y(0)); g.lineTo(4000, P.Y(0)); g.stroke();
+    const xc = -20 + dxm; g.fillStyle = '#448aff'; g.fillRect(P.X(xc - 2.25), P.Y(1.2), 4.5 * P.s, 0.9 * P.s); g.fillStyle = 'rgba(158,203,255,.7)'; g.fillRect(P.X(xc - 1.3), P.Y(1.9), 2.2 * P.s, 0.7 * P.s);
+    const w = pW.value, vx = enRp ? -u[0] : 0, ex = 0.1; seed = 7;
+    g.strokeStyle = 'rgba(158,203,255,.75)'; g.lineWidth = 1.5;
+    for (let i = 0; i < 220; i++) {
+      const x0 = -60 + 120 * rnd(), y = ((H_PLUIE * rnd() - w * t) % H_PLUIE + H_PLUIE) % H_PLUIE, x = x0 + dx;
+      g.beginPath(); g.moveTo(P.X(x), P.Y(y)); g.lineTo(P.X(x - vx * ex), P.Y(y + w * ex)); g.stroke();
+    }
+    if (enRp && u[0] > 0.1) { const x = xc + 3, y = 4; g.strokeStyle = COL.jaune; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(P.X(x), P.Y(y)); g.lineTo(P.X(x), P.Y(y + 4)); g.stroke(); g.setLineDash([]);
+      g.beginPath(); g.moveTo(P.X(x), P.Y(y)); g.lineTo(P.X(x + 4 * u[0] / Math.hypot(u[0], w)), P.Y(y + 4 * w / Math.hypot(u[0], w))); g.stroke(); etiq(g, 'θ', P.X(x + 0.4), P.Y(y + 3.2), COL.jaune); }
+  } else if (s === SIT.train) {
+    g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(0, P.Y(0)); g.lineTo(4000, P.Y(0)); g.stroke();
+    g.strokeStyle = '#a1887f'; g.lineWidth = 2; for (let x = -100; x <= 200; x += 5) { g.beginPath(); g.moveTo(P.X(x + dx), P.Y(0)); g.lineTo(P.X(x + dx), P.Y(2.5)); g.stroke(); }
+    g.fillStyle = '#448aff'; g.fillRect(P.X(dxm - 6), P.Y(1.0), 12 * P.s, 0.3 * P.s);
+    g.fillStyle = '#a1887f'; g.fillRect(P.X(dxm - 0.2), P.Y(1.5), 0.4 * P.s, 0.5 * P.s);
+  } else {
+    const r = pRr.value, xc = dxm, th = s.om() * t;
+    g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(0, P.Y(0)); g.lineTo(4000, P.Y(0)); g.stroke();
+    g.strokeStyle = COL.mute; for (let x = -10; x <= 40; x += 0.25) { g.beginPath(); g.moveTo(P.X(x + dx), P.Y(0)); g.lineTo(P.X(x + dx), P.Y(-0.06)); g.stroke(); }
+    g.strokeStyle = '#9aa3ad'; g.lineWidth = 2.5; g.beginPath(); g.arc(P.X(xc), P.Y(r), r * P.s, 0, 2 * Math.PI); g.stroke();
+    g.lineWidth = 1; for (let k = 0; k < 6; k++) { const a = -th + k * Math.PI / 3; g.beginPath(); g.moveTo(P.X(xc), P.Y(r)); g.lineTo(P.X(xc + r * Math.cos(a)), P.Y(r + r * Math.sin(a))); g.stroke(); }
+  }
+}
+
+function vue(id, cadre) {
+  const s = S.sit, t = S.t, f = cadre === 'R' ? s.r : rp, col = cadre === 'R' ? C_R : C_RP;
+  const ex = s.extra(cadre), tf = s.tFin(), t0 = s.debut ? s.debut(t) : 0;
+  let [[xa, xb], [ya, yb]] = ex;
+  if (s !== SIT.pluie) for (let i = 0; i <= 200; i++) { const q = cadre === 'R' ? s.r(tf * i / 200) : rp(tf * i / 200); xa = Math.min(xa, q[0]); xb = Math.max(xb, q[0]); ya = Math.min(ya, q[1]); yb = Math.max(yb, q[1]); }
+  const P = plan($(id), [[xa, xb], [ya, yb]]), g = P.g;
+  decor(g, P, cadre, t);
+  g.strokeStyle = col; g.lineWidth = 2.5; g.beginPath();
+  for (let i = 0; i <= 300; i++) { const q = cadre === 'R' ? s.r(t0 + (t - t0) * i / 300) : rp(t0 + (t - t0) * i / 300); i ? g.lineTo(P.X(q[0]), P.Y(q[1])) : g.moveTo(P.X(q[0]), P.Y(q[1])); }
+  g.stroke();
+  const q = cadre === 'R' ? s.r(t) : rp(t), v = cadre === 'R' ? s.v(t) : vpt(t), u = s.u();
+  const vmax = Math.max(norme(s.v(0)), norme(vpt(0)), norme(u), norme(s.v(tf)), norme(vpt(tf)), 1e-6), kv = 0.22 * Math.min(xb - xa, (yb - ya) * 2) / vmax;
+  if (s === SIT.riviere) {                     // bateau orienté selon son cap
+    const a = Math.atan2(s.vp()[1], s.vp()[0]), L = 3.2;
+    g.fillStyle = '#d7ccc8'; g.beginPath();
+    g.moveTo(P.X(q[0] + L * Math.cos(a)), P.Y(q[1] + L * Math.sin(a)));
+    g.lineTo(P.X(q[0] - L * Math.cos(a) - 1.2 * Math.sin(a)), P.Y(q[1] - L * Math.sin(a) + 1.2 * Math.cos(a)));
+    g.lineTo(P.X(q[0] - L * Math.cos(a) + 1.2 * Math.sin(a)), P.Y(q[1] - L * Math.sin(a) - 1.2 * Math.cos(a))); g.closePath(); g.fill();
+  }
+  fl(g, P.X(q[0]), P.Y(q[1]), P.X(q[0] + v[0] * kv), P.Y(q[1] + v[1] * kv), col, {w:3});
+  etiq(g, cadre === 'R' ? 'v' : 'v′', P.X(q[0] + v[0] * kv), P.Y(q[1] + v[1] * kv), col);
+  if (cadre === 'R' && norme(u) > 1e-3) {      // vitesse d'entraînement u, portée par R′
+    const m = s === SIT.riviere ? [-40 + u[0] * t, 34] : s === SIT.pluie ? [-20 + u[0] * t, 2.6] : s === SIT.train ? [u[0] * t - 4, 2.6] : [u[0] * t, pRr.value];
+    fl(g, P.X(m[0]), P.Y(m[1]), P.X(m[0] + u[0] * kv), P.Y(m[1] + u[1] * kv), C_U, {w:3}); etiq(g, 'u', P.X(m[0] + u[0] * kv), P.Y(m[1] + u[1] * kv), C_U);
+  }
+  g.fillStyle = COL.jaune; g.beginPath(); g.arc(P.X(q[0]), P.Y(q[1]), 5, 0, 2 * Math.PI); g.fill();
+  P.fin();
+}
+
+function triangle() {
+  const s = S.sit, t = S.t, u = s.u(), vp = vpt(t), v = s.v(t), n = s.noms;
+  const xs = [0, u[0], u[0] + vp[0], vp[0]], ys = [0, u[1], u[1] + vp[1], vp[1]], m = Math.max(norme(u), norme(vp), norme(v), 0.5) * 0.25;
+  const P = plan($('cG3'), [[Math.min(...xs) - m, Math.max(...xs) + m], [Math.min(...ys) - m, Math.max(...ys) + m]], 'm/s'), g = P.g;
+  fl(g, P.X(0), P.Y(0), P.X(u[0]), P.Y(u[1]), C_U, {w:3});
+  fl(g, P.X(u[0]), P.Y(u[1]), P.X(u[0] + vp[0]), P.Y(u[1] + vp[1]), C_RP, {w:3});
+  fl(g, P.X(0), P.Y(0), P.X(v[0]), P.Y(v[1]), C_R, {w:3});
+  etiq(g, 'u', P.X(u[0] / 2), P.Y(u[1] / 2), C_U, -4, 18);
+  etiq(g, 'v′', P.X(u[0] + vp[0] / 2), P.Y(u[1] + vp[1] / 2), C_RP, 6, 0);
+  etiq(g, 'v', P.X(v[0] / 2), P.Y(v[1] / 2), C_R, -22, -6);
+  g.fillStyle = COL.ink; g.beginPath(); g.arc(P.X(0), P.Y(0), 3.5, 0, 2 * Math.PI); g.fill();
+  P.fin();
+  g.font = '13px "Source Sans 3", sans-serif'; g.textAlign = 'right'; const W = g.canvas.width / Math.min(devicePixelRatio, 2);
+  g.fillStyle = C_R; g.fillText(`v : ${n.obj} / ${n.R}`, W - 12, 44); g.fillStyle = C_RP; g.fillText(`v′ : ${n.obj} / ${n.Rp}`, W - 12, 60); g.fillStyle = C_U; g.fillText(`u : ${n.Rp} / ${n.R}`, W - 12, 76);
+}
+function drawGraphes() { vue('cG1', 'R'); vue('cG2', 'Rp'); triangle(); }
+
+$('selS').addEventListener('change', changerSituation);
+$('selVue').addEventListener('change', () => { S.t = 0; drawState(); camInit(); initPlot(); });
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+function pause() { S.running = false; bStart.classList.remove('on'); }
+bStart.addEventListener('click', () => { if (S.t >= S.sit.tFin() - 1e-9) S.t = 0; S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', pause);
+$('bInit').addEventListener('click', () => { pause(); initPlot(); });
+$('bCam').addEventListener('click', () => { camInit(); drawState(); });
+
+const ro = new ResizeObserver(() => { V.resize(); drawGraphes(); });
+for (const id of ['v3d', 'vG1', 'vG2', 'vG3']) ro.observe($(id));
+if (document.fonts) document.fonts.ready.then(() => drawGraphes());
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) { S.t += dt * +$('selVit').value; const tf = S.sit.tFin(); if (S.t >= tf) { S.t = tf; pause(); } drawState(); }
+  V.render();
+  requestAnimationFrame(loop);
+}
+changerSituation();
+V.resize();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

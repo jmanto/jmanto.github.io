@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rotation – Équilibre d'un levier</title>
+<meta name="claude:search" content="Simulation three.js de l'équilibre d'un levier : barre graduée sur un pivot, masses suspendues, poids de la barre et force oblique. Bras de levier dessinés, diagramme des moments par rapport au pivot, réaction du pivot, recherche de la position d'équilibre et basculement de la barre jusqu'aux butées quand la somme des moments n'est pas nulle.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     ROTATION – ÉQUILIBRE D'UN LEVIER (three.js) — Jean-Marie Antonietti, 2026
+     Construit sur claude/Canevas-Simulation.html, utilitaires de flèches repris des simulations Rotation-*.
+     Ne modifier que les sections marquées [À ADAPTER].
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+/* Rangée de plusieurs figures côte à côte : colonnes réglées par --cols ; .col empile des figures dans une colonne */
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+/* Notation vectorielle : flèche dessinée au-dessus de la lettre (le caractère combinant U+20D7 s'affiche mal selon les polices) */
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Règles propres à cette simulation ---------- */
+.chk{display:flex;align-items:center;gap:8px;margin:4px 0 8px;font-weight:600;cursor:pointer}
+.chk input{width:18px;height:18px;accent-color:var(--acc);margin:0}
+.cap.g{left:58px;right:auto;max-width:calc(100% - 240px)}
+.cap.g span{background:rgba(23,26,30,.85);padding:0 4px;border-radius:3px}
+.leg i{font-style:normal;font-weight:700}
+.alerte{color:var(--rose)}
+.ok{color:var(--vert)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres ---------- -->
+  <aside class="box">
+    <h1>Équilibre d'un levier</h1>
+    <div class="row">
+      <label for="selSit">Situation</label>
+      <select id="selSit">
+        <option value="2" selected>Deux masses (balance)</option>
+        <option value="3">Trois masses</option>
+        <option value="F">Une masse et une force oblique</option>
+      </select>
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sM1">Masse m₁</label><span class="val" id="vM1"></span></div>
+      <input type="range" id="sM1" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sS1">Position de m₁</label><span class="val" id="vS1"></span></div>
+      <input type="range" id="sS1" min="0" max="200" step="1">
+    </div>
+    <div class="row" data-sit="2 3">
+      <div class="lab"><label for="sM2">Masse m₂</label><span class="val" id="vM2"></span></div>
+      <input type="range" id="sM2" min="0" max="200" step="1">
+    </div>
+    <div class="row" data-sit="2 3">
+      <div class="lab"><label for="sS2">Position de m₂</label><span class="val" id="vS2"></span></div>
+      <input type="range" id="sS2" min="0" max="200" step="1">
+    </div>
+    <div class="row" data-sit="3">
+      <div class="lab"><label for="sM3">Masse m₃</label><span class="val" id="vM3"></span></div>
+      <input type="range" id="sM3" min="0" max="200" step="1">
+    </div>
+    <div class="row" data-sit="3">
+      <div class="lab"><label for="sS3">Position de m₃</label><span class="val" id="vS3"></span></div>
+      <input type="range" id="sS3" min="0" max="200" step="1">
+    </div>
+    <div class="row" data-sit="F">
+      <div class="lab"><label for="sF">Force F</label><span class="val" id="vF"></span></div>
+      <input type="range" id="sF" min="0" max="200" step="1">
+    </div>
+    <div class="row" data-sit="F">
+      <div class="lab"><label for="sPhi">Angle φ entre la barre et F</label><span class="val" id="vPhi"></span></div>
+      <input type="range" id="sPhi" min="0" max="200" step="1">
+    </div>
+    <div class="row" data-sit="F">
+      <div class="lab"><label for="sSF">Point d'application de F</label><span class="val" id="vSF"></span></div>
+      <input type="range" id="sSF" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sMB">Masse de la barre</label><span class="val" id="vMB"></span></div>
+      <input type="range" id="sMB" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sP">Position du pivot</label><span class="val" id="vP"></span></div>
+      <input type="range" id="sP" min="0" max="200" step="1">
+    </div>
+    <label class="chk"><input type="checkbox" id="cbForces" checked>Afficher les forces</label>
+    <label class="chk"><input type="checkbox" id="cbBras" checked>Afficher les bras de levier</label>
+    <button id="bEq">Placer à l'équilibre</button>
+    <button id="bStart">Démarrer (lâcher la barre)</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <button id="bCam">Vue initiale de la caméra</button>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p></div>
+    <p class="hint">Positions mesurées depuis l'extrémité gauche de la barre (longueur 2 m, graduée tous les 10 cm). Moment d'une force par rapport au pivot : M = ± F·d, où le bras de levier d est la distance du pivot à la droite d'action de la force. Signe + pour le sens trigonométrique (antihoraire).</p>
+    <p class="hint">Équilibre statique : somme des forces nulle (la réaction R du pivot compense les autres forces) et somme des moments nulle.</p>
+    <p class="hint">Vue 3D : glisser pour tourner, molette pour zoomer, clic droit pour déplacer.</p>
+  </aside>
+  <!-- ---------- Zone des résultats : vue 3D, puis moments et angle ---------- -->
+  <main class="box res" style="--rows:minmax(320px,2.6fr) minmax(210px,1.5fr); --rows-m:340px auto">
+    <div class="fig" id="v3d"><div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+    <div class="multi" style="--cols:1.3fr 1fr">
+      <div class="fig" id="vG1"><canvas id="cG1"></canvas></div>
+      <div class="fig" id="vG2"><canvas id="cG2"></canvas><div class="cap g"><span>Inclinaison de la barre</span></div></div>
+    </div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');          // équivalent de :.3g, virgule décimale
+const fr = (x, d) => x.toFixed(d).replace('.', ',');                            // nombre fixe de décimales
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1;
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke(); g.setLineDash([]);
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+function scene3D(container, {cam, target, fov = 34, fovNarrow = 58}) {
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0x171a1e);
+  container.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(fov, 2, 0.1, 100);
+  const C0 = new THREE.Vector3(...cam), T0 = new THREE.Vector3(...target);
+  camera.position.copy(C0); camera.lookAt(T0);
+  let controls = null;
+  if (THREE.OrbitControls) { controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.copy(T0); controls.enableDamping = true; }
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(-2, 4, 5); scene.add(dl);
+  const resize = () => { const w = container.clientWidth, h = container.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.fov = w / h < 1.4 ? fovNarrow : fov; camera.updateProjectionMatrix(); };
+  const reset = () => { camera.position.copy(C0); if (controls) controls.target.copy(T0); camera.lookAt(T0); };
+  return {renderer, scene, camera, controls, resize, reset, render(){ if (controls) controls.update(); renderer.render(scene, camera); }};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et physique
+// Barre rigide de longueur 2 m, pivot en s_p ; masses suspendues (fils verticaux) en s_i ; force F
+// appliquée en s_F, faisant l'angle φ avec la barre (elle tourne avec la barre).
+// Bras de levier signé x = s − s_p. Moments (sens trigonométrique +) :
+//   poids : M = −m g x cos θ    force : M = F x sin φ    I θ'' = ΣM − b θ' (butées à ±12°)
+// =====================================================================================
+const deg = Math.PI / 180;
+const G = 9.81;
+const L_B = 2;                // m, longueur de la barre
+const TH_MAX = 12 * deg;      // butées
+const H_SUP = 1.1;            // m, hauteur du pivot au-dessus du sol
+const K_F = 0.016;            // m/N, échelle des flèches de force
+const H_FIL = 0.22;           // m, longueur des fils
+const AMORT = 0.8;            // N·m·s, frottement au pivot
+const REBOND = 0.3;           // coefficient de restitution sur les butées
+const H_INT = 1e-3, T_FEN = 10;
+const COUL_M = [COL.bleu, COL.rose, COL.orange];
+const IND = ['₁', '₂', '₃'];
+const S = {t:0, running:false, th:0, w:0, hist:{t:[], th:[]}, sit:'2'};
+
+// Contributions au moment par rapport au pivot, pour l'inclinaison th
+function contributions(th) {
+  const sp = pP.value, c = [], nM = S.sit === '3' ? 3 : S.sit === '2' ? 2 : 1;
+  for (let i = 0; i < nM; i++) { const m = pM[i].value, x = pS[i].value - sp; c.push({nom:`m${IND[i]}g`, type:'m', i, m, x, M:-m * G * x * Math.cos(th), color:COUL_M[i]}); }
+  if (S.sit === 'F') { const x = pSF.value - sp, phi = pPhi.value * deg; c.push({nom:'F', type:'F', x, M:pF.value * x * Math.sin(phi), color:COL.jaune}); }
+  const xb = L_B / 2 - sp; c.push({nom:'P_barre', type:'b', m:pMB.value, x:xb, M:-pMB.value * G * xb * Math.cos(th), color:COL.vert});
+  return c;
+}
+const sommeM = th => contributions(th).reduce((a, c) => a + c.M, 0);
+function inertie() {
+  const sp = pP.value, xb = L_B / 2 - sp;
+  return 0.02 + pMB.value * (L_B * L_B / 12 + xb * xb) + contributions(0).filter(c => c.type === 'm').reduce((a, c) => a + c.m * c.x * c.x, 0);
+}
+function avancer(dt) {
+  const n = Math.max(1, Math.round(dt / H_INT)), h = dt / n, I = inertie();
+  for (let k = 0; k < n; k++) {
+    const a = (sommeM(S.th) - AMORT * S.w) / I;
+    S.w += a * h; S.th += S.w * h; S.t += h;
+    if (S.th > TH_MAX) { S.th = TH_MAX; if (S.w > 0) S.w *= -REBOND; }
+    if (S.th < -TH_MAX) { S.th = -TH_MAX; if (S.w < 0) S.w *= -REBOND; }
+  }
+}
+
+// =====================================================================================
+// [À ADAPTER] Scène 3D (coordonnées three.js : x vers la droite, y vers le haut ; pivot à l'origine)
+// =====================================================================================
+const V = scene3D($('v3d'), {cam:[0.2, 0.0, 3.0], target:[0, -0.3, 0]});
+function etiquette(txt, color, h = 0.1) {
+  const cv = document.createElement('canvas'), g0 = cv.getContext('2d'); g0.font = '600 44px "Source Sans 3", sans-serif';
+  const w = Math.max(64, Math.ceil(g0.measureText(txt).width) + 16); cv.width = w; cv.height = 64;
+  const g = cv.getContext('2d'); g.font = '600 44px "Source Sans 3", sans-serif'; g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(txt, w / 2, 34);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(cv), depthTest:false, transparent:true}));
+  sp.scale.set(h * w / 64, h, 1); sp.renderOrder = 10; return sp;
+}
+// Étiquette dont le texte peut changer (texture recréée seulement si le texte change)
+function etiquetteVar(color, h) {
+  const grp = new THREE.Group(); let txt = null, sp = null;
+  grp.texte = t => { if (t === txt) return; txt = t; if (sp) { grp.remove(sp); sp.material.map.dispose(); sp.material.dispose(); } sp = etiquette(t, color, h); grp.add(sp); };
+  return grp;
+}
+function fleche(color, r = 0.012, txt = '', h = 0.1) {
+  const grp = new THREE.Group(), mat = new THREE.MeshStandardMaterial({color, roughness:0.45});
+  const tige = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 1, 12), mat), tete = new THREE.Mesh(new THREE.ConeGeometry(2.8 * r, 1, 16), mat);
+  grp.add(tige, tete);
+  const lab = etiquetteVar(color, h); if (txt) lab.texte(txt); grp.add(lab); grp.lab = lab;
+  const Yv = new THREE.Vector3(0, 1, 0);
+  grp.set = (dir, len) => {
+    grp.visible = len > 1e-3; if (!grp.visible) return;
+    const hl = Math.min(0.3 * len, 0.07);
+    tige.scale.y = Math.max(len - hl, 1e-4); tige.position.y = (len - hl) / 2;
+    tete.scale.y = hl; tete.position.y = len - hl / 2;
+    lab.position.y = len + 0.07;
+    grp.quaternion.setFromUnitVectors(Yv, dir.clone().normalize());
+  };
+  return grp;
+}
+function ligneVar(color, n, dash = false, opacity = 1) {
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * n), 3));
+  const mat = dash ? new THREE.LineDashedMaterial({color, dashSize:0.04, gapSize:0.03, transparent:true, opacity}) : new THREE.LineBasicMaterial({color, transparent:true, opacity});
+  const l = new THREE.LineSegments(geo, mat); l.frustumCulled = false;
+  l.maj = pts => { const a = geo.attributes.position.array; a.fill(0); pts.forEach((p, i) => { a[3 * i] = p[0]; a[3 * i + 1] = p[1]; a[3 * i + 2] = p[2]; }); geo.attributes.position.needsUpdate = true; if (dash) l.computeLineDistances(); };
+  return l;
+}
+
+// Sol, support triangulaire et axe du pivot
+{
+  const grille = new THREE.GridHelper(5, 25, 0x3a414b, 0x2c3238); grille.position.y = -H_SUP; V.scene.add(grille);
+  const sup = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.3, H_SUP - 0.04, 3), new THREE.MeshStandardMaterial({color:0x6d7782, roughness:0.7}));
+  sup.position.set(0, -H_SUP / 2 - 0.02, -0.02); sup.rotation.y = Math.PI / 6; V.scene.add(sup);
+  const axe = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.2, 20), new THREE.MeshStandardMaterial({color:0xffd54f, roughness:0.4}));
+  axe.rotation.x = Math.PI / 2; V.scene.add(axe);
+}
+// Barre graduée (tourne autour de z)
+const barreG = new THREE.Group(); V.scene.add(barreG);
+const barre = new THREE.Group(); barreG.add(barre);
+{
+  const b = new THREE.Mesh(new THREE.BoxGeometry(L_B, 0.06, 0.1), new THREE.MeshStandardMaterial({color:0xa1887f, roughness:0.6}));
+  b.position.x = L_B / 2; barre.add(b);
+  const pts = [];
+  for (let k = 0; k <= 20; k++) { const x = k * 0.1, h = k % 5 === 0 ? 0.055 : 0.025; pts.push(new THREE.Vector3(x, 0.03, 0.051), new THREE.Vector3(x, 0.03 - h, 0.051)); }
+  barre.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({color:0x2b2f36})));
+  ['0', '0,5', '1', '1,5', '2 m'].forEach((t, k) => { const e = etiquette(t, COL.mute, 0.07); e.position.set(k * 0.5, 0.1, 0.05); barre.add(e); });
+}
+// Masses suspendues
+const masses = COUL_M.map(col => {
+  const bloc = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({color:col, roughness:0.5}));
+  const fil = ligneVar(0xcfd8dc, 2); const lab = etiquetteVar(COL.ink, 0.09);
+  V.scene.add(bloc, fil, lab); return {bloc, fil, lab};
+});
+// Forces : poids des masses, poids de la barre, force F, réaction du pivot
+const flPoids = COUL_M.map((c, i) => { const f = fleche(c, 0.011, `m${IND[i]}g`); V.scene.add(f); return f; });
+const flBarre = fleche(COL.vert, 0.011, 'P barre'); V.scene.add(flBarre);
+const flF = fleche(COL.jaune, 0.014, 'F'); V.scene.add(flF);
+const flR = fleche('#e8eaed', 0.013, 'R'); V.scene.add(flR);
+// Bras de levier : verticale du pivot, droites d'action et segments horizontaux (ou perpendiculaire pour F)
+const brasG = new THREE.Group(); V.scene.add(brasG);
+const verticalePivot = ligneVar(0xffd54f, 2, true, 0.8); brasG.add(verticalePivot);
+const bras = [...COUL_M, COL.vert].map(c => { const act = ligneVar(c, 2, true, 0.8), seg = ligneVar(c, 6), lab = etiquetteVar(c, 0.09); brasG.add(act, seg, lab); return {act, seg, lab}; });
+const actionF = ligneVar(0xffd54f, 2, true, 0.8), perpF = ligneVar(0xffd54f, 2), labF = etiquetteVar(COL.jaune, 0.09); brasG.add(actionF, perpF, labF);
+const Y_BRAS = [-0.66, -0.76, -0.86, -0.96], Z_AV = 0.12;
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+const fmtPos = y => `s = ${fr(y, 2)} m`;
+const pM = [[2, 'sM1', 'vM1'], [1.5, 'sM2', 'vM2'], [1, 'sM3', 'vM3']].map(([v, s, l]) => slider(s, l, [0.1, 5], {init:v, format:y => `${fr(y, 2)} kg`, onChange:updateParametres}));
+const pS = [[0.4, 'sS1', 'vS1'], [1.7, 'sS2', 'vS2'], [1.2, 'sS3', 'vS3']].map(([v, s, l]) => slider(s, l, [0, 2], {init:v, format:fmtPos, onChange:updateParametres}));
+const pF = slider('sF', 'vF', [0, 50], {init:15, format:y => `${fr(y, 1)} N`, onChange:updateParametres});
+const pPhi = slider('sPhi', 'vPhi', [-180, 180], {init:-60, format:y => `${fr(y, 0)}°`, onChange:updateParametres});
+const pSF = slider('sSF', 'vSF', [0, 2], {init:2, format:fmtPos, onChange:updateParametres});
+const pMB = slider('sMB', 'vMB', [0, 3], {init:0.5, format:y => `${fr(y, 2)} kg`, onChange:updateParametres});
+const pP = slider('sP', 'vP', [0.2, 1.8], {init:1, format:fmtPos, onChange:updateParametres});
+$('selSit').addEventListener('change', () => { S.sit = $('selSit').value; updateParametres(); });
+$('cbForces').addEventListener('change', drawState);
+$('cbBras').addEventListener('change', drawState);
+
+// Grandeur à régler pour l'équilibre : dernière masse, ou intensité de F
+function equilibre() {
+  const c = contributions(0), last = S.sit === 'F' ? c.find(k => k.type === 'F') : c.filter(k => k.type === 'm').pop();
+  const autres = c.filter(k => k !== last).reduce((a, k) => a + k.M, 0);
+  if (S.sit === 'F') {
+    const bras = last.x * Math.sin(pPhi.value * deg);
+    if (Math.abs(bras) < 1e-6) return {ok:false, txt:'F passe par le pivot (bras de levier nul) : elle ne peut pas équilibrer la barre'};
+    const F = -autres / bras;
+    return F >= 0 && F <= 50 ? {ok:true, F, txt:`Équilibre pour F = ${fmt3(F)} N`} : {ok:false, txt:`Équilibre impossible avec cet angle (il faudrait F = ${fmt3(F)} N)`};
+  }
+  const x = autres / (last.m * G), s = pP.value + x, i = last.i;
+  return s >= 0 && s <= L_B ? {ok:true, i, s, txt:`m${IND[i]} équilibre la barre en s = ${fr(s, 3)} m (bras ${fr(x, 3)} m)`}
+    : {ok:false, txt:`m${IND[i]} ne peut pas équilibrer la barre (il faudrait s = ${fr(s, 2)} m, hors de la barre)`};
+}
+function placerEquilibre() {
+  const e = equilibre(); if (!e.ok) return;
+  if (S.sit === 'F') pF.set(e.F); else pS[e.i].set(e.s);
+  updateParametres();
+}
+function updateParametres() {
+  document.querySelectorAll('[data-sit]').forEach(r => { r.hidden = !r.dataset.sit.split(' ').includes(S.sit); });
+  const c = contributions(0), M = c.reduce((a, k) => a + k.M, 0);
+  const Ftot = [0, -c.filter(k => k.type !== 'F').reduce((a, k) => a + k.m * G, 0)];
+  if (S.sit === 'F') { const phi = pPhi.value * deg; Ftot[0] += pF.value * Math.cos(phi); Ftot[1] += pF.value * Math.sin(phi); }
+  const eqM = Math.abs(M) < 5e-3;
+  $('l1').innerHTML = `Somme des moments (barre horizontale) : ΣM = ${fr(M, 2)} N·m → ` +
+    (eqM ? '<span class="ok">équilibre</span>' : `<span class="alerte">la barre tourne dans le sens ${M > 0 ? 'antihoraire' : 'horaire'}</span>`);
+  $('l2').innerHTML = `Réaction du pivot : ${vec('R')} = −Σ${vec('F')} = (${fr(-Ftot[0], 1)} ; ${fr(-Ftot[1], 1)}) N, |${vec('R')}| = ${fmt3(Math.hypot(...Ftot))} N`;
+  const e = equilibre(); $('l3').innerHTML = e.ok ? e.txt : `<span class="alerte">${e.txt}</span>`;
+  if (S.sit === 'F') {
+    const f = c.find(k => k.type === 'F'), d = Math.abs(f.x * Math.sin(pPhi.value * deg));
+    $('l4').textContent = `Bras de levier de F : d = |s_F − s_p| · |sin φ| = ${fr(d, 3)} m → M_F = ${fr(f.M, 2)} N·m`;
+  } else $('l4').textContent = `Moment d'inertie par rapport au pivot : I = ${fmt3(inertie())} kg·m²`;
+  initPlot();
+}
+function initPlot() {
+  S.t = 0; S.th = 0; S.w = 0; S.hist = {t:[], th:[]};
+  $('titre').innerHTML = `<b>Levier</b> &nbsp;<span class="leg">(flèches : forces ; pointillés : droites d'action ; segments : bras de levier mesurés depuis la verticale du pivot)</span>`;
+  drawState();
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+const Y3 = new THREE.Vector3();
+function drawState() {
+  const th = S.th, ct = Math.cos(th), st = Math.sin(th), sp = pP.value, c = contributions(th);
+  const monde = (x, y) => [x * ct - y * st, x * st + y * ct];   // repère de la barre → monde
+  barreG.rotation.z = th; barre.position.x = -sp;
+  const vF = $('cbForces').checked, vB = $('cbBras').checked;
+  brasG.visible = vB;
+  verticalePivot.maj([[0, 0.25, Z_AV], [0, -H_SUP, Z_AV]]);
+  masses.forEach(o => { o.bloc.visible = o.fil.visible = o.lab.visible = false; });
+  flPoids.forEach(f => { f.visible = false; }); bras.forEach(b => { b.act.visible = b.seg.visible = b.lab.visible = false; });
+  flF.visible = actionF.visible = perpF.visible = labF.visible = false;
+  let Rx = 0, Ry = 0;
+  for (const k of c) {
+    if (k.type === 'm') {
+      const o = masses[k.i], [hx, hy] = monde(k.x, -0.03), a = 0.07 + 0.09 * Math.cbrt(k.m), yc = hy - H_FIL - a / 2;
+      o.bloc.visible = o.fil.visible = o.lab.visible = true;
+      o.bloc.scale.set(a, a, a); o.bloc.position.set(hx, yc, 0);
+      o.fil.maj([[hx, hy, 0], [hx, hy - H_FIL, 0]]);
+      o.lab.texte(`${fr(k.m, 1)} kg`); o.lab.position.set(hx - a / 2 - 0.17, yc, 0.1);
+      const P = k.m * G; Ry += P;
+      flPoids[k.i].visible = vF; flPoids[k.i].position.set(hx, yc, 0.07); flPoids[k.i].set(new THREE.Vector3(0, -1, 0), K_F * P);
+      majBras(bras[k.i], hx, hy, Y_BRAS[k.i], `d${IND[k.i]} = ${fr(Math.abs(hx), 2)} m`, true);
+    } else if (k.type === 'b') {
+      const [bx, by] = monde(k.x, 0), P = k.m * G; Ry += P;
+      flBarre.visible = vF && P > 0; flBarre.position.set(bx, by, 0.07); flBarre.set(new THREE.Vector3(0, -1, 0), K_F * P);
+      majBras(bras[3], bx, by, Y_BRAS[3], `d barre = ${fr(Math.abs(bx), 2)} m`, P > 0 && Math.abs(k.x) > 1e-3);
+    } else {
+      const phi = pPhi.value * deg, [px, py] = monde(k.x, 0.03), u = [Math.cos(th + phi), Math.sin(th + phi)], F = pF.value;
+      Rx -= F * u[0]; Ry -= F * u[1];
+      flF.visible = vF && F > 0; flF.position.set(px, py, 0.07); flF.set(new THREE.Vector3(u[0], u[1], 0), K_F * F);
+      // Droite d'action de F et perpendiculaire abaissée du pivot : c'est le bras de levier
+      actionF.visible = perpF.visible = labF.visible = true;
+      actionF.maj([[px - 3 * u[0], py - 3 * u[1], Z_AV], [px + 3 * u[0], py + 3 * u[1], Z_AV]]);
+      const l = -(px * u[0] + py * u[1]), fx = px + l * u[0], fy = py + l * u[1];
+      perpF.maj([[0, 0, Z_AV], [fx, fy, Z_AV]]);
+      labF.texte(`d = ${fr(Math.hypot(fx, fy), 2)} m`); labF.position.set(fx / 2 + 0.05, fy / 2 - 0.09, Z_AV + 0.05);
+    }
+  }
+  flR.visible = vF && Math.hypot(Rx, Ry) > 1e-3; flR.position.set(0, 0, 0.13); flR.set(new THREE.Vector3(Rx, Ry, 0), K_F * Math.hypot(Rx, Ry));
+  const M = c.reduce((a, k) => a + k.M, 0);
+  $('temps').textContent = `t = ${fr(S.t, 2)} s  |  θ = ${fr(th / deg, 1)}°  |  ΣM = ${fr(M, 2)} N·m` + (Math.abs(th) >= TH_MAX - 1e-6 ? '  |  en butée' : '');
+  S.hist.t.push(S.t); S.hist.th.push(th / deg);
+  while (S.hist.t.length && S.hist.t[0] < S.t - T_FEN) { S.hist.t.shift(); S.hist.th.shift(); }
+  drawGraphes();
+}
+// Bras de levier d'un poids : droite d'action verticale jusqu'au niveau y, segment horizontal |—| du pivot à cette droite
+function majBras(b, x, y, yb, txt, vis) {
+  b.act.visible = b.seg.visible = b.lab.visible = vis; if (!vis) return;
+  b.act.maj([[x, y, Z_AV], [x, yb, Z_AV]]);
+  b.seg.maj([[0, yb, Z_AV], [x, yb, Z_AV], [0, yb - 0.03, Z_AV], [0, yb + 0.03, Z_AV], [x, yb - 0.03, Z_AV], [x, yb + 0.03, Z_AV]]);
+  b.lab.texte(txt); b.lab.position.set(x / 2, yb - 0.055, Z_AV + 0.05);
+}
+function drawGraphes() {
+  // Diagramme des moments (inclinaison actuelle) : une barre par force, puis la somme
+  const c = contributions(S.th).filter(k => !(k.type === 'b' && Math.abs(k.M) < 1e-9));
+  const rows = [...c.map(k => ({nom:k.type === 'm' ? `Poids m${k.nom[1]}` : k.type === 'F' ? 'Force F' : 'Poids de la barre', M:k.M, color:k.color})),
+    {nom:'Somme ΣM', M:c.reduce((a, k) => a + k.M, 0), color:'#e8eaed', tot:true}];
+  const [g, W, H] = fitCanvas($('cG1'));
+  g.clearRect(0, 0, W, H);
+  g.font = '600 14px "Source Sans 3", sans-serif'; g.fillStyle = COL.ink; g.textAlign = 'left';
+  g.fillText('Moments par rapport au pivot (N·m)', 12, 22);
+  g.font = '13px "Source Sans 3", sans-serif'; g.fillStyle = COL.mute; g.textAlign = 'right';
+  g.fillText('+ : sens antihoraire', W - 12, 22);
+  const mx = Math.max(1, ...rows.map(r => Math.abs(r.M))), st = [1, 2, 5, 10, 20, 50, 100].find(s => s >= mx / 4) || 100, lim = Math.ceil(mx / st) * st;
+  const xl = Math.min(150, W * 0.3), xr = W - 70, x0 = (xl + xr) / 2, X = m => x0 + m / lim * (xr - xl) / 2;
+  const top = 40, bot = H - 30, rh = (bot - top) / rows.length;
+  g.strokeStyle = COL.grid; g.lineWidth = 1; g.textAlign = 'center'; g.fillStyle = COL.mute;
+  for (let v = -lim; v <= lim + 1e-9; v += st) { g.beginPath(); g.moveTo(X(v), top - 4); g.lineTo(X(v), bot); g.stroke(); g.fillText(fr(v, 0), X(v), bot + 16); }
+  g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(x0, top - 4); g.lineTo(x0, bot); g.stroke();
+  rows.forEach((r, i) => {
+    const y = top + i * rh, hb = Math.min(20, rh * 0.6), yc = y + rh / 2;
+    if (r.tot) { g.strokeStyle = COL.grid; g.beginPath(); g.moveTo(8, y); g.lineTo(W - 8, y); g.stroke(); }
+    g.fillStyle = r.color; g.globalAlpha = r.tot ? 1 : 0.85;
+    g.fillRect(Math.min(x0, X(r.M)), yc - hb / 2, Math.abs(X(r.M) - x0), hb); g.globalAlpha = 1;
+    g.textAlign = 'left'; g.fillStyle = r.tot ? COL.ink : COL.mute; g.font = (r.tot ? '600 ' : '') + '13px "Source Sans 3", sans-serif';
+    g.fillText(r.nom, 10, yc + 4);
+    g.textAlign = 'left'; g.fillStyle = r.tot ? COL.jaune : COL.ink; g.fillText(fr(r.M, 2), xr + 8, yc + 4);
+  });
+  // Inclinaison de la barre
+  const h = S.hist, t0 = Math.max(0, S.t - T_FEN), xt = Array.from({length:11}, (_, i) => Math.ceil(t0) + i).filter(t => t <= t0 + T_FEN);
+  plot2D($('cG2'), {xlim:[t0, t0 + T_FEN], ylim:[-15, 15], xticks:xt, yticks:[-15, -10, -5, 0, 5, 10, 15], xlabel:'Temps t (s)', ylabel:'θ (°)',
+    series:[{x:h.t.length ? h.t : [0], y:h.th.length ? h.th : [0], color:COL.bleu, label:'θ(t)'},
+      {x:[t0, t0 + T_FEN], y:[12, 12], color:COL.rose, dash:[5, 4], label:'butées'}, {x:[t0, t0 + T_FEN], y:[-12, -12], color:COL.rose, dash:[5, 4]}]});
+}
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+const stop = () => { S.running = false; bStart.classList.remove('on'); };
+bStart.addEventListener('click', () => { S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', stop);
+$('bInit').addEventListener('click', initPlot);
+$('bCam').addEventListener('click', V.reset);
+$('bEq').addEventListener('click', placerEquilibre);
+
+const ro = new ResizeObserver(() => { V.resize(); drawGraphes(); });
+for (const id of ['v3d', 'vG1', 'vG2']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) { avancer(dt); drawState(); }
+  V.render();
+  requestAnimationFrame(loop);
+}
+updateParametres();
+V.resize();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

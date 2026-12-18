@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fluides – Barrage-poids</title>
+<meta name="claude:search" content="Simulation three.js d'un barrage-poids en béton : remplissage de la retenue, diagramme triangulaire de la pression hydrostatique, poussée appliquée au tiers de la hauteur, poids et sous-pression, vérification au renversement et au glissement avec rupture animée, paradoxe hydrostatique, jet de la vanne de fond selon Torricelli et puissance disponible.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     CANEVAS DES SIMULATIONS WEB (three.js) — Jean-Marie Antonietti, 2026
+     Simulation : barrage-poids, pression hydrostatique et stabilité.
+     Ne modifier que les sections marquées [À ADAPTER].
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Règles propres à cette simulation ---------- */
+.calc p.alerte{color:var(--orange)}
+.calc p.alerte:empty{display:none}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres ---------- -->
+  <aside class="box">
+    <h1>Barrage-poids : pression et stabilité</h1>
+    <div class="row">
+      <label for="selSP">Sous-pression sous la fondation</label>
+      <select id="selSP">
+        <option value="non">Non (fondation drainée)</option>
+        <option value="oui">Oui (l'eau s'infiltre sous le barrage)</option>
+      </select>
+    </div>
+    <div class="row">
+      <label for="selVanne">Vanne de fond</label>
+      <select id="selVanne">
+        <option value="fermee">Fermée</option>
+        <option value="ouverte">Ouverte (jet et puissance disponible)</option>
+      </select>
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sH">Hauteur d'eau h</label><span class="val" id="vH"></span></div>
+      <input type="range" id="sH" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sB">Largeur du barrage à la base b</label><span class="val" id="vB"></span></div>
+      <input type="range" id="sB" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sMu">Coefficient de frottement béton-rocher μ</label><span class="val" id="vMu"></span></div>
+      <input type="range" id="sMu" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sL">Longueur de la retenue</label><span class="val" id="vL"></span></div>
+      <input type="range" id="sL" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sD">Diamètre de la vanne de fond d</label><span class="val" id="vD"></span></div>
+      <input type="range" id="sD" min="0" max="200" step="1">
+    </div>
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <button id="bCam">Vue initiale de la caméra</button>
+    <h2>Grandeurs calculées (par mètre de longueur de barrage)</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p><p id="l5"></p><p id="l6"></p><p id="l7"></p><p id="l8" class="alerte"></p></div>
+    <p class="hint">Vue 3D : glisser pour tourner, molette pour zoomer, clic droit pour déplacer.<br>
+      Démarrer remplit la retenue jusqu'à la hauteur h. Barrage en béton (2400 kg/m³) de 60 m de haut, parement amont vertical, couronnement de 6 m. Les moments sont calculés par rapport au pied aval du barrage.</p>
+  </aside>
+  <main class="box res" style="--rows-m:300px auto 92px">
+    <div class="fig" id="v3d"><div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+    <div class="multi" style="--cols:1fr 1.3fr">
+      <div class="fig" id="vG1"><canvas id="cG1"></canvas></div>
+      <div class="fig" id="vG2"><canvas id="cG2"></canvas></div>
+    </div>
+    <div class="fig" id="vG3"><canvas id="cG3"></canvas></div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');          // équivalent de :.3g, virgule décimale
+const fr = (x, d) => x.toFixed(d).replace('.', ',');                            // nombre fixe de décimales
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);                     // slider → valeur (linéaire)
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1; // Aléatoire reproductible (équivalent de np.random.default_rng(1))
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke();
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+function scene3D(container, {cam, target, fov = 34, fovNarrow = 58}) {
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0x171a1e);
+  container.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(fov, 2, 0.1, 100);
+  const C0 = new THREE.Vector3(...cam), T0 = new THREE.Vector3(...target);
+  camera.position.copy(C0); camera.lookAt(T0);
+  let controls = null;
+  if (THREE.OrbitControls) { controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.copy(T0); controls.enableDamping = true; }
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(-2, 4, 5); scene.add(dl);
+  const resize = () => { const w = container.clientWidth, h = container.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.fov = w / h < 1.4 ? fovNarrow : fov; camera.updateProjectionMatrix(); };
+  const reset = () => { camera.position.copy(C0); if (controls) controls.target.copy(T0); camera.lookAt(T0); };
+  return {renderer, scene, camera, controls, resize, reset, render(){ if (controls) controls.update(); renderer.render(scene, camera); }};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et physique de la simulation (tout est calculé par mètre de barrage)
+// =====================================================================================
+const G0 = 9.81, RHO = 1000, RHO_B = 2400;   // eau, béton
+const HB = 60, CR = 6;                          // m, hauteur du barrage et largeur du couronnement
+const LZ = 80;                                  // m, longueur du barrage affichée
+const Y_V = 3;                                  // m, hauteur de l'axe de la vanne de fond
+const T_REMP = 8;                               // s, durée du remplissage
+const S = {t:0, running:false};
+
+// Géométrie : talon amont en x = 0, pied aval en x = b ; parement amont vertical
+function section(b) {
+  const c = Math.min(CR, b), A = (c + b) / 2 * HB;
+  const A1 = c * HB, A2 = (b - c) * HB / 2, xG = (A1 * c / 2 + A2 * (c + (b - c) / 3)) / (A1 + A2 || 1);
+  const yG = (A1 * HB / 2 + A2 * HB / 3) / (A1 + A2 || 1);
+  return {c, A, xG, yG};
+}
+// Bilan des forces et coefficients de sécurité pour une hauteur d'eau h
+function bilan(h, p) {
+  const sec = section(p.b), W = RHO_B * G0 * sec.A;
+  const F = 0.5 * RHO * G0 * h * h;                               // poussée horizontale, appliquée à h/3
+  const U = p.sp ? 0.5 * RHO * G0 * h * p.b : 0;                  // sous-pression triangulaire, résultante à b/3 du talon
+  const Ms = W * (p.b - sec.xG), Mr = F * h / 3 + U * 2 * p.b / 3;
+  const N = W - U, Ff = p.mu * Math.max(N, 0);
+  const xR = N > 0 ? (Ms - Mr) / N : -1;                          // point de passage de la résultante, compté depuis le pied aval
+  return {W, F, U, Ms, Mr, N, Ff, FSr:Mr > 0 ? Ms / Mr : Infinity, FSg:F > 0 ? Ff / F : Infinity, xR, sec};
+}
+function niceTicks(a, b, n = 5) {
+  if (!(b - a > 1e-9)) { a -= 0.5; b += 0.5; }
+  const raw = (b - a) / n, e = 10 ** Math.floor(Math.log10(raw)), m = raw / e;
+  const st = Math.max((m < 1.5 ? 1 : m < 3 ? 2 : m < 7 ? 5 : 10) * e, 0.1);
+  const lo = Math.floor(a / st) * st, hi = Math.ceil(b / st) * st, ticks = [];
+  for (let t = lo; t <= hi + st / 2; t += st) ticks.push(+t.toFixed(6));
+  return {lo, hi, ticks};
+}
+
+// =====================================================================================
+// [À ADAPTER] Scène 3D
+// =====================================================================================
+const V = scene3D($('v3d'), {cam:[-25, 55, 175], target:[10, 22, 0]});
+V.camera.far = 2000; V.camera.updateProjectionMatrix();
+const sol = new THREE.Mesh(new THREE.BoxGeometry(420, 2, 200), new THREE.MeshStandardMaterial({color:0x4e453f, roughness:0.95}));
+sol.position.set(40, -1, 0); V.scene.add(sol);
+const matEau = new THREE.MeshStandardMaterial({color:0x3d8fd6, transparent:true, opacity:0.4, depthWrite:false});
+const eau = new THREE.Mesh(new THREE.BoxGeometry(1, 1, LZ), matEau); V.scene.add(eau);
+const pivot = new THREE.Group(); V.scene.add(pivot);       // pivot au pied aval (pour le renversement)
+const matBeton = new THREE.MeshStandardMaterial({color:0x9ea7b0, roughness:0.85});
+let barrage = null;
+const tuyau = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 20, 1, true), new THREE.MeshStandardMaterial({color:0x6d7782, side:THREE.DoubleSide}));
+tuyau.rotation.z = Math.PI / 2; pivot.add(tuyau);
+// Diagramme des pressions et forces, dessinés sur la face avant (z = LZ/2 + 1), toujours visibles
+const ZF = LZ / 2 + 1;
+const matTri = new THREE.MeshBasicMaterial({color:0x64b5f6, transparent:true, opacity:0.28, side:THREE.DoubleSide, depthTest:false});
+const triGeo = new THREE.BufferGeometry(); triGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
+const tri = new THREE.Mesh(triGeo, matTri); tri.renderOrder = 8; tri.frustumCulled = false; V.scene.add(tri);
+function fleche(coul, tete = 3) { const a = new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(), 1, coul, tete, tete * 0.6);
+  for (const o of [a.line, a.cone]) { o.material.depthTest = false; o.renderOrder = 9; } V.scene.add(a); return a; }
+const NFP = 9, flPress = Array.from({length:NFP}, () => fleche(0x64b5f6, 1.8));
+const flF = fleche(0xffd54f, 4), flW = fleche(0xf48fb1, 4), flU = fleche(0xffb74d, 4);
+function etiquette(txt, coul) {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d');
+  g.fillStyle = coul; g.font = 'bold 44px "Source Sans 3", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, 32, 34);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(cv), depthTest:false})); sp.scale.set(7, 7, 1); sp.renderOrder = 10; V.scene.add(sp); return sp;
+}
+const lbF = etiquette('F', '#ffd54f'), lbW = etiquette('W', '#f48fb1'), lbU = etiquette('U', '#ffb74d');
+// Jet de la vanne de fond
+const NJ = 900, jet = {x:new Float32Array(NJ), y:new Float32Array(NJ), z:new Float32Array(NJ), vx:new Float32Array(NJ), vy:new Float32Array(NJ), age:new Float32Array(NJ)};
+const jetGeo = new THREE.BufferGeometry(); jetGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * NJ).fill(-1000), 3));
+const disque = (() => { const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d');
+  g.fillStyle = '#fff'; g.beginPath(); g.arc(32, 32, 30, 0, 2 * Math.PI); g.fill(); return new THREE.CanvasTexture(cv); })();
+const jetPts = new THREE.Points(jetGeo, new THREE.PointsMaterial({size:1.4, color:0x9fd3ff, map:disque, alphaTest:0.5, transparent:true}));
+jetPts.frustumCulled = false; V.scene.add(jetPts);
+
+function construireBarrage() {
+  if (barrage) { pivot.remove(barrage); barrage.geometry.dispose(); }
+  const b = pB.value, c = Math.min(CR, b);
+  const sh = new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(b, 0), new THREE.Vector2(c, HB), new THREE.Vector2(0, HB)]);
+  const g = new THREE.ExtrudeGeometry(sh, {depth:LZ, bevelEnabled:false}); g.translate(-b, 0, -LZ / 2);
+  barrage = new THREE.Mesh(g, matBeton); pivot.add(barrage);
+  pivot.position.set(b, 0, 0); pivot.rotation.z = 0;
+  tuyau.position.set(-b / 2, Y_V, LZ / 2 - 6); tuyau.scale.set(pD.value / 2, b + 0.4, pD.value / 2);
+}
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+const pH = slider('sH', 'vH', [0, HB], {init:50, format:y => `${fr(y, 1)} m`, onChange:updateParametres});
+const pB = slider('sB', 'vB', [6, 70], {init:40, format:y => `${fr(y, 1)} m`, onChange:updateParametres});
+const pMu = slider('sMu', 'vMu', [0.3, 1.0], {init:0.7, format:y => fr(y, 2), onChange:updateParametres});
+const pL = slider('sL', 'vL', [20, 150], {init:80, format:y => `${fr(y, 0)} m`, onChange:updateParametres});
+const pD = slider('sD', 'vD', [0.5, 3], {init:1.5, format:y => `${fr(y, 2)} m`, onChange:updateParametres});
+$('selSP').addEventListener('change', updateParametres);
+$('selVanne').addEventListener('change', updateParametres);
+
+const par = () => ({b:pB.value, mu:pMu.value, sp:$('selSP').value === 'oui'});
+function updateParametres() {
+  const p = par(), h = pH.value, r = bilan(h, p);
+  $('l1').textContent = `Pression au pied du parement : p = ρgh = ${fmt3(RHO * G0 * h / 1000)} kPa`;
+  $('l2').textContent = `Poussée de l'eau : F = ½ρgh² = ${siFormat(r.F, 'N')}, appliquée à h/3 = ${fr(h / 3, 1)} m du fond`;
+  $('l3').textContent = `Poids du barrage : W = ${siFormat(r.W, 'N')}` + (p.sp ? ` ; sous-pression U = ½ρghb = ${siFormat(r.U, 'N')}` : '');
+  $('l4').textContent = `Renversement : M_stabilisant / M_renversant = ${siFormat(r.Ms, 'N·m')} / ${siFormat(r.Mr, 'N·m')} → FS = ${Number.isFinite(r.FSr) ? fmt3(r.FSr) : '∞'}`;
+  $('l5').textContent = `Glissement : μ(W − U) / F = ${siFormat(r.Ff, 'N')} / ${siFormat(r.F, 'N')} → FS = ${Number.isFinite(r.FSg) ? fmt3(r.FSg) : '∞'}`;
+  $('l6').textContent = r.N > 0 && h > 0 && r.xR < 0 ? 'La résultante passe en aval du pied : rien ne retient le barrage, il bascule.' : r.N > 0 && h > 0 ? `La résultante coupe la base à ${fr(r.xR, 1)} m du pied aval (tiers central : ${fr(p.b / 3, 1)} à ${fr(2 * p.b / 3, 1)} m) → ${r.xR >= p.b / 3 && r.xR <= 2 * p.b / 3 ? 'base entièrement comprimée' : 'risque de fissuration côté amont'}` : '';
+  const hv = h - Y_V, v = hv > 0 ? Math.sqrt(2 * G0 * hv) : 0, Q = Math.PI * pD.value ** 2 / 4 * v;
+  $('l7').textContent = $('selVanne').value === 'ouverte' ? `Vanne de fond : v = √(2g(h − y_v)) = ${fmt3(v)} m/s ; Q = ${fmt3(Q)} m³/s ; puissance P = ρgQ(h − y_v) = ${siFormat(RHO * G0 * Q * Math.max(hv, 0), 'W')}` : 'Vanne de fond fermée.';
+  S.v = v;
+  construireBarrage();
+  initPlot();
+  drawGraphes();
+}
+function initPlot() {
+  S.t = 0; S.rupture = null; S.hEau = 0; S.hCourant = 0;
+  for (let i = 0; i < NJ; i++) jet.age[i] = -1;
+  pivot.position.x = pB.value; pivot.rotation.z = 0;
+  $('l8').textContent = '';
+  $('titre').innerHTML = `<b>Barrage-poids</b> &nbsp;(bleu : pression de l'eau ; jaune : poussée F ; rose : poids W ; orange : sous-pression U)`;
+  drawState(0);
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+function drawState(dt) {
+  const p = par(), hc = pH.value;
+  // Remplissage progressif, puis contrôle de la stabilité à chaque instant
+  if (!S.rupture) {
+    S.hCourant = Math.min(hc, hc * S.t / T_REMP);
+    const r = bilan(S.hCourant, p);
+    if (S.hCourant > 0.5 && (r.FSr < 1 || r.FSg < 1)) {
+      S.rupture = {type:r.FSr < r.FSg ? 'renversement' : 'glissement', t0:S.t, h0:S.hCourant};
+      $('l8').textContent = S.rupture.type === 'renversement'
+        ? `Rupture par renversement à h = ${fr(S.hCourant, 1)} m : le moment de la poussée dépasse le moment stabilisant du poids.`
+        : `Rupture par glissement à h = ${fr(S.hCourant, 1)} m : la poussée dépasse la force de frottement maximale sur la fondation.`;
+    }
+  }
+  let hv = S.hCourant;
+  if (S.rupture) {   // Le barrage bascule ou glisse ; la retenue se vide
+    const tr = S.t - S.rupture.t0;
+    if (S.rupture.type === 'renversement') pivot.rotation.z = -Math.min(0.5 * 0.5 * tr * tr, 1.35);
+    else pivot.position.x = pB.value + Math.min(0.5 * 4 * tr * tr, 60);
+    hv = S.rupture.h0 * Math.exp(-tr / 2.5);
+  }
+  S.hEau = hv;
+  const L = pL.value, xd = S.rupture && S.rupture.type === 'glissement' ? pivot.position.x - pB.value : 0;
+  eau.visible = hv > 0.05; eau.scale.set(L + xd, Math.max(hv, 0.01), 1); eau.position.set(-(L - xd) / 2, hv / 2, 0);
+  // Diagramme des pressions sur le parement amont
+  const r = bilan(hv, p), kp = 28 / (RHO * G0 * HB);            // m de flèche par Pa
+  const pm = RHO * G0 * hv, x0 = xd;
+  triGeo.attributes.position.array.set([x0, hv, ZF, x0 - kp * pm, 0, ZF, x0, 0, ZF]); triGeo.attributes.position.needsUpdate = true;
+  tri.visible = hv > 0.5 && !S.rupture;
+  flPress.forEach((a, i) => { const y = hv * (i + 0.5) / NFP, len = kp * RHO * G0 * (hv - y);
+    a.visible = tri.visible && len > 2; if (a.visible) { a.position.set(x0 - len, y, ZF); a.setDirection(new THREE.Vector3(1, 0, 0)); a.setLength(len, Math.min(1.8, len * 0.5), 1.1); } });
+  // Forces résultantes (même échelle pour toutes : 28 m pour la plus grande des deux, poussée à h = 60 m ou poids)
+  const kf = 28 / Math.max(0.5 * RHO * G0 * HB * HB, r.W), on = !S.rupture && hv > 0.5;
+  flF.visible = lbF.visible = on; if (on) { const l = r.F * kf; flF.position.set(-l - 1, hv / 3, ZF); flF.setLength(l, 4, 2.4); lbF.position.set(-l / 2, hv / 3 + 5, ZF); }
+  const xG = r.sec.xG, yG = r.sec.yG;
+  flW.visible = lbW.visible = !S.rupture; if (!S.rupture) { const l = r.W * kf; flW.position.set(xG, yG, ZF); flW.setDirection(new THREE.Vector3(0, -1, 0)); flW.setLength(l, 4, 2.4); lbW.position.set(xG + 5, yG + 4, ZF); }
+  flU.visible = lbU.visible = on && p.sp; if (flU.visible) { const l = r.U * kf; flU.position.set(p.b / 3, -l - 1, ZF); flU.setDirection(new THREE.Vector3(0, 1, 0)); flU.setLength(l, 4, 2.4); lbU.position.set(p.b / 3 + 5, -l / 2, ZF); }
+  // Jet de la vanne de fond (vitesse de Torricelli selon le niveau actuel)
+  const ouvert = $('selVanne').value === 'ouverte' && hv > Y_V + 0.1 && !S.rupture, vj = ouvert ? Math.sqrt(2 * G0 * (hv - Y_V)) : 0;
+  const pos = jetGeo.attributes.position.array, dpar = Math.max(1, Math.round(NJ * dt / 1.5));
+  let nouveaux = ouvert ? dpar : 0;
+  for (let i = 0; i < NJ; i++) {
+    if (jet.age[i] < 0 && nouveaux > 0) { const a = 2 * Math.PI * rnd(), rr = 0.45 * pD.value * Math.sqrt(rnd());
+      jet.x[i] = pB.value; jet.y[i] = Y_V + rr * Math.sin(a); jet.z[i] = LZ / 2 - 6 + rr * Math.cos(a); jet.vx[i] = vj * (0.97 + 0.06 * rnd()); jet.vy[i] = 0; jet.age[i] = 0; nouveaux--; }
+    if (jet.age[i] >= 0) { jet.vy[i] -= G0 * dt; jet.x[i] += jet.vx[i] * dt; jet.y[i] += jet.vy[i] * dt; jet.age[i] += dt; if (jet.y[i] < 0) jet.age[i] = -1; }
+    pos[3*i] = jet.age[i] >= 0 ? jet.x[i] : -1000; pos[3*i+1] = jet.y[i]; pos[3*i+2] = jet.z[i];
+  }
+  jetGeo.attributes.position.needsUpdate = true;
+  $('temps').textContent = `t = ${fr(S.t, 1)} s  |  hauteur d'eau ${fr(hv, 1)} m`;
+  drawGraphes();
+}
+function drawGraphes() {
+  if (S.hEau === undefined) return;
+  const p = par(), h = S.hEau;
+  // 1) Profil de pression sur le parement
+  const ys = [], ps = [];
+  for (let i = 0; i <= 60; i++) { const y = HB * i / 60; ys.push(y); ps.push(y <= h ? RHO * G0 * (h - y) / 1000 : 0); }
+  const tp = niceTicks(0, RHO * G0 * HB / 1000, 4);
+  plot2D($('cG1'), {xlim:[0, tp.hi], ylim:[0, HB], xticks:tp.ticks, yticks:[0, 10, 20, 30, 40, 50, 60], xlabel:'Pression p (kPa)', ylabel:'Hauteur y (m)',
+    series:[{x:ps, y:ys, color:COL.bleu, label:'p = ρg(h − y)'}, {x:[0, tp.hi], y:[h / 3, h / 3], color:COL.jaune, dash:[5, 4], label:'Point d’application h/3'}]});
+  // 2) Coefficients de sécurité en fonction de la hauteur d'eau
+  const hs = [], fr_ = [], fg = [];
+  for (let k = 1; k <= 120; k++) { const hh = HB * k / 120, r = bilan(hh, p); hs.push(hh); fr_.push(Math.min(r.FSr, 99)); fg.push(Math.min(r.FSg, 99)); }
+  plot2D($('cG2'), {xlim:[0, HB], ylim:[0, 5], xticks:[0, 10, 20, 30, 40, 50, 60], yticks:[0, 1, 2, 3, 4, 5], xlabel:'Hauteur d’eau h (m)', ylabel:'Coefficient de sécurité',
+    vlines:[{x:h}], series:[{x:hs, y:fr_, color:COL.vert, label:'Renversement'}, {x:hs, y:fg, color:COL.rose, label:'Glissement'}, {x:[0, HB], y:[1, 1], color:COL.orange, dash:[5, 4], label:'Limite FS = 1'}]});
+  // 3) Bandeau : moments et forces horizontales
+  const r = bilan(h, p), [g, W] = fitCanvas($('cG3')), wmax = Math.max(20, (W - 40) / 2 - 150);
+  g.clearRect(0, 0, W, 200); g.font = `${W < 640 ? 12 : 13}px "Source Sans 3", sans-serif`;
+  const paire = (x0, titre, a, ca, la, b, cb, lb) => {
+    const m = Math.max(a, b, 1); g.fillStyle = COL.mute; g.textAlign = 'left'; g.fillText(titre, x0, 14);
+    [[a, ca, la], [b, cb, lb]].forEach(([v, c, l], i) => { const y = 24 + 28 * i; g.fillStyle = c; g.fillRect(x0, y, wmax * v / m, 18);
+      g.fillStyle = COL.ink; g.fillText(`${l} ${siFormat(v, i === 0 && titre.startsWith('Mom') || i === 1 && titre.startsWith('Mom') ? 'N·m' : 'N')}`, x0 + wmax * v / m + 6, y + 13); });
+  };
+  paire(20, 'Moments (pied aval)', r.Ms, COL.vert, 'stabilisant', r.Mr, COL.rose, 'renversant');
+  paire(20 + (W - 40) / 2, 'Forces horizontales', r.Ff, COL.vert, 'frottement max', r.F, COL.bleu, 'poussée');
+}
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+bStart.addEventListener('click', () => { S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', () => { S.running = false; bStart.classList.remove('on'); });
+$('bInit').addEventListener('click', initPlot);
+$('bCam').addEventListener('click', V.reset);
+
+const ro = new ResizeObserver(() => { V.resize(); drawGraphes(); });
+for (const id of ['v3d', 'vG1', 'vG2', 'vG3']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) { S.t += dt; drawState(dt); }
+  V.render();
+  requestAnimationFrame(loop);
+}
+updateParametres();
+V.resize();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

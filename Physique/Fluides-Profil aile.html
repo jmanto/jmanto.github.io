@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fluides – Profil d'aile</title>
+<meta name="claude:search" content="Simulation three.js d'un profil d'aile en écoulement idéal (profil de Joukowski, condition de Kutta) : angle d'attaque, épaisseur et cambrure réglables, champ de pression ou de vitesse, lignes de courant, flèches de portance et de traînée, répartition de pression sur l'extrados et l'intrados, courbes C_L(α) et C_D(α) avec décrochage.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     CANEVAS DES SIMULATIONS WEB (three.js) — Jean-Marie Antonietti, 2026
+     Simulation : profil d'aile en écoulement idéal (Joukowski, Kutta) et polaire empirique.
+     Ne modifier que les sections marquées [À ADAPTER].
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Règles propres à cette simulation ---------- */
+.calc p.alerte{color:var(--orange)}
+.calc p.alerte:empty{display:none}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres ---------- -->
+  <aside class="box">
+    <h1>Profil d'aile : portance et traînée</h1>
+    <div class="row">
+      <label for="selProf">Profil</label>
+      <select id="selProf">
+        <option value="camb4">Profil cambré (t = 12 %, f = 4 %)</option>
+        <option value="sym9">Profil symétrique mince (t = 9 %)</option>
+        <option value="sym18">Profil symétrique épais (t = 18 %)</option>
+        <option value="camb7">Profil très cambré (t = 12 %, f = 7 %)</option>
+        <option value="plaque">Plaque cambrée (t = 2 %, f = 4 %)</option>
+        <option value="perso">Personnalisé</option>
+      </select>
+    </div>
+    <div class="row">
+      <label for="selFluide">Fluide</label>
+      <select id="selFluide">
+        <option value="air">Air (aile d'avion)</option>
+        <option value="eau">Eau (aile portante de bateau)</option>
+      </select>
+    </div>
+    <div class="row">
+      <label for="selVue">Champ affiché</label>
+      <select id="selVue">
+        <option value="pres">Pression</option>
+        <option value="vit">Norme de la vitesse</option>
+      </select>
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sA">Angle d'attaque α</label><span class="val" id="vA"></span></div>
+      <input type="range" id="sA" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sT">Épaisseur relative t/c</label><span class="val" id="vT"></span></div>
+      <input type="range" id="sT" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sF">Cambrure relative f/c</label><span class="val" id="vF"></span></div>
+      <input type="range" id="sF" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sV">Vitesse V</label><span class="val" id="vV"></span></div>
+      <input type="range" id="sV" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sS">Surface alaire S</label><span class="val" id="vS"></span></div>
+      <input type="range" id="sS" min="0" max="200" step="1">
+    </div>
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <button id="bCam">Vue initiale de la caméra</button>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p><p id="l5"></p><p id="l6" class="alerte"></p></div>
+    <p class="hint">Vue 3D : glisser pour tourner, molette pour zoomer, clic droit pour déplacer.<br>
+      L'écoulement affiché est idéal (sans viscosité) : profil de Joukowski, circulation fixée par la condition de Kutta au bord de fuite. Il ne donne ni traînée ni décrochage ; ceux-ci viennent d'un modèle empirique de profil réel (Re ≈ 10⁶), utilisé pour les forces. Les particules sont ralenties.</p>
+  </aside>
+  <main class="box res" style="--rows:minmax(300px,3fr) minmax(200px,1.5fr) 72px; --rows-m:300px auto 72px">
+    <div class="fig" id="v3d"><div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+    <div class="multi" style="--cols:1.2fr 1fr 1fr">
+      <div class="fig" id="vG1"><canvas id="cG1"></canvas></div>
+      <div class="fig" id="vG2"><canvas id="cG2"></canvas></div>
+      <div class="fig" id="vG3"><canvas id="cG3"></canvas></div>
+    </div>
+    <div class="fig" id="vG4"><canvas id="cG4"></canvas></div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');          // équivalent de :.3g, virgule décimale
+const fr = (x, d) => x.toFixed(d).replace('.', ',');                            // nombre fixe de décimales
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);                     // slider → valeur (linéaire)
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1; // Aléatoire reproductible (équivalent de np.random.default_rng(1))
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke();
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+function scene3D(container, {cam, target, fov = 34, fovNarrow = 58}) {
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0x171a1e);
+  container.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(fov, 2, 0.1, 100);
+  const C0 = new THREE.Vector3(...cam), T0 = new THREE.Vector3(...target);
+  camera.position.copy(C0); camera.lookAt(T0);
+  let controls = null;
+  if (THREE.OrbitControls) { controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.copy(T0); controls.enableDamping = true; }
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(-2, 4, 5); scene.add(dl);
+  const resize = () => { const w = container.clientWidth, h = container.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.fov = w / h < 1.4 ? fovNarrow : fov; camera.updateProjectionMatrix(); };
+  const reset = () => { camera.position.copy(C0); if (controls) controls.target.copy(T0); camera.lookAt(T0); };
+  return {renderer, scene, camera, controls, resize, reset, render(){ if (controls) controls.update(); renderer.render(scene, camera); }};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et physique de la simulation
+// Profil de Joukowski : cercle de centre ζ0 = −m + i·n et de rayon R = |1 − ζ0| (passe par ζ = 1),
+// transformé par z = ζ + 1/ζ. Écoulement potentiel autour du cercle + circulation Γ fixée par la
+// condition de Kutta (vitesse nulle au bord de fuite). Unités : vitesse U = 1, longueurs en cordes.
+// =====================================================================================
+const G0 = 9.81;
+const FLUIDES = {air:{rho:1.204, nom:'air'}, eau:{rho:1000, nom:'eau'}};
+const PROFILS = {
+  sym9:    {t:0.09, f:0,    nom:'symétrique mince'},
+  sym18:   {t:0.18, f:0,    nom:'symétrique épais'},
+  camb4:   {t:0.12, f:0.04, nom:'cambré'},
+  camb7:   {t:0.12, f:0.07, nom:'très cambré'},
+  plaque:  {t:0.02, f:0.04, nom:'plaque cambrée'}
+};
+const DOM = {x0:-0.9, x1:2.0, y0:-0.8, y1:0.8};   // domaine affiché, en cordes (bord d'attaque en 0)
+const A_MIN = -10, A_MAX = 25;                    // degrés, plage des graphiques
+const S = {t:0, running:false};
+const DEG = Math.PI / 180;
+
+// Petite arithmétique complexe sur des couples [re, im]
+const cmul = (a, b) => [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]];
+const cdiv = (a, b) => { const d = b[0] * b[0] + b[1] * b[1]; return [(a[0] * b[0] + a[1] * b[1]) / d, (a[1] * b[0] - a[0] * b[1]) / d]; };
+const csqrt = a => { const r = Math.hypot(a[0], a[1]), re = Math.sqrt((r + a[0]) / 2), im = Math.sqrt(Math.max((r - a[0]) / 2, 0)); return [re, a[1] < 0 ? -im : im]; };
+const cexp = th => [Math.cos(th), Math.sin(th)];
+
+// Géométrie : du couple (épaisseur, cambrure) visé aux paramètres (m, n) du cercle
+function geometrieMN(m, n) {
+  const z0 = [-m, n], R = Math.hypot(1 + m, n), beta = Math.atan2(n, 1 + m);
+  const NS = 400, pts = [];
+  for (let k = 0; k <= NS; k++) {
+    const th = -beta + 2 * Math.PI * k / NS, zeta = [z0[0] + R * Math.cos(th), z0[1] + R * Math.sin(th)];
+    const inv = cdiv([1, 0], zeta); pts.push([zeta[0] + inv[0], zeta[1] + inv[1], th]);
+  }
+  let xmin = Infinity, kLE = 0, xmax = -Infinity;
+  pts.forEach((p, k) => { if (p[0] < xmin) { xmin = p[0]; kLE = k; } xmax = Math.max(xmax, p[0]); });
+  const c0 = xmax - xmin;
+  const surf = pts.map(([x, y, th]) => [(x - xmin) / c0, y / c0, th]);   // contour en cordes
+  const ext = surf.slice(0, kLE + 1), intr = surf.slice(kLE);           // extrados (du bord de fuite au bord d'attaque), intrados
+  // Épaisseur et cambrure réelles
+  const yAt = (P, x) => { for (let i = 1; i < P.length; i++) { const [xa, ya] = P[i - 1], [xb, yb] = P[i]; if ((xa - x) * (xb - x) <= 0 && xa !== xb) return ya + (yb - ya) * (x - xa) / (xb - xa); } return 0; };
+  let tr = 0, fr_ = 0;
+  for (let i = 1; i < 100; i++) { const x = i / 100, yu = yAt(ext, x), yl = yAt(intr, x); tr = Math.max(tr, yu - yl); fr_ = Math.max(fr_, (yu + yl) / 2); }
+  return {m, n, z0, R, beta, xmin, c0, surf, kLE, tReel:tr, fReel:fr_};
+}
+// Quelques corrections successives de (m, n) pour obtenir l'épaisseur et la cambrure visées
+function geometrie(t, f) {
+  let m = t / 1.299, n = 2 * f, g = geometrieMN(m, n);
+  for (let it = 0; it < 4; it++) { m *= t / g.tReel; if (f > 0) n *= f / g.fReel; g = geometrieMN(m, n); }
+  return g;
+}
+
+// Circulation de Kutta et coefficient de portance idéal (U = 1)
+const gammaKutta = (g, a) => 4 * Math.PI * g.R * Math.sin(a + g.beta);
+const clIdeal = (g, a) => 2 * gammaKutta(g, a) / g.c0;     // théorème de Kutta-Joukowski : L = ρUΓ
+
+// Vitesse (u, v) en un point (x, y) du repère du profil, en unités de U ; inside = point dans le profil
+function vitesseProfil(g, a, Gam, x, y) {
+  const z = [g.xmin + g.c0 * x, g.c0 * y];
+  const s = csqrt([z[0] * z[0] - z[1] * z[1] - 4, 2 * z[0] * z[1]]);
+  const za = [(z[0] + s[0]) / 2, (z[1] + s[1]) / 2], zb = [(z[0] - s[0]) / 2, (z[1] - s[1]) / 2];
+  const da = Math.hypot(za[0] - g.z0[0], za[1] - g.z0[1]), db = Math.hypot(zb[0] - g.z0[0], zb[1] - g.z0[1]);
+  const ze = da > db ? za : zb, d = [ze[0] - g.z0[0], ze[1] - g.z0[1]];
+  if (Math.max(da, db) < g.R * 1.0005) return {u:0, v:0, inside:true};
+  const e1 = cexp(-a), e2 = cexp(a), d2 = cmul(d, d);
+  const t2 = cdiv([g.R * g.R * e2[0], g.R * g.R * e2[1]], d2);
+  const t3 = cdiv([0, Gam / (2 * Math.PI)], d);                      // circulation horaire Γ (portance vers le haut)
+  const dw = [e1[0] - t2[0] + t3[0], e1[1] - t2[1] + t3[1]];
+  const inv2 = cdiv([1, 0], cmul(ze, ze)), dz = [1 - inv2[0], -inv2[1]];
+  const W = cdiv(dw, dz);
+  return {u:W[0], v:-W[1], inside:false};
+}
+
+// Répartition de pression sur le contour : Cp = 1 − (v/U)²
+function cpContour(g, a, Gam) {
+  const out = {xu:[], cu:[], xl:[], cl:[]};
+  for (let k = 1; k < g.surf.length - 1; k++) {
+    const th = g.surf[k][2], d = [g.R * Math.cos(th), g.R * Math.sin(th)], ze = [g.z0[0] + d[0], g.z0[1] + d[1]];
+    const e1 = cexp(-a), e2 = cexp(a), t2 = cdiv([g.R * g.R * e2[0], g.R * g.R * e2[1]], cmul(d, d)), t3 = cdiv([0, Gam / (2 * Math.PI)], d);
+    const dw = [e1[0] - t2[0] + t3[0], e1[1] - t2[1] + t3[1]], inv2 = cdiv([1, 0], cmul(ze, ze)), dz = [1 - inv2[0], -inv2[1]];
+    const q2 = (dw[0] ** 2 + dw[1] ** 2) / (dz[0] ** 2 + dz[1] ** 2), cp = 1 - q2, x = g.surf[k][0];
+    if (x < 0.005 || x > 0.995 || !Number.isFinite(cp)) continue;
+    if (k <= g.kLE) { out.xu.push(x); out.cu.push(cp); } else { out.xl.push(x); out.cl.push(cp); }
+  }
+  return out;
+}
+
+// Polaire empirique (profil réel, Re ≈ 10⁶) : pente réduite de 10 %, décrochage, traînée de profil
+function polaire(g, adeg) {
+  const a0 = -g.beta / DEG, ae = adeg - a0, sg = Math.sign(ae) || 1, aa = Math.abs(ae);
+  const as = Math.min(Math.max(9 + 55 * g.tReel, 9), 17);              // angle de décrochage (par rapport à la portance nulle)
+  const clLin = x => 0.9 * clIdeal(g, (x + a0) * DEG);                  // x : angle effectif en degrés
+  let CL, w = 1;
+  if (aa <= as) CL = clLin(ae);
+  else { w = Math.exp(-(aa - as) / 3); const r = ae * DEG; CL = w * clLin(sg * as) + (1 - w) * 2 * Math.sin(r) * Math.cos(r); }
+  let CD = 0.0055 + 0.03 * g.tReel + 0.009 * CL * CL;
+  if (aa > as) CD += (1 - w) * 2 * Math.sin(ae * DEG) ** 2;
+  return {CL, CD, decroche:aa > as, severite:1 - w, as, a0, clMax:clLin(as)};
+}
+
+// Passage du repère du profil au repère affiché (écoulement horizontal, profil incliné de α autour du quart avant)
+const versProfil = (X, Y) => { const c = Math.cos(S.a), s = Math.sin(S.a), dx = X - 0.25; return [0.25 + dx * c - Y * s, dx * s + Y * c]; };
+const versAffiche = (x, y) => { const c = Math.cos(S.a), s = Math.sin(S.a), dx = x - 0.25; return [0.25 + dx * c + y * s, -dx * s + y * c]; };
+function vitesseAffiche(X, Y) {
+  const [x, y] = versProfil(X, Y), r = vitesseProfil(S.g, S.a, S.Gam, x, y), c = Math.cos(S.a), s = Math.sin(S.a);
+  return {U:r.u * c + r.v * s, V:-r.u * s + r.v * c, inside:r.inside};
+}
+function coolwarm(u) {
+  const a = [0.23, 0.30, 0.75], b = [0.87, 0.87, 0.87], c = [0.71, 0.02, 0.15];
+  u = Math.min(Math.max(u, 0), 1);
+  const [p, q, w] = u < 0.5 ? [a, b, 2 * u] : [b, c, 2 * u - 1];
+  return [p[0] + (q[0] - p[0]) * w, p[1] + (q[1] - p[1]) * w, p[2] + (q[2] - p[2]) * w];
+}
+const SEQ = [[0.09, 0.10, 0.12], [0.13, 0.28, 0.52], [0.39, 0.71, 0.96], [0.90, 0.91, 0.93], [1.0, 0.84, 0.31], [1.0, 0.55, 0.15]];
+function sequentiel(u) {
+  u = Math.min(Math.max(u, 0), 1) * (SEQ.length - 1); const i = Math.min(Math.floor(u), SEQ.length - 2), w = u - i;
+  return [0, 1, 2].map(j => SEQ[i][j] + (SEQ[i + 1][j] - SEQ[i][j]) * w);
+}
+const ECH = {pres:[-2, 1], vit:[0, 2]};     // plages de couleur : Cp, |v|/U
+const couleurChamp = (vue, val) => { const [a, b] = ECH[vue], u = (val - a) / (b - a); return vue === 'vit' ? sequentiel(u) : coolwarm(vue === 'pres' ? (val < 0 ? 0.5 * (val - a) / -a : 0.5 + 0.5 * val / b) : u); };
+function niceTicks(a, b, n = 5) {
+  if (!(b - a > 1e-9)) { a -= 0.5; b += 0.5; }
+  const raw = (b - a) / n, e = 10 ** Math.floor(Math.log10(raw)), m = raw / e;
+  const st = Math.max((m < 1.5 ? 1 : m < 3 ? 2 : m < 7 ? 5 : 10) * e, 0.1);
+  const lo = Math.floor(a / st) * st, hi = Math.ceil(b / st) * st, ticks = [];
+  for (let t = lo; t <= hi + st / 2; t += st) ticks.push(+t.toFixed(6));
+  return {lo, hi, ticks};
+}
+
+// =====================================================================================
+// [À ADAPTER] Scène 3D : champ en texture, profil extrudé, lignes de courant, particules, forces
+// =====================================================================================
+const SCL = 2;                                   // unités three.js par corde
+const V = scene3D($('v3d'), {cam:[1.1, -2.8, 6.4], target:[1.1, 0, 0]});
+const NXT = 290, NYT = 160;
+const texData = new Uint8Array(4 * NXT * NYT);
+const tex = new THREE.DataTexture(texData, NXT, NYT, THREE.RGBAFormat);
+tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearFilter;
+const LX = (DOM.x1 - DOM.x0) * SCL, LY = (DOM.y1 - DOM.y0) * SCL;
+const plan = new THREE.Mesh(new THREE.PlaneGeometry(LX, LY), new THREE.MeshBasicMaterial({map:tex}));
+plan.position.set((DOM.x0 + DOM.x1) / 2 * SCL, (DOM.y0 + DOM.y1) / 2 * SCL, 0); V.scene.add(plan);
+let aile = null;
+const matAile = new THREE.MeshStandardMaterial({color:0xa1887f, roughness:0.55});
+const matDecol = new THREE.MeshBasicMaterial({color:0xffb74d, transparent:true, opacity:0.45, side:THREE.DoubleSide, depthWrite:false});
+let decol = null;
+// Lignes de courant
+const NLC = 27, NPL = 900, matLC = new THREE.LineBasicMaterial({color:0x1e2227, transparent:true, opacity:0.55});
+const lignesC = Array.from({length:NLC}, () => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * NPL), 3));
+  const l = new THREE.Line(g, matLC); l.frustumCulled = false; V.scene.add(l); return l; });
+// Particules
+const NP = 1800, PX = new Float32Array(NP), PY = new Float32Array(NP);
+const partGeo = new THREE.BufferGeometry(); partGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * NP), 3));
+const disque = (() => { const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d');
+  g.fillStyle = '#fff'; g.beginPath(); g.arc(32, 32, 30, 0, 2 * Math.PI); g.fill(); return new THREE.CanvasTexture(cv); })();
+const particules = new THREE.Points(partGeo, new THREE.PointsMaterial({size:0.06, color:0x1e2227, map:disque, alphaTest:0.5, transparent:true}));
+particules.frustumCulled = false; V.scene.add(particules);
+// Forces (portance en vert, traînée en orange), appliquées au quart avant de la corde
+const P0 = new THREE.Vector3(0.25 * SCL, 0, 0.5);
+const flPort = new THREE.ArrowHelper(new THREE.Vector3(0, 1, 0), P0, 1, 0x81c784, 0.22, 0.14);
+const flTrai = new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), P0, 1, 0xffb74d, 0.22, 0.14);
+V.scene.add(flPort, flTrai);
+const K_FL = 0.75 * SCL;                         // longueur de flèche par unité de coefficient
+
+function majScene() {
+  // Champ
+  const vue = $('selVue').value;
+  for (let j = 0; j < NYT; j++) for (let i = 0; i < NXT; i++) {
+    const X = DOM.x0 + (i + 0.5) / NXT * (DOM.x1 - DOM.x0), Y = DOM.y0 + (j + 0.5) / NYT * (DOM.y1 - DOM.y0), o = 4 * (j * NXT + i);
+    const r = vitesseAffiche(X, Y);
+    if (r.inside) { texData[o] = 161; texData[o+1] = 136; texData[o+2] = 127; texData[o+3] = 255; continue; }
+    const q = Math.hypot(r.U, r.V), c = couleurChamp(vue, vue === 'vit' ? q : 1 - q * q);
+    texData[o] = 255 * c[0]; texData[o+1] = 255 * c[1]; texData[o+2] = 255 * c[2]; texData[o+3] = 255;
+  }
+  tex.needsUpdate = true;
+  // Profil extrudé
+  if (aile) { V.scene.remove(aile); aile.geometry.dispose(); }
+  const cont = S.g.surf.map(([x, y]) => versAffiche(x, y));
+  aile = new THREE.Mesh(new THREE.ExtrudeGeometry(new THREE.Shape(cont.map(([x, y]) => new THREE.Vector2(x * SCL, y * SCL))), {depth:0.4, bevelEnabled:false}), matAile);
+  aile.position.z = -0.02; V.scene.add(aile);
+  // Lignes de courant (intégration RK2 à pas de longueur constante)
+  lignesC.forEach((l, k) => {
+    const p = l.geometry.attributes.position.array; let X = DOM.x0 + 0.01, Y = DOM.y0 + (DOM.y1 - DOM.y0) * (k + 0.5) / NLC, n = 0;
+    const ds = 0.006;
+    while (n < NPL && X < DOM.x1 && Y > DOM.y0 && Y < DOM.y1) {
+      p[3*n] = X * SCL; p[3*n+1] = Y * SCL; p[3*n+2] = 0.012; n++;
+      const a = vitesseAffiche(X, Y), qa = Math.hypot(a.U, a.V); if (a.inside || qa < 1e-3) break;
+      const b = vitesseAffiche(X + 0.5 * ds * a.U / qa, Y + 0.5 * ds * a.V / qa), qb = Math.hypot(b.U, b.V); if (b.inside || qb < 1e-3) break;
+      X += ds * b.U / qb; Y += ds * b.V / qb;
+    }
+    l.geometry.setDrawRange(0, n); l.geometry.attributes.position.needsUpdate = true;
+  });
+  // Forces
+  const {CL, CD} = S.pol;
+  flPort.setDirection(new THREE.Vector3(0, CL >= 0 ? 1 : -1, 0)); flPort.setLength(Math.max(Math.abs(CL) * K_FL, 0.05), 0.22, 0.14);
+  flTrai.setLength(Math.max(CD * K_FL, 0.05), Math.min(0.22, Math.max(CD * K_FL, 0.05) * 0.8), 0.14);
+  // Zone décollée (schématique) au-dessus de l'extrados après le décrochage
+  if (decol) { V.scene.remove(decol); decol.geometry.dispose(); decol = null; }
+  if (S.pol.decroche) {
+    const sev = S.pol.severite, ext = S.g.surf.slice(0, S.g.kLE + 1).reverse();   // du bord d'attaque au bord de fuite
+    const xs = Math.max(0.9 - 1.1 * sev, 0.05), pts = ext.filter(([x]) => x >= xs);
+    const h = 0.06 + 0.45 * sev, haut = pts.map(([x, y]) => [x + 0.15 * sev * (x - xs), y + h * ((x - xs) / (1 - xs)) ** 0.7]).reverse();
+    const cont2 = pts.concat(haut).map(([x, y]) => versAffiche(x, y)).map(([x, y]) => new THREE.Vector2(x * SCL, y * SCL));
+    decol = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(cont2)), matDecol); decol.position.z = 0.45; V.scene.add(decol);
+  }
+}
+
+function placeParticule(i, auHasard) {
+  for (let essai = 0; essai < 20; essai++) {
+    const X = auHasard ? DOM.x0 + rnd() * (DOM.x1 - DOM.x0) : DOM.x0 + 0.02 * rnd(), Y = DOM.y0 + rnd() * (DOM.y1 - DOM.y0);
+    if (!vitesseAffiche(X, Y).inside) { PX[i] = X; PY[i] = Y; return; }
+  }
+}
+function majParticules(dt) {
+  const p = partGeo.attributes.position.array, K = 0.45;      // vitesse d'affichage : 0,45 corde par seconde pour U
+  for (let i = 0; i < NP; i++) {
+    if (dt > 0) {
+      const a = vitesseAffiche(PX[i], PY[i]);
+      const b = vitesseAffiche(PX[i] + 0.5 * K * dt * a.U, PY[i] + 0.5 * K * dt * a.V);
+      PX[i] += K * dt * b.U; PY[i] += K * dt * b.V;
+      if (a.inside || b.inside || PX[i] > DOM.x1 || PY[i] < DOM.y0 || PY[i] > DOM.y1) placeParticule(i, false);
+    }
+    p[3*i] = PX[i] * SCL; p[3*i+1] = PY[i] * SCL; p[3*i+2] = 0.03;
+  }
+  partGeo.attributes.position.needsUpdate = true;
+}
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+const versPerso = () => { $('selProf').value = 'perso'; updateParametres(); };
+const pA = slider('sA', 'vA', [A_MIN, A_MAX], {init:4, format:y => `${fr(y, 1)}°`, onChange:updateParametres});
+const pT = slider('sT', 'vT', [0.01, 0.25], {init:0.12, format:y => `${fr(100 * y, 1)} %`, onChange:versPerso});
+const pF = slider('sF', 'vF', [0, 0.08], {init:0.04, format:y => `${fr(100 * y, 1)} %`, onChange:versPerso});
+const pV = slider('sV', 'vV', [0.5, 100], {log:true, init:50, format:y => `${fmt3(y)} m/s (${fmt3(3.6 * y)} km/h)`, onChange:updateParametres});
+const pS = slider('sS', 'vS', [0.1, 100], {log:true, init:16, format:y => `${fmt3(y)} m²`, onChange:updateParametres});
+$('selProf').addEventListener('change', () => { const p = PROFILS[$('selProf').value]; if (!p) return; pT.set(p.t); pF.set(p.f); updateParametres(); });
+$('selFluide').addEventListener('change', () => { const eau = $('selFluide').value === 'eau'; pV.set(eau ? 8 : 50); pS.set(eau ? 0.5 : 16); updateParametres(); });
+$('selVue').addEventListener('change', () => { majTitre(); majScene(); drawGraphes(); });
+
+const fmtMasse = m => Math.abs(m) >= 1000 ? `${fmt3(m / 1000)} t` : `${fmt3(m)} kg`;
+function updateParametres() {
+  S.adeg = pA.value; S.a = S.adeg * DEG;
+  S.g = geometrie(pT.value, pF.value); S.Gam = gammaKutta(S.g, S.a);
+  S.clId = clIdeal(S.g, S.a); S.pol = polaire(S.g, S.adeg);
+  const rho = FLUIDES[$('selFluide').value].rho, q = 0.5 * rho * pV.value ** 2 * pS.value;
+  const L = q * S.pol.CL, D = q * S.pol.CD;
+  $('l1').textContent = `Portance : C_L = ${fmt3(S.pol.CL)}  (écoulement idéal : ${fmt3(S.clId)})`;
+  $('l2').textContent = `Traînée : C_D = ${fmt3(S.pol.CD)}  ;  finesse C_L/C_D = ${fmt3(S.pol.CL / S.pol.CD)}`;
+  $('l3').textContent = `Force de portance : L = ½ρV²S·C_L = ${siFormat(L, 'N')}, de quoi soutenir ${fmtMasse(L / G0)}`;
+  $('l4').textContent = `Force de traînée : D = ½ρV²S·C_D = ${siFormat(D, 'N')}`;
+  $('l5').textContent = `Portance nulle à α₀ = ${fr(S.pol.a0, 1)}° ; décrochage vers α = ${fr(S.pol.as + S.pol.a0, 1)}° (C_L max ≈ ${fmt3(S.pol.clMax)})`;
+  $('l6').textContent = S.pol.decroche ? `Décrochage : l'écoulement réel se décolle de l'extrados (zone orange), la portance chute et la traînée grimpe. L'écoulement idéal affiché n'est plus représentatif.` : '';
+  S.cp = cpContour(S.g, S.a, S.Gam);
+  majTitre(); majScene();
+  initPlot();
+  drawGraphes();
+}
+function majTitre() {
+  const v = $('selVue').value;
+  const t = v === 'pres' ? 'Pression (bleu : dépression, rouge : surpression)' : 'Norme de la vitesse (sombre : lent, jaune : rapide)';
+  $('titre').innerHTML = `<b>${t}</b> &nbsp;(lignes de courant ; vert : portance, orange : traînée)`;
+}
+function initPlot() {
+  S.t = 0; seed = 1;
+  for (let i = 0; i < NP; i++) placeParticule(i, true);
+  drawState(0);
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+function drawState(dt) {
+  majParticules(dt);
+  $('temps').textContent = `t = ${fr(S.t, 1)} s (écoulement ralenti)`;
+}
+function marqueur(r, x, y) { r.g.fillStyle = COL.jaune; r.g.beginPath(); r.g.arc(r.X(x), r.Y(y), 5, 0, 2 * Math.PI); r.g.fill(); }
+function drawGraphes() {
+  if (!S.cp) return;
+  // 1) Répartition de pression sur le profil (−Cp vers le haut : l'aspiration de l'extrados en haut)
+  const mu = S.cp.cu.map(c => -c), ml = S.cp.cl.map(c => -c);
+  let lo = Math.min(...mu, ...ml), hi = Math.max(...mu, ...ml); lo = Math.max(lo, -2); hi = Math.min(hi, 8);
+  const t1 = niceTicks(lo, hi + 0.35 * (hi - lo), 4);
+  plot2D($('cG1'), {xlim:[0, 1], ylim:[t1.lo, t1.hi], xticks:[0, 0.2, 0.4, 0.6, 0.8, 1], yticks:t1.ticks, xlabel:'Position sur la corde x/c', ylabel:'−Cp',
+    series:[{x:S.cp.xu, y:mu, color:COL.bleu, label:'Extrados (dessus)'}, {x:S.cp.xl, y:ml, color:COL.rose, label:'Intrados (dessous)'}]});
+  // 2) et 3) Courbes C_L(α) et C_D(α)
+  const al = [], cli = [], clr = [], cdr = [];
+  for (let a = A_MIN; a <= A_MAX + 1e-9; a += 0.25) { const p = polaire(S.g, a); al.push(a); cli.push(clIdeal(S.g, a * DEG)); clr.push(p.CL); cdr.push(p.CD); }
+  const xt = [-10, -5, 0, 5, 10, 15, 20, 25], vl = [{x:S.adeg}];
+  const t2 = niceTicks(Math.min(...clr, 0), Math.min(Math.max(...clr) * 1.5, 4), 4);
+  const r2 = plot2D($('cG2'), {xlim:[A_MIN, A_MAX], ylim:[t2.lo, t2.hi], xticks:xt, yticks:t2.ticks, xlabel:'Angle d’attaque α (°)', ylabel:'C_L', vlines:vl,
+    series:[{x:al, y:cli, color:COL.bleu, dash:[5, 4], label:'Idéal'}, {x:al, y:clr, color:COL.vert, label:'Profil réel'}]});
+  marqueur(r2, S.adeg, S.pol.CL);
+  const t3 = niceTicks(0, Math.max(...cdr) * 1.4, 4);
+  const r3 = plot2D($('cG3'), {xlim:[A_MIN, A_MAX], ylim:[t3.lo, t3.hi], xticks:xt, yticks:t3.ticks, xlabel:'Angle d’attaque α (°)', ylabel:'C_D', vlines:vl,
+    series:[{x:al, y:cdr, color:COL.orange, label:'Profil réel'}]});
+  marqueur(r3, S.adeg, S.pol.CD);
+  // 4) Bandeau : échelle de couleur
+  const [g, Wd] = fitCanvas($('cG4'));
+  const vue = $('selVue').value, [a, b] = ECH[vue], mlb = 30, w = Wd - 60, y = 26, hh = 16;
+  g.clearRect(0, 0, Wd, 200);
+  for (let i = 0; i < w; i++) { const c = couleurChamp(vue, a + (b - a) * i / (w - 1)); g.fillStyle = `rgb(${255 * c[0]},${255 * c[1]},${255 * c[2]})`; g.fillRect(mlb + i, y, 1.5, hh); }
+  g.font = '13px "Source Sans 3", sans-serif'; g.fillStyle = COL.ink; g.textAlign = 'left';
+  g.fillText(vue === 'pres' ? 'Coefficient de pression Cp = (p − p∞)/(½ρV²) = 1 − (v/V)²' : 'Vitesse relative v/V', mlb, y - 8);
+  g.fillStyle = COL.mute; g.textAlign = 'center';
+  const nd = vue === 'vit' ? 4 : 6;
+  for (let i = 0; i <= nd; i++) { const v = a + (b - a) * i / nd; g.fillText(fr(v, Number.isInteger(+v.toFixed(6)) ? 0 : 1), mlb + w * i / nd, y + hh + 15); }
+}
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+bStart.addEventListener('click', () => { S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', () => { S.running = false; bStart.classList.remove('on'); });
+$('bInit').addEventListener('click', initPlot);
+$('bCam').addEventListener('click', V.reset);
+
+const ro = new ResizeObserver(() => { V.resize(); drawGraphes(); });
+for (const id of ['v3d', 'vG1', 'vG2', 'vG3', 'vG4']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) { S.t += dt; drawState(dt); }
+  V.render();
+  requestAnimationFrame(loop);
+}
+updateParametres();
+V.resize();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

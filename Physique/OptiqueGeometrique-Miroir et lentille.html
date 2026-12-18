@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Optique géométrique – Miroirs et lentilles</title>
+<meta name="claude:search" content="Simulation three.js qui compare un miroir sphérique et une lentille mince : lentille convergente ou divergente, miroir concave ou convexe, rayons principaux, relation de conjugaison 1/s + 1/s' = 1/f et grandissement. Le miroir peut être « déplié » : la partie réfléchie tourne autour du plan du miroir et le montage devient celui d'une lentille de même distance focale. On déplace l'objet à la souris et on suit la courbe s'(s).">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     SIMULATION WEB (three.js) — Miroir sphérique ↔ lentille mince
+     Construite à partir de claude/Canevas-Simulation.html. Seules les sections [À ADAPTER] diffèrent.
+     Convention : distances réelles positives (s > 0 objet réel, s' > 0 image réelle, f > 0 convergent),
+     comme loilentille dans phys_math_tools.
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+/* Rangée de plusieurs figures côte à côte : colonnes réglées par --cols ; .col empile des figures dans une colonne */
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+/* Notation vectorielle : flèche dessinée au-dessus de la lettre (le caractère combinant U+20D7 s'affiche mal selon les polices) */
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Styles propres à cette simulation ---------- */
+.chk{display:flex;align-items:center;gap:8px;margin:2px 0 8px;font-weight:600;cursor:pointer}
+.chk input{width:18px;height:18px;accent-color:var(--acc);margin:0}
+.chk.off{opacity:.45;cursor:default}
+.ok{color:var(--vert)} .ko{color:var(--rose)}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:12px}
+.seg button{margin:0;font-size:15px}
+.lbl3d{position:absolute;font-size:13px;color:var(--ink);background:rgba(23,26,30,.72);padding:1px 6px;border-radius:4px;pointer-events:none;white-space:nowrap;z-index:1;transform:translate(8px,-50%)}
+#cR{touch-action:none;cursor:grab}
+@media(max-width:900px){.multi .fig#vR{min-height:330px}.multi .fig#v3d{min-height:300px}}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres (même ordre que dans les apps PyQt) ---------- -->
+  <aside class="box">
+    <h1>Miroirs et lentilles</h1>
+    <div class="row"><label>Élément optique</label></div>
+    <div class="seg" id="segEl">
+      <button data-el="LC">Lentille convergente</button><button data-el="MC">Miroir concave</button>
+      <button data-el="LD">Lentille divergente</button><button data-el="MV">Miroir convexe</button>
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sF">Distance focale |f|</label><span class="val" id="vF"></span></div>
+      <input type="range" id="sF" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sS">Distance objet s</label><span class="val" id="vS"></span></div>
+      <input type="range" id="sS" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sH">Hauteur de l'objet h</label><span class="val" id="vH"></span></div>
+      <input type="range" id="sH" min="0" max="200" step="1">
+    </div>
+    <label class="chk"><input type="checkbox" id="cR123" checked> Rayons principaux (1, 2, 3)</label>
+    <label class="chk"><input type="checkbox" id="cR4"> 4e rayon (par C pour le miroir, par 2F pour la lentille)</label>
+    <label class="chk" id="lDeplie"><input type="checkbox" id="cDeplie"> Déplier le miroir</label>
+    <button id="bStart">Démarrer : l'objet se déplace</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <button id="bCam">Vue initiale de la caméra</button>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p><p id="l5"></p><p id="l6"></p></div>
+    <p class="hint">Schéma : glisser la flèche de l'objet pour changer s et h. Approximation de Gauss : la réfraction (ou la réflexion) est tracée dans le plan de la lentille (ou du sommet du miroir).</p>
+    <p class="hint">Rayons : 1 (rose) parallèle à l'axe, 2 (vert) par le centre O ou le sommet S, 3 (bleu) par le foyer F, 4 (orange) par C ou 2F. Tirets : prolongements (virtuels).</p>
+    <p class="hint">Vue 3D : glisser pour tourner, molette pour zoomer, clic droit pour déplacer.</p>
+  </aside>
+  <!-- ---------- [COMMUN] Zone des résultats : vue 3D et schéma côte à côte, graphique, bandeau ---------- -->
+  <main class="box res" style="--rows: minmax(360px,3fr) minmax(170px,1.2fr) 92px; --rows-m: auto 220px 110px">
+    <div class="multi" style="--cols:1fr 1.45fr">
+      <div class="fig" id="v3d"><div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+      <div class="fig" id="vR"><div class="cap"><span id="titreR"></span></div><canvas id="cR"></canvas></div>
+    </div>
+    <div class="fig" id="vG1"><canvas id="cG1"></canvas></div>
+    <div class="fig" id="vG2"><canvas id="cG2"></canvas></div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');          // équivalent de :.3g, virgule décimale
+const fr = (x, d) => x.toFixed(d).replace('.', ',');                            // nombre fixe de décimales
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+// Notation vectorielle en HTML (à insérer avec innerHTML) : vec('p', '₁') → p₁ surmonté d'une flèche.
+// Dans les canvas 2D (graphiques), écrire simplement « p₁ » : la flèche CSS n'y est pas disponible.
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);                     // slider → valeur (linéaire)
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1; // Aléatoire reproductible (équivalent de np.random.default_rng(1))
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+// Slider : relie un <input range>, son label de valeur et une grandeur physique
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+// Canvas 2D net quelle que soit la densité de l'écran
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+// Graphique 2D standard (équivalent d'un axe matplotlib avec le style apps.mplstyle)
+// opt = {xlim, ylim, xticks, yticks, xlabel, ylabel, series:[{x, y, color, label, dash}], vlines:[{x, color, dash}], zero:true}
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke();
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+// Scène three.js standard : fond, caméra, lumières, contrôle orbital, redimensionnement
+function scene3D(container, {cam, target, fov = 34, fovNarrow = 58}) {
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0x171a1e);
+  container.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(fov, 2, 0.1, 100);
+  const C0 = new THREE.Vector3(...cam), T0 = new THREE.Vector3(...target);
+  camera.position.copy(C0); camera.lookAt(T0);
+  let controls = null;
+  if (THREE.OrbitControls) { controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.copy(T0); controls.enableDamping = true; }
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(-2, 4, 5); scene.add(dl);
+  const resize = () => { const w = container.clientWidth, h = container.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.fov = w / h < 1.4 ? fovNarrow : fov; camera.updateProjectionMatrix(); };
+  const reset = () => { camera.position.copy(C0); if (controls) controls.target.copy(T0); camera.lookAt(T0); };
+  return {renderer, scene, camera, controls, resize, reset, render(){ if (controls) controls.update(); renderer.render(scene, camera); }};
+}
+
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et physique de la simulation
+// =====================================================================================
+// Toutes les distances sont en cm. Les rayons sont calculés dans le « repère de la lentille » (lumière émergente vers la droite) ;
+// pour un miroir, la partie émergente est ensuite repliée par une rotation d'angle π(1 − u) autour du plan du miroir
+// (u = 0 : miroir réel, u = 1 : miroir déplié, équivalent à une lentille de même f).
+const F_RANGE = [5, 30], F_INIT = 10;          // cm, distance focale |f|
+const S_FAC = [0.1, 3.3], S_INIT = 2.5;        // distance objet, en multiples de |f|
+const H_FAC = [0.1, 0.8], H_INIT = 0.4;        // hauteur de l'objet, en multiples de |f|
+const VUE = 3.5;                               // demi-largeur de la vue, en multiples de |f|
+const V_OBJ = 0.35, V_PLI = 1.2;               // vitesses : objet (|f|/s) et dépliage (1/s)
+const NOMS = {LC:'Lentille convergente', LD:'Lentille divergente', MC:'Miroir concave', MV:'Miroir convexe'};
+const COLR = ['#f48fb1', '#81c784', '#64b5f6', '#ffb74d'];   // rayons 1 à 4
+const S = {el:'LC', running:false, dir:1, u:0, uCible:0, drag:false, sr:S_INIT, hr:H_INIT};
+
+// Image donnée par la relation de conjugaison 1/s + 1/s' = 1/f (distances réelles positives)
+function image(s, f, h) {
+  if (Math.abs(s - f) < 1e-9 * Math.abs(f)) return {inf:true, sp:Infinity, g:Infinity, hp:Infinity};
+  const sp = s * f / (s - f), g = -sp / s; return {inf:false, sp, g, hp:g * h};
+}
+
+// Rayons dans le repère de la lentille : segments {pts, cote:'in'|'out', tirets, col, num}
+function calculRayons() {
+  const {s, h, f, img} = S, X_BORD = 1.05 * VUE * S.F, segs = [];
+  const choix = [];
+  if ($('cR123').checked) choix.push([1, h, null], [2, 0, null], [3, Math.abs(s - f) > 1e-3 * S.F ? -h * f / (s - f) : NaN, -f]);
+  if ($('cR4').checked) choix.push([4, Math.abs(s - 2 * f) > 1e-3 * S.F ? -2 * f * h / (s - 2 * f) : NaN, -2 * f]);
+  for (const [num, y, q] of choix) {
+    if (!isFinite(y) || Math.abs(y) > 3 * VUE * S.F) continue;
+    const col = COLR[num - 1];
+    segs.push({pts:[[-s, h], [0, y]], cote:'in', tirets:false, col, num, fleche:true});
+    if (q !== null) {   // point de l'axe par lequel passe (ou vers lequel se dirige) le rayon incident
+      if (q < -s) segs.push({pts:[[q, 0], [-s, h]], cote:'in', tirets:true, col});
+      else if (q > 0) segs.push({pts:[[0, y], [q, 0]], cote:'in', tirets:true, col});
+    }
+    // Rayon émergent : passe par l'image réelle, ou semble venir de l'image virtuelle
+    let pente;
+    if (img.inf) pente = -h / s;
+    else pente = img.sp > 0 ? (img.hp - y) / img.sp : (y - img.hp) / (-img.sp);
+    segs.push({pts:[[0, y], [X_BORD, y + pente * X_BORD]], cote:'out', tirets:false, col, num});
+    if (!img.inf && img.sp < 0) {   // prolongement virtuel vers l'image (et vers F' pour le rayon 1 d'un système divergent)
+      let xb = Math.max(img.sp, -2.5 * VUE * S.F);
+      if (num === 1 && f < 0) xb = Math.min(xb, f);
+      segs.push({pts:[[0, y], [xb, y + pente * xb]], cote:'out', tirets:true, col});
+    }
+  }
+  S.segs = segs;
+}
+
+// Passage du repère de la lentille à l'affichage : pli de la partie émergente pour un miroir
+function vers3(x, y, cote) {
+  if (cote !== 'out' || !S.miroir) return [x, y, 0];
+  const th = Math.PI * (1 - S.u); return [x * Math.cos(th), y, x * Math.sin(th)];
+}
+
+// =====================================================================================
+// [À ADAPTER] Scène 3D : banc optique (lentille ou miroir), objet, image, rayons
+// =====================================================================================
+const V = scene3D($('v3d'), {cam:[2.6, 2.2, 9.6], target:[0, 0.2, 0]});
+const G = new THREE.Group(); V.scene.add(G);         // tout est en cm dans G, mis à l'échelle de |f|
+const axeOpt = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-1, 0, 0), new THREE.Vector3(1, 0, 0)]),
+  new THREE.LineDashedMaterial({color:0x9aa3ad, dashSize:0.04, gapSize:0.03, transparent:true, opacity:0.7}));
+G.add(axeOpt);
+const matVerre = new THREE.MeshStandardMaterial({color:0x64b5f6, transparent:true, opacity:0.35, roughness:0.15, side:THREE.DoubleSide, depthWrite:false});
+const matMiroir = new THREE.MeshStandardMaterial({color:0xe3e9ec, metalness:0.2, roughness:0.35, emissive:0x2a3238, transparent:true, opacity:1, side:THREE.DoubleSide});
+const matFant = new THREE.MeshStandardMaterial({color:0x64b5f6, transparent:true, opacity:0, roughness:0.2, side:THREE.DoubleSide, depthWrite:false});
+const element = new THREE.Mesh(new THREE.BufferGeometry(), matVerre); element.renderOrder = 3; G.add(element);
+const fantome = new THREE.Mesh(new THREE.BufferGeometry(), matFant); fantome.renderOrder = 3; G.add(fantome);
+const grpRayons = new THREE.Group(); G.add(grpRayons);
+
+// Lentille (profil de révolution) ou calotte sphérique, en cm
+function geoLentille(f, A) {
+  const conv = f > 0, t0 = conv ? 0.2 * A : 0.04 * A, te = conv ? 0.03 * A : 0.17 * A, pts = [];
+  for (let k = 0; k <= 24; k++) { const r = A * k / 24; pts.push(new THREE.Vector2(r, (t0 + (te - t0) * (r / A) ** 2) / 2)); }
+  for (let k = 24; k >= 0; k--) { const r = A * k / 24; pts.push(new THREE.Vector2(r, -(t0 + (te - t0) * (r / A) ** 2) / 2)); }
+  return new THREE.LatheGeometry(pts, 64).rotateZ(-Math.PI / 2);
+}
+function geoMiroir(f, A) {
+  const R = 2 * f, th = Math.asin(Math.min(A / Math.abs(R), 0.95));
+  const g = new THREE.SphereGeometry(Math.abs(R), 64, 24, 0, 2 * Math.PI, 0, th);
+  return R > 0 ? g.rotateZ(-Math.PI / 2).translate(-R, 0, 0) : g.rotateZ(Math.PI / 2).translate(-R, 0, 0);
+}
+
+// Flèches (objet et image)
+function fleche3D(color) {
+  const mat = new THREE.MeshStandardMaterial({color, transparent:true, roughness:0.5});
+  const tige = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 12), mat), pointe = new THREE.Mesh(new THREE.ConeGeometry(1, 1, 16), mat);
+  const grp = new THREE.Group(); grp.add(tige); grp.add(pointe); G.add(grp);
+  return {grp, set(x, z, h, opa, vis = true) {
+    grp.visible = vis && isFinite(h); if (!grp.visible) return;
+    const e = 0.022 * S.F, hp = Math.min(0.28 * S.F, 0.5 * Math.abs(h)), sg = Math.sign(h) || 1;
+    grp.position.set(x, 0, z);
+    tige.scale.set(e, Math.abs(h) - hp, e); tige.position.y = sg * (Math.abs(h) - hp) / 2;
+    pointe.scale.set(2.6 * e, hp, 2.6 * e); pointe.position.y = sg * (Math.abs(h) - hp / 2); pointe.rotation.z = sg < 0 ? Math.PI : 0;
+    mat.opacity = opa;
+  }};
+}
+const objet3D = fleche3D(0xffd54f), image3D = fleche3D(0xffb74d);
+
+function majScene3D() {
+  const F = S.F, A = 1.3 * F;
+  G.scale.setScalar(6 / (VUE * F));
+  axeOpt.scale.x = 1.1 * VUE * F; axeOpt.computeLineDistances();
+  axeOpt.material.dashSize = 0.04 / (1.1 * VUE); axeOpt.material.gapSize = 0.03 / (1.1 * VUE);
+  element.geometry.dispose(); element.geometry = S.miroir ? geoMiroir(S.f, A) : geoLentille(S.f, A);
+  element.material = S.miroir ? matMiroir : matVerre;
+  fantome.geometry.dispose(); fantome.geometry = geoLentille(S.f, A);
+  for (const c of [...grpRayons.children]) { c.geometry.dispose(); c.material.dispose(); grpRayons.remove(c); }
+  for (const sg of S.segs) {
+    const pts = sg.pts.map(([x, y]) => new THREE.Vector3(...vers3(x, y, sg.cote)));
+    if (sg.cote === 'out' && S.miroir && S.u > 0 && S.u < 1) {   // segment émergent courbé pendant le pli : on l'échantillonne
+      const [a, b] = sg.pts; pts.length = 0;
+      for (let k = 0; k <= 20; k++) { const t = k / 20; pts.push(new THREE.Vector3(...vers3(a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]), 'out'))); }
+    }
+    const geo = new THREE.BufferGeometry().setFromPoints(pts);
+    const mat = sg.tirets ? new THREE.LineDashedMaterial({color:sg.col, dashSize:0.06 * F, gapSize:0.05 * F, transparent:true, opacity:0.8})
+                          : new THREE.LineBasicMaterial({color:sg.col});
+    const l = new THREE.Line(geo, mat); if (sg.tirets) l.computeLineDistances(); l.renderOrder = 5; grpRayons.add(l);
+  }
+  updatePli3D();
+}
+// Parties qui ne dépendent que de u (appelées à chaque image pendant le dépliage)
+function updatePli3D() {
+  matMiroir.opacity = 1 - 0.8 * S.u; matMiroir.depthWrite = S.u < 0.2;
+  matFant.opacity = S.miroir ? 0.3 * S.u : 0; fantome.visible = S.miroir && S.u > 0.01;
+  objet3D.set(-S.s, 0, S.h, 1);
+  const im = S.img, ok = !im.inf && Math.abs(im.sp) < 2.5 * VUE * S.F && Math.abs(im.hp) < 3 * VUE * S.F;
+  if (ok) { const [x, , z] = vers3(im.sp, 0, 'out'); image3D.set(x, z, im.hp, im.sp > 0 ? 0.95 : 0.35); } else image3D.set(0, 0, NaN, 0, false);
+}
+
+// Étiquettes HTML accrochées à des points 3D (coordonnées en cm, converties par G)
+const etiquettes = [];
+function etiquette(texte, pos, vis = () => true) { const el = document.createElement('div'); el.className = 'lbl3d'; el.textContent = texte; $('v3d').appendChild(el); const e = {el, pos, vis}; etiquettes.push(e); return e; }
+etiquette('Objet', () => [-S.s, S.h * 1.08, 0]);
+const eIm = etiquette('Image', () => { const [x, , z] = vers3(S.img.sp, 0, 'out'); return [x, S.img.hp * 1.08, z]; },
+  () => !S.img.inf && Math.abs(S.img.sp) < 2.5 * VUE * S.F && Math.abs(S.img.hp) < 1.5 * VUE * S.F);
+function majEtiquettes() {
+  const w = $('v3d').clientWidth, h = $('v3d').clientHeight;
+  eIm.el.textContent = S.img.inf ? 'Image' : (S.img.sp > 0 ? 'Image réelle' : 'Image virtuelle');
+  for (const e of etiquettes) {
+    let vis = e.vis();
+    const p = vis ? new THREE.Vector3(...e.pos()).applyMatrix4(G.matrixWorld).project(V.camera) : null;
+    vis = vis && p.z < 1 && Math.abs(p.x) < 1.05 && Math.abs(p.y) < 1.05;
+    e.el.style.display = vis ? '' : 'none';
+    if (vis) { e.el.style.left = `${(p.x + 1) / 2 * w}px`; e.el.style.top = `${(1 - p.y) / 2 * h}px`; }
+  }
+}
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+const fmtCm = y => `${fr(y, 1)} cm`;
+const pF = slider('sF', 'vF', F_RANGE, {init:F_INIT, format:fmtCm, onChange:changeF});
+const pS = slider('sS', 'vS', S_FAC.map(k => k * F_INIT), {init:S_INIT * F_INIT, format:fmtCm, onChange:() => { S.sr = pS.value / pF.value; updateParametres(); }});
+const pH = slider('sH', 'vH', H_FAC.map(k => k * F_INIT), {init:H_INIT * F_INIT, format:fmtCm, onChange:() => { S.hr = pH.value / pF.value; updateParametres(); }});
+function changeF() {   // s et h gardent leur rapport à |f|, pour que le schéma reste lisible
+  const F = pF.value; pS.setRange(S_FAC.map(k => k * F)); pH.setRange(H_FAC.map(k => k * F));
+  pS.set(S.sr * F); pH.set(S.hr * F); updateParametres();
+}
+for (const b of document.querySelectorAll('#segEl button')) b.addEventListener('click', () => { S.el = b.dataset.el; updateParametres(); });
+for (const id of ['cR123', 'cR4']) $(id).addEventListener('change', updateParametres);
+$('cDeplie').addEventListener('change', () => { S.uCible = $('cDeplie').checked ? 1 : 0; });
+
+function updateParametres() {
+  S.miroir = S.el[0] === 'M'; S.F = pF.value; S.f = (S.el === 'LC' || S.el === 'MC') ? S.F : -S.F;
+  S.s = pS.value; S.h = pH.value; S.img = image(S.s, S.f, S.h);
+  for (const b of document.querySelectorAll('#segEl button')) b.classList.toggle('on', b.dataset.el === S.el);
+  $('cDeplie').disabled = !S.miroir; $('lDeplie').classList.toggle('off', !S.miroir);
+  if (!S.miroir) { S.u = 0; }
+  const {f, s, img} = S, nom = NOMS[S.el];
+  $('l1').textContent = 'Relation de conjugaison : 1/s + 1/s′ = 1/f';
+  $('l2').textContent = `f = ${f > 0 ? '+' : '−'}${fr(S.F, 1)} cm` + (S.miroir ? ` (f = R/2, R = ${fr(2 * Math.abs(f), 1)} cm)` : '')
+    + ` ; vergence V = 1/f = ${f > 0 ? '+' : '−'}${fr(100 / S.F, 1)} δ`;
+  if (img.inf) {
+    $('l3').innerHTML = '<span class="ko">Objet dans le plan focal : image à l\'infini</span>';
+    $('l4').textContent = 'Grandissement : non défini (rayons émergents parallèles)';
+    $('l5').textContent = '';
+  } else {
+    $('l3').textContent = `Distance image : s′ = s·f/(s − f) = ${fr(img.sp, 1)} cm`;
+    $('l4').textContent = `Grandissement : γ = −s′/s = ${fr(img.g, 2)} ; h′ = γ·h = ${fr(img.hp, 1)} cm`;
+    const ou = img.sp > 0 ? (S.miroir ? 'devant le miroir, du côté de l\'objet' : 'après la lentille') : (S.miroir ? 'derrière le miroir' : 'du même côté que l\'objet');
+    $('l5').innerHTML = `Image <b>${img.sp > 0 ? 'réelle' : 'virtuelle'}</b>, ${ou}`;
+  }
+  $('l6').textContent = S.miroir ? `Lentille équivalente : ${S.el === 'MC' ? 'convergente' : 'divergente'}, f = ${fr(f, 1)} cm`
+    : `Miroir équivalent : ${S.el === 'LC' ? 'concave' : 'convexe'}, R = ${fr(2 * Math.abs(f), 1)} cm`;
+  calculRayons();
+  majScene3D();
+  initPlot();
+}
+function initPlot() {
+  $('titre').innerHTML = `<b>${NOMS[S.el]}</b> &nbsp;(vue en perspective)`;
+  drawState();
+}
+
+// Schéma : glisser la flèche de l'objet
+function pointeur(ev) {
+  const c = S.carte; if (!c) return;
+  const b = $('cR').getBoundingClientRect(), x = (ev.clientX - b.left - c.cx) / c.sc, y = (c.cy - (ev.clientY - b.top)) / c.sc;
+  const F = S.F;
+  pS.set(Math.min(S_FAC[1] * F, Math.max(S_FAC[0] * F, -x))); pH.set(Math.min(H_FAC[1] * F, Math.max(H_FAC[0] * F, y)));
+  S.sr = pS.value / F; S.hr = pH.value / F; updateParametres();
+}
+$('cR').addEventListener('pointerdown', ev => {
+  const c = S.carte; if (!c) return;
+  const b = $('cR').getBoundingClientRect(), px = ev.clientX - b.left, py = ev.clientY - b.top;
+  const xo = c.cx - S.s * c.sc, yt = c.cy - S.h * c.sc;
+  if (Math.abs(px - xo) < 24 && py > yt - 24 && py < c.cy + 12) { S.drag = true; $('cR').setPointerCapture(ev.pointerId); $('cR').style.cursor = 'grabbing'; }
+});
+$('cR').addEventListener('pointermove', ev => { if (S.drag) pointeur(ev); });
+for (const t of ['pointerup', 'pointercancel']) $('cR').addEventListener(t, () => { S.drag = false; $('cR').style.cursor = 'grab'; });
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+function drawState() {
+  $('temps').textContent = S.miroir ? (S.u < 0.01 ? 'Miroir' : S.u > 0.99 ? 'Miroir déplié' : 'Dépliage…') : '';
+  $('titreR').innerHTML = `<b>Schéma</b> &nbsp;(glisser l'objet)` + (S.miroir && S.u > 0.99 ? ' &nbsp;<span class="ok">miroir déplié : même tracé qu\'une lentille</span>' : '');
+  drawGraphes();
+}
+function drawGraphes() { drawSchema(); drawCourbe(); drawBandeau(); }
+
+function drawSchema() {
+  const [g, W, H] = fitCanvas($('cR'));
+  g.clearRect(0, 0, W, H);
+  const F = S.F, f = S.f, sc = (W - 24) / (2 * VUE * F), cx = W / 2, cy = 26 + (H - 26) / 2;
+  S.carte = {cx, cy, sc};
+  const X = x => cx + x * sc, Y = y => cy - y * sc, P = (x, y, cote) => { const [a, b] = vers3(x, y, cote); return [X(a), Y(b)]; };
+  g.save(); g.beginPath(); g.rect(0, 24, W, H - 24); g.clip();
+  // Axe optique
+  g.setLineDash([6, 5]); g.strokeStyle = 'rgba(154,163,173,0.6)'; g.lineWidth = 1; g.beginPath(); g.moveTo(0, cy); g.lineTo(W, cy); g.stroke(); g.setLineDash([]);
+  // Élément optique
+  const A = Math.min(1.3 * F, (H - 40) / 2 / sc);
+  const lentille = (alpha, tirets) => {
+    g.globalAlpha = alpha; g.strokeStyle = g.fillStyle = COL.bleu; g.lineWidth = 2.5; g.setLineDash(tirets ? [6, 4] : []);
+    g.beginPath(); g.moveTo(X(0), Y(-A)); g.lineTo(X(0), Y(A)); g.stroke(); g.setLineDash([]);
+    const a = 9;
+    for (const sy of [1, -1]) { const yE = Y(sy * A), d = (f > 0 ? -sy : sy) * a; g.beginPath(); g.moveTo(X(0), yE + d); g.lineTo(X(0) - 0.8 * a, yE); g.lineTo(X(0) + 0.8 * a, yE); g.closePath(); g.fill(); }
+    g.globalAlpha = 1;
+  };
+  if (!S.miroir) lentille(1, false);
+  else {
+    const R = 2 * f, Am = Math.min(A, 0.85 * Math.abs(R)), xm = y => -R + Math.sign(R) * Math.sqrt(R * R - y * y);
+    g.globalAlpha = 1 - 0.75 * S.u; g.strokeStyle = '#cfd8dc'; g.lineWidth = 3; g.beginPath();
+    for (let k = 0; k <= 60; k++) { const y = -Am + 2 * Am * k / 60; k ? g.lineTo(X(xm(y)), Y(y)) : g.moveTo(X(xm(y)), Y(y)); } g.stroke();
+    g.lineWidth = 1; g.strokeStyle = 'rgba(207,216,220,0.6)';   // hachures au dos du miroir
+    for (let y = -Am; y <= Am; y += Am / 9) { g.beginPath(); g.moveTo(X(xm(y)), Y(y)); g.lineTo(X(xm(y)) + 8, Y(y) - 8); g.stroke(); }
+    g.globalAlpha = 1;
+    if (S.u > 0.01) lentille(0.8 * S.u, true);
+  }
+  // Points remarquables
+  g.font = '13px "Source Sans 3", sans-serif'; g.textAlign = 'center';
+  const point = (x, cote, nom, col) => { const [px, py] = P(x, 0, cote); g.fillStyle = col; g.beginPath(); g.arc(px, py, 3.5, 0, 2 * Math.PI); g.fill(); g.fillText(nom, px, py + 17); };
+  if (S.miroir) {
+    point(-f, 'in', 'F', COL.jaune); point(-2 * f, 'in', 'C', COL.mute);
+    if (S.u > 0.05) { g.globalAlpha = S.u; point(f, 'out', 'F′', COL.jaune); point(2 * f, 'out', 'C′', COL.mute); g.globalAlpha = 1; }
+    g.fillStyle = COL.ink; g.fillText('S', X(0) + (f > 0 ? 10 : -10), cy + 17);
+  } else {
+    point(-f, 'in', 'F', COL.jaune); point(f, 'out', 'F′', COL.jaune); point(-2 * f, 'in', '2F', COL.mute); point(2 * f, 'out', '2F′', COL.mute);
+    g.fillStyle = COL.ink; g.fillText('O', X(0) + 10, cy + 17);
+  }
+  // Rayons
+  for (const sg of S.segs) {
+    g.strokeStyle = g.fillStyle = sg.col; g.lineWidth = sg.tirets ? 1.3 : 2; g.setLineDash(sg.tirets ? [5, 4] : []);
+    const [a, b] = sg.pts; g.beginPath(); g.moveTo(...P(a[0], a[1], sg.cote)); g.lineTo(...P(b[0], b[1], sg.cote)); g.stroke(); g.setLineDash([]);
+    if (sg.fleche) {   // sens de la lumière
+      const [xa, ya] = P(a[0], a[1], 'in'), [xb, yb] = P(b[0], b[1], 'in'), t = Math.atan2(yb - ya, xb - xa), xm = (xa + xb) / 2, ym = (ya + yb) / 2;
+      g.beginPath(); g.moveTo(xm + 7 * Math.cos(t), ym + 7 * Math.sin(t)); g.lineTo(xm + 7 * Math.cos(t + 2.5), ym + 7 * Math.sin(t + 2.5)); g.lineTo(xm + 7 * Math.cos(t - 2.5), ym + 7 * Math.sin(t - 2.5)); g.closePath(); g.fill();
+    }
+    if (sg.num && sg.cote === 'out') {   // numéro au bout du rayon émergent
+      const [xe, ye] = P(sg.pts[1][0] * 0.82, sg.pts[0][1] + (sg.pts[1][1] - sg.pts[0][1]) * 0.82, 'out');
+      if (xe > 8 && xe < W - 8 && ye > 30 && ye < H - 6) { g.font = '600 13px "Source Sans 3", sans-serif'; g.fillText(String(sg.num), xe, ye - 6); }
+    }
+  }
+  // Objet et image
+  const flecheV = (x, h, cote, col, tirets) => {
+    const [px, p0] = P(x, 0, cote), [, p1] = P(x, h, cote);
+    g.strokeStyle = g.fillStyle = col; g.lineWidth = 3; g.setLineDash(tirets ? [5, 4] : []);
+    g.beginPath(); g.moveTo(px, p0); g.lineTo(px, p1); g.stroke(); g.setLineDash([]);
+    const sgn = p1 < p0 ? 1 : -1; g.beginPath(); g.moveTo(px, p1); g.lineTo(px - 7, p1 + sgn * 11); g.lineTo(px + 7, p1 + sgn * 11); g.closePath(); g.fill();
+  };
+  flecheV(-S.s, S.h, 'in', COL.jaune, false);
+  const im = S.img;
+  if (!im.inf && Math.abs(im.sp) < 3 * VUE * F) flecheV(im.sp, im.hp, 'out', COL.orange, im.sp < 0);
+  g.restore();
+  g.font = '13px "Source Sans 3", sans-serif'; g.textAlign = 'left'; g.fillStyle = COL.mute;
+  g.fillText(S.miroir ? (S.u > 0.99 ? 'Lumière émergente « dépliée » vers la droite' : 'La lumière revient vers la gauche après réflexion') : 'La lumière va de gauche à droite', 8, H - 8);
+}
+
+// Courbe s'(s) : hyperbole de la relation de conjugaison
+function drawCourbe() {
+  const F = S.F, f = S.f, sMax = S_FAC[1] * F, yl = 4 * F, yb = f > 0 ? -yl : -1.5 * F, yh = f > 0 ? yl : F, pasC = [1, 2, 5, 10, 20, 50].find(p => sMax / p <= 8) || 100;
+  const br = [[], []], n = 400;
+  for (let k = 1; k <= n; k++) { const s = sMax * k / n, sp = s * f / (s - f); (f > 0 && s > f ? br[1] : br[0]).push([s, Math.max(-3 * yl, Math.min(3 * yl, sp))]); }
+  const pasY = [1, 2, 5, 10, 20, 50].find(p => (f > 0 ? 2 * yl : 2.5 * F) / p <= 8) || 100, yt = [];
+  for (let t = Math.ceil(yb / pasY) * pasY; t <= yh; t += pasY) yt.push(t);
+  const xt = []; for (let t = 0; t <= sMax; t += pasC) xt.push(t);
+  const vlines = [{x:2 * F, color:'rgba(154,163,173,0.6)'}]; if (f > 0) vlines.push({x:F, color:COL.jaune});
+  const {g, X, Y, W} = plot2D($('cG1'), {xlim:[0, sMax], ylim:[yb, yh], xticks:xt, yticks:yt, xlabel:'Distance objet s (cm)', ylabel:'s′ (cm)', vlines,
+    series:br.filter(b => b.length).map((b, k) => ({x:b.map(p => p[0]), y:b.map(p => p[1]), color:COL.bleu, label:k ? '' : 's′(s) = s·f/(s − f)'}))});
+  g.font = '13px "Source Sans 3", sans-serif'; g.textAlign = 'left';
+  g.fillStyle = COL.vert; g.fillText('s′ > 0 : image réelle', 60, 26); g.fillStyle = COL.rose; g.fillText('s′ < 0 : image virtuelle', 60, Y(yb) - 6);
+  g.fillStyle = COL.jaune; if (f > 0) g.fillText('s = f', X(F) + 4, Y(yl * 0.55));
+  g.fillStyle = COL.mute; g.fillText(S.miroir ? 's = 2|f| (C)' : 's = 2|f|', X(2 * F) + 4, Y(yb + 0.85 * (yh - yb)));
+  if (!S.img.inf && S.img.sp > yb && S.img.sp < yh) { g.fillStyle = COL.jaune; g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath(); g.arc(X(S.s), Y(S.img.sp), 6, 0, 2 * Math.PI); g.fill(); g.stroke(); }
+}
+
+// Bandeau : nature de l'image et analogie miroir ↔ lentille
+function drawBandeau() {
+  const [g, W, H] = fitCanvas($('cG2'));
+  g.clearRect(0, 0, W, H); g.font = '600 14px "Source Sans 3", sans-serif';
+  const im = S.img, puces = im.inf ? [['Image à l\'infini', COL.rose]] : [
+    [im.sp > 0 ? 'Réelle' : 'Virtuelle', im.sp > 0 ? COL.vert : COL.rose],
+    [im.g < 0 ? 'Renversée' : 'Droite', COL.bleu],
+    [Math.abs(im.g) > 1 ? `Agrandie (|γ| = ${fr(Math.abs(im.g), 2)})` : `Réduite (|γ| = ${fr(Math.abs(im.g), 2)})`, COL.orange]];
+  let x = 16, y = 14;
+  for (const [t, c] of puces) {
+    const w = g.measureText(t).width + 22;
+    if (x + w > W - 10) { x = 16; y += 34; }
+    g.fillStyle = c; g.globalAlpha = 0.18; g.beginPath(); g.roundRect ? g.roundRect(x, y, w, 26, 13) : g.rect(x, y, w, 26); g.fill(); g.globalAlpha = 1;
+    g.strokeStyle = c; g.lineWidth = 1.5; g.stroke(); g.fillStyle = c; g.textAlign = 'left'; g.fillText(t, x + 11, y + 18); x += w + 10;
+  }
+  g.font = '13px "Source Sans 3", sans-serif'; g.fillStyle = COL.mute; g.textAlign = 'left';
+  const txt = 'Analogie : lentille convergente ↔ miroir concave (f > 0) ; lentille divergente ↔ miroir convexe (f < 0). Même relation 1/s + 1/s′ = 1/f, même grandissement γ = −s′/s.';
+  if (g.measureText(txt).width < W - 30) g.fillText(txt, 16, y + 50);
+  else { g.fillText('Convergente ↔ concave (f > 0) ; divergente ↔ convexe (f < 0)', 16, y + 50); }
+}
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+bStart.addEventListener('click', () => { S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', () => { S.running = false; bStart.classList.remove('on'); });
+$('bInit').addEventListener('click', () => { S.sr = S_INIT; S.hr = H_INIT; pF.set(F_INIT); S.dir = -1; changeF(); });
+$('bCam').addEventListener('click', V.reset);
+
+const ro = new ResizeObserver(() => { V.resize(); drawGraphes(); });
+for (const id of ['v3d', 'vR', 'vG1', 'vG2']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running && !S.drag) {   // l'objet fait l'aller-retour entre 0,15|f| et 3,2|f|
+    let r = S.sr + S.dir * V_OBJ * dt;
+    if (r >= 3.2) { r = 3.2; S.dir = -1; } else if (r <= 0.15) { r = 0.15; S.dir = 1; }
+    S.sr = r; pS.set(r * S.F); updateParametres();
+  }
+  const uc = S.miroir ? S.uCible : 0;
+  if (S.u !== uc) {   // pli ou dépliage du miroir
+    S.u = uc > S.u ? Math.min(uc, S.u + V_PLI * dt) : Math.max(uc, S.u - V_PLI * dt);
+    majScene3D(); drawState();
+  }
+  V.render(); majEtiquettes();
+  requestAnimationFrame(loop);
+}
+updateParametres();
+V.resize();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

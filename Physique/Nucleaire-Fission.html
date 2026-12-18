@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fission de l'uranium 235</title>
+<meta name="claude:search" content="Simulation three.js de la fission induite de l'uranium 235 : un neutron est capturé, le noyau composé uranium 236 se déforme puis se scinde en deux fragments et deux ou trois neutrons. Le panneau affiche les masses au repos, le défaut de masse, l'énergie libérée Q et l'énergie cinétique de chaque produit ; un graphique montre l'accélération coulombienne des fragments. Thème sombre, vue 3D orientable.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     CANEVAS DES SIMULATIONS WEB (three.js) — Jean-Marie Antonietti, 2026
+     Simulation : fission induite de l'uranium 235 par un neutron.
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Règles propres à cette simulation ---------- */
+.mt{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:14px}
+.mt th{color:var(--mute);font-weight:600;font-size:13px;text-align:right;padding:2px 3px}
+.mt td{padding:1px 3px;text-align:right;white-space:nowrap}
+.mt td:first-child{text-align:left}
+.mt tr.gr td{color:var(--mute);font-size:13px;padding-top:6px;text-align:left}
+.mt tr.tot td{border-top:1px solid var(--line);font-weight:600}
+.calc .k{color:var(--jaune)}
+.tag{position:absolute;transform:translate(-50%,-100%);font-size:13px;line-height:1.25;background:rgba(23,26,30,.78);border:1px solid var(--line);border-radius:4px;padding:1px 6px;white-space:nowrap;pointer-events:none;z-index:1;font-variant-numeric:tabular-nums}
+.tag .val{margin-left:4px}
+.ech{position:absolute;left:12px;bottom:10px;font-size:12px;color:var(--mute);pointer-events:none;z-index:2}
+@media(min-width:901px){.res{height:calc(100vh - 28px);position:sticky;top:14px}}
+.ech div{height:6px;border:1px solid var(--jaune);border-top:0;margin-bottom:2px}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres ---------- -->
+  <aside class="box">
+    <h1>Fission de l'uranium 235</h1>
+    <div class="row">
+      <label for="selVoie">Voie de fission</label>
+      <select id="selVoie"></select>
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sE">Ec du neutron incident</label><span class="val" id="vE"></span></div>
+      <input type="range" id="sE" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sN">Ec moyenne des neutrons émis</label><span class="val" id="vN"></span></div>
+      <input type="range" id="sN" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sV">Vitesse de l'animation</label><span class="val" id="vV"></span></div>
+      <input type="range" id="sV" min="0" max="200" step="1">
+    </div>
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <button id="bCam">Vue initiale de la caméra</button>
+    <h2>Masses au repos des noyaux</h2>
+    <div id="tabM"></div>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p><p id="l5"></p><p id="l6"></p></div>
+    <p class="hint">Masses des noyaux : masses atomiques (AME 2020) − Z·mₑ + énergie de liaison des électrons. Les rayons γ prompts (≈ 7 MeV) et l'excitation des fragments sont négligés : toute l'énergie libérée devient de l'énergie cinétique. Les fragments se partagent la leur dans le rapport inverse de leurs masses (conservation de la quantité de mouvement).</p>
+    <p class="hint">Vue 3D : glisser pour tourner, molette pour zoomer, clic droit pour déplacer.</p>
+  </aside>
+  <!-- ---------- [COMMUN] Zone des résultats ---------- -->
+  <main class="box res">
+    <div class="fig" id="v3d"><div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div>
+      <div class="ech" id="ech"><div id="echBar"></div><span id="echTxt"></span></div></div>
+    <div class="fig" id="vG1"><canvas id="cG1"></canvas></div>
+    <div class="fig" id="vG2"><canvas id="cG2"></canvas></div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');
+const fr = (x, d) => x.toFixed(d).replace('.', ',');
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1;
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke();
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+function scene3D(container, {cam, target, fov = 34, fovNarrow = 58}) {
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0x171a1e);
+  container.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(fov, 2, 0.1, 1000);
+  const C0 = new THREE.Vector3(...cam), T0 = new THREE.Vector3(...target);
+  camera.position.copy(C0); camera.lookAt(T0);
+  let controls = null;
+  if (THREE.OrbitControls) { controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.copy(T0); controls.enableDamping = true; }
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(-2, 4, 5); scene.add(dl);
+  const resize = () => { const w = container.clientWidth, h = container.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.fov = w / h < 1.4 ? fovNarrow : fov; camera.updateProjectionMatrix(); };
+  const reset = () => { camera.position.copy(C0); if (controls) controls.target.copy(T0); camera.lookAt(T0); };
+  return {renderer, scene, camera, controls, resize, reset, render(){ if (controls) controls.update(); renderer.render(scene, camera); }};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, données nucléaires et physique
+// =====================================================================================
+const U_MEV = 931.49410242;        // MeV/c² par u
+const ME_U = 5.48579909065e-4;     // u, masse de l'électron
+const C = 299.792458;              // fm par zeptoseconde (1 zs = 10⁻²¹ s)
+const KC = 1.439964;               // MeV·fm, e²/(4πε₀)
+// Masses atomiques (u), AME 2020
+const NUC = {
+  n:{A:1,Z:0,s:'n',m:1.00866491595}, U235:{A:235,Z:92,s:'U',m:235.0439282}, U236:{A:236,Z:92,s:'U',m:236.0455661},
+  Ba141:{A:141,Z:56,s:'Ba',m:140.9144033}, Kr92:{A:92,Z:36,s:'Kr',m:91.9261731},
+  Ba144:{A:144,Z:56,s:'Ba',m:143.9229554}, Kr89:{A:89,Z:36,s:'Kr',m:88.9178354},
+  Xe140:{A:140,Z:54,s:'Xe',m:139.9216458}, Sr94:{A:94,Z:38,s:'Sr',m:93.9153556},
+  Xe139:{A:139,Z:54,s:'Xe',m:138.9187922}, Sr95:{A:95,Z:38,s:'Sr',m:94.9193583},
+  Cs140:{A:140,Z:55,s:'Cs',m:139.9172834}, Rb93:{A:93,Z:37,s:'Rb',m:92.9220393}};
+const VOIES = [{H:'Ba141',L:'Kr92',nu:3},{H:'Ba144',L:'Kr89',nu:3},{H:'Xe140',L:'Sr94',nu:2},{H:'Xe139',L:'Sr95',nu:2},{H:'Cs140',L:'Rb93',nu:3}];
+const FAC = {2:[1.2, 0.8], 3:[1.25, 1.0, 0.75]};   // répartition de l'énergie entre les neutrons émis (moyenne 1)
+const SUP = '⁰¹²³⁴⁵⁶⁷⁸⁹', IND = '₀₁₂₃₄₅₆₇₈₉';
+const sup = A => String(A).split('').map(c => SUP[c]).join('');
+const nomH = k => NUC[k].A > 1 ? `<sup>${NUC[k].A}</sup>${NUC[k].s}` : 'n';
+const nomT = k => NUC[k].A > 1 ? sup(NUC[k].A) + NUC[k].s : 'n';
+const Be = Z => (14.4381 * Z ** 2.39 + 1.55468e-6 * Z ** 5.35) * 1e-6;          // MeV, liaison des électrons
+const mNoy = k => { const N = NUC[k]; return N.m - N.Z * ME_U + Be(N.Z) / U_MEV; };  // u, masse du noyau
+const vRel = (E, m) => C * Math.sqrt(1 - (m / (m + E)) ** 2);                     // fm/zs (relativiste)
+const R = A => 1.2 * Math.cbrt(A);                                               // fm, rayon nucléaire
+const fMeV = (x, d) => { const [i, f] = x.toFixed(d).split('.'); return i.replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + (f ? ',' + f : ''); };
+const fEV = E => E < 1e3 ? `${fmt3(E)} eV` : E < 1e6 ? `${fmt3(E / 1e3)} keV` : `${fmt3(E / 1e6)} MeV`;
+const smooth = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
+const lerp = (a, b, u) => a + (b - a) * u;
+
+// Déroulement (secondes d'animation à vitesse ×1) ; après la scission, 1 s ↔ 1 zs
+const T1 = 2.0, T2 = T1 + 1.6, T3 = T2 + 1.6, TAU_END = 10, ZS = 1.5, T4 = T3 + TAU_END / ZS, DTAB = 0.01;
+const NA = 236, RN = 1.12, REF = 22, SMIN = 0.4;   // SMIN : réduction minimale de la taille des noyaux à l'écran
+const S = {t:0, running:false, phase:-1, sc:1, sd:1};
+
+// Nucléons : positions, nature, groupe (0 noyau composé, 1 fragment lourd, 2 fragment léger, 3-5 neutrons émis, 6 neutron incident)
+const P = new Float32Array(3 * NA), P0 = new Float32Array(3 * NA);
+const isP = new Uint8Array(NA), grp = new Int8Array(NA), pin = new Uint8Array(NA);
+const GC = Array.from({length:7}, () => [0, 0, 0]), prevC = Array.from({length:7}, () => [0, 0, 0]);
+const GA = new Float64Array(7), GB = new Float64Array(7);
+const dirIn = new THREE.Vector3(-0.8, 0.44, 0.26).normalize();
+let iCap = 0, emis = [];
+
+function relax() {
+  for (let i = 0; i < NA; i++) {
+    if (pin[i]) continue;
+    const g = grp[i], c = GC[g], a = GA[g] - RN, b = GB[g] - RN;
+    const rx = P[3*i] - c[0], ry = P[3*i+1] - c[1], rz = P[3*i+2] - c[2];
+    const rho = Math.hypot(rx / a, Math.hypot(ry, rz) / b);
+    if (rho > 1) { const f = (1 - 1 / rho) * 0.7; P[3*i] -= rx * f; P[3*i+1] -= ry * f; P[3*i+2] -= rz * f; }
+  }
+  const D = 2 * RN, D2 = D * D;
+  for (let i = 0; i < NA; i++) for (let j = i + 1; j < NA; j++) {
+    if (pin[i] && pin[j]) continue;
+    const dx = P[3*j] - P[3*i], dy = P[3*j+1] - P[3*i+1], dz = P[3*j+2] - P[3*i+2], d2 = dx*dx + dy*dy + dz*dz;
+    if (d2 >= D2 || d2 < 1e-9) continue;
+    const d = Math.sqrt(d2), ov = (D - d) * 0.8 / d;
+    const si = pin[i] ? 0 : pin[j] ? 1 : 0.5, sj = 1 - si;
+    P[3*i] -= dx * ov * si; P[3*i+1] -= dy * ov * si; P[3*i+2] -= dz * ov * si;
+    P[3*j] += dx * ov * sj; P[3*j+1] += dy * ov * sj; P[3*j+2] += dz * ov * sj;
+  }
+}
+
+// Empilement initial des 236 nucléons, choix du neutron capturé et des 92 protons (reproductible)
+(function initPacking() {
+  seed = 1;
+  for (let i = 0; i < NA; i++) { let x, y, z; do { x = 2*rnd()-1; y = 2*rnd()-1; z = 2*rnd()-1; } while (x*x + y*y + z*z > 1);
+    const r = R(236) * 0.9; P[3*i] = x * r; P[3*i+1] = y * r; P[3*i+2] = z * r; }
+  GA[0] = GB[0] = R(236);
+  for (let k = 0; k < 250; k++) relax();
+  let best = -1e9;
+  for (let i = 0; i < NA; i++) { const d = P[3*i]*dirIn.x + P[3*i+1]*dirIn.y + P[3*i+2]*dirIn.z; if (d > best) { best = d; iCap = i; } }
+  const idx = [...Array(NA).keys()].filter(i => i !== iCap);
+  for (let i = idx.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [idx[i], idx[j]] = [idx[j], idx[i]]; }
+  for (let k = 0; k < 92; k++) isP[idx[k]] = 1;
+  P0.set(P);
+})();
+
+// =====================================================================================
+// [À ADAPTER] Scène 3D (1 unité = 1 fm)
+// =====================================================================================
+const V = scene3D($('v3d'), {cam:[0, 12, 78], target:[0, 0, 0]});
+const G = new THREE.Group(); V.scene.add(G);
+const mesh = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 18, 14), new THREE.MeshStandardMaterial({color:0xffffff, roughness:0.45, metalness:0.05}), NA);
+const cP = new THREE.Color(COL.rose), cN = new THREE.Color(COL.bleu);
+for (let i = 0; i < NA; i++) mesh.setColorAt(i, isP[i] ? cP : cN);
+G.add(mesh);
+const halos = [0, 1, 2, 3].map(() => { const h = new THREE.Mesh(new THREE.SphereGeometry(1.9, 16, 12), new THREE.MeshBasicMaterial({color:0x64b5f6, transparent:true, opacity:0.22, depthWrite:false})); G.add(h); return h; });
+const mkLine = () => { const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+  const l = new THREE.Line(geo, new THREE.LineBasicMaterial({color:0xffd54f, transparent:true, opacity:0.5})); G.add(l); return l; };
+const lInc = mkLine(), lH = mkLine(), lL = mkLine(), lN = [mkLine(), mkLine(), mkLine()];
+const setLine = (l, a, b) => { const p = l.geometry.attributes.position.array; p.set([a[0], a[1], a[2], b[0], b[1], b[2]]); l.geometry.attributes.position.needsUpdate = true; };
+const M4 = new THREE.Matrix4();
+// Affichage : les distances sont réduites d'un facteur sc, les noyaux d'un facteur sd = max(sc, SMIN) seulement
+const disp = (p, c) => [0, 1, 2].map(k => c[k] * S.sc + (p[k] - c[k]) * S.sd);
+const ORIG = [0, 0, 0];
+function updateInstances() {
+  const r = RN * 0.97 * S.sd;
+  for (let i = 0; i < NA; i++) { const g = grp[i], p = [P[3*i], P[3*i+1], P[3*i+2]], d = disp(p, g === 1 || g === 2 ? GC[g] : g >= 3 && g <= 5 ? p : ORIG);
+    M4.makeScale(r, r, r); M4.setPosition(d[0], d[1], d[2]); mesh.setMatrixAt(i, M4); }
+  mesh.instanceMatrix.needsUpdate = true;
+}
+// Étiquettes HTML attachées aux objets
+const TAGS = {};
+for (const k of ['U', 'inc', 'H', 'L', 'n0', 'n1', 'n2']) { const d = document.createElement('div'); d.className = 'tag'; d.style.display = 'none'; $('v3d').appendChild(d); TAGS[k] = d; }
+const vp = new THREE.Vector3();
+function placeTag(k, pos, html) {
+  const d = TAGS[k], W = $('v3d').clientWidth, H = $('v3d').clientHeight;
+  vp.set(pos[0], pos[1], pos[2]).project(V.camera);
+  if (vp.z > 1) { d.style.display = 'none'; return; }
+  d.style.display = ''; d.style.left = `${(vp.x + 1) / 2 * W}px`; d.style.top = `${(1 - vp.y) / 2 * H}px`;
+  if (d.dataset.h !== html) { d.innerHTML = html; d.dataset.h = html; }
+}
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+$('selVoie').innerHTML = VOIES.map((v, i) => `<option value="${i}">²³⁵U + n → ${nomT(v.H)} + ${nomT(v.L)} + ${v.nu} n</option>`).join('');
+$('selVoie').addEventListener('change', updateParametres);
+const pE = slider('sE', 'vE', [0.0253, 2e6], {log:true, init:0.0253, format:fEV, onChange:updateParametres});
+const pEn = slider('sN', 'vN', [0.5, 5], {init:2, format:y => `${fr(y, 2)} MeV`, onChange:updateParametres});
+const pV = slider('sV', 'vV', [0.25, 4], {log:true, init:1, format:y => `×${fmt3(y)}`, onChange:() => {}});
+
+function updateParametres() {
+  const iv = +$('selVoie').value, Vo = VOIES[iv], H = NUC[Vo.H], L = NUC[Vo.L];
+  const mn = mNoy('n'), mU = mNoy('U235'), m36 = mNoy('U236'), mH = mNoy(Vo.H), mL = mNoy(Vo.L);
+  const mAv = mU + mn, mAp = mH + mL + Vo.nu * mn, dm = mAv - mAp, Q = dm * U_MEV;
+  const Einc = pE.value * 1e-6, Estar = (mU + mn - m36) * U_MEV + Einc * mU / (mU + mn);
+  const En = FAC[Vo.nu].map(f => f * pEn.value), EnTot = En.reduce((a, b) => a + b, 0);
+  const MH = mH * U_MEV, ML = mL * U_MEV, Mn = mn * U_MEV;
+  const Ef = Q + Einc - EnTot, EH = Ef * ML / (MH + ML), EL = Ef * MH / (MH + ML);
+  // Accélération coulombienne des fragments depuis la scission (distance initiale telle que k/d0 = Ef)
+  const k = KC * H.Z * L.Z, d0 = k / Ef, mu = MH * ML / (MH + ML);
+  const tab = {tau:[], d:[], eH:[], eL:[]}, dt = 0.0005, nS = Math.round(DTAB / dt);
+  let d = d0, v = 0;
+  for (let i = 0; i <= Math.round(TAU_END / dt); i++) {
+    if (i % nS === 0) { const e = k / d0 - k / d; tab.tau.push(i * dt); tab.d.push(d); tab.eH.push(e * ML / (MH + ML)); tab.eL.push(e * MH / (MH + ML)); }
+    v += k * C * C / (mu * d * d) * dt; d += v * dt;
+  }
+  // Géométrie à la scission : fragments allongés reliés par un col où se trouvent les neutrons émis
+  const RH = R(H.A), RL = R(L.A), xH0 = -d0 * ML / (MH + ML), xL0 = d0 * MH / (MH + ML), xn = ((xH0 + RH) + (xL0 - RL)) / 2;
+  const aH0 = Math.max(RH, xn - xH0 - 0.3), aL0 = Math.max(RL, xL0 - xn - 0.3);
+  seed = 7 + iv;
+  const dirs = En.map(() => { const z = 2 * rnd() - 1, f = 2 * Math.PI * rnd(), r = Math.sqrt(1 - z * z); return [r * Math.cos(f), r * Math.sin(f), z]; });
+  Object.assign(S, {Vo, H, L, MH, ML, Q, Einc, Ef, EH, EL, En, EnTot, tab, RH, RL, xH0, xL0, xn, aH0, aL0,
+    bH0:RH * Math.sqrt(RH / aH0), bL0:RL * Math.sqrt(RL / aL0), dirs, vN:En.map(E => vRel(E, Mn)), Estar});
+
+  // Tableau des masses au repos
+  const row = (nom, m) => `<tr><td>${nom}</td><td>${fr(m, 6)}</td><td>${fMeV(m * U_MEV, 2)}</td></tr>`;
+  $('tabM').innerHTML = `<table class="mt"><tr><th></th><th>m (u)</th><th>mc² (MeV)</th></tr>
+    <tr class="gr"><td colspan="3">Avant la réaction</td></tr>${row(nomH('U235'), mU)}${row('n', mn)}
+    <tr class="tot"><td>Total</td><td>${fr(mAv, 6)}</td><td>${fMeV(mAv * U_MEV, 2)}</td></tr>
+    <tr class="gr"><td colspan="3">Noyau composé</td></tr>${row(nomH('U236') + ' (fond.)', m36)}
+    <tr class="gr"><td colspan="3">Après la fission</td></tr>${row(nomH(Vo.H), mH)}${row(nomH(Vo.L), mL)}${row(`${Vo.nu} × n`, Vo.nu * mn)}
+    <tr class="tot"><td>Total</td><td>${fr(mAp, 6)}</td><td>${fMeV(mAp * U_MEV, 2)}</td></tr></table>`;
+  $('l1').innerHTML = `Défaut de masse : Δm = <span class="k">${fr(dm, 6)} u</span>`;
+  $('l2').innerHTML = `Énergie libérée : Q = Δm·c² = <span class="k">${fr(Q, 1)} MeV</span>`;
+  $('l3').innerHTML = `Excitation de ${nomH('U236')}* : E* = <span class="k">${fr(Estar, 2)} MeV</span>`;
+  $('l4').innerHTML = `Neutron incident : Ec = <span class="k">${fEV(pE.value)}</span>, v = ${siFormat(Math.sqrt(2 * Einc / Mn) * 2.99792458e8, 'm/s')}`;
+  $('l5').innerHTML = `Fragments : Ec(${nomH(Vo.H)}) = <span class="k">${fr(EH, 1)} MeV</span>, Ec(${nomH(Vo.L)}) = <span class="k">${fr(EL, 1)} MeV</span>`;
+  $('l6').innerHTML = `Neutrons émis : ` + En.map((E, i) => `Ec(n${IND[i + 1]}) = <span class="k">${fr(E, 2)} MeV</span> (v = ${fr(S.vN[i] / C, 3)} c)`).join(', ');
+  initPlot();
+}
+
+function initPlot() {
+  S.t = 0; S.phase = -1; P.set(P0); grp.fill(0); pin.fill(0);
+  for (const g of GC) g.fill(0); for (const g of prevC) g.fill(0);
+  grp[iCap] = 6; pin[iCap] = 1;
+  $('titre').innerHTML = `<b>Fission induite de l'uranium 235</b> &nbsp;(rose : protons, bleu : neutrons, jaune : trajectoires)`;
+  drawState();
+}
+
+// =====================================================================================
+// [À ADAPTER] Déroulement de la réaction
+// =====================================================================================
+const S0 = dirIn.clone().multiplyScalar(28).toArray();
+function assignGroups() {
+  const Vo = S.Vo, ZH = S.H.Z, NH = S.H.A - ZH;
+  const pr = [], ne = [];
+  for (let i = 0; i < NA; i++) (isP[i] ? pr : ne).push(i);
+  pr.sort((a, b) => P[3*a] - P[3*b]); ne.sort((a, b) => P[3*a] - P[3*b]);
+  pr.forEach((i, k) => grp[i] = k < ZH ? 1 : 2);
+  emis = [];
+  ne.forEach((i, k) => { if (k < NH) grp[i] = 1; else if (k < NH + Vo.nu) { grp[i] = 3 + emis.length; pin[i] = 1; emis.push(i); } else grp[i] = 2; });
+  for (const g of [1, 2]) { const c = [0, 0, 0]; let n = 0;
+    for (let i = 0; i < NA; i++) if (grp[i] === g) { c[0] += P[3*i]; c[1] += P[3*i+1]; c[2] += P[3*i+2]; n++; }
+    GC[g] = c.map(x => x / n); prevC[g] = [...GC[g]]; }
+  S.cs = [null, [...GC[1]], [...GC[2]]];
+  S.pe0 = emis.map(i => [P[3*i], P[3*i+1], P[3*i+2]]);
+  S.pn = emis.map((_, k) => { const a = 2 * Math.PI * k / Vo.nu; return [S.xn, 1.3 * Math.cos(a), 1.3 * Math.sin(a)]; });
+}
+function translateGroups() {
+  const d1 = GC[1].map((x, k) => x - prevC[1][k]), d2 = GC[2].map((x, k) => x - prevC[2][k]);
+  for (let i = 0; i < NA; i++) { const d = grp[i] === 1 ? d1 : grp[i] === 2 ? d2 : null;
+    if (d) { P[3*i] += d[0]; P[3*i+1] += d[1]; P[3*i+2] += d[2]; } }
+  prevC[1] = [...GC[1]]; prevC[2] = [...GC[2]];
+}
+const tabAt = (arr, tau) => { const u = Math.min(tau / DTAB, arr.length - 1.001), i = Math.floor(u); return lerp(arr[i], arr[i + 1], u - i); };
+function setPhase(t) {
+  const ph = t < T1 ? 0 : t < T2 ? 1 : t < T3 ? 2 : 3;
+  while (S.phase < ph) { S.phase++; if (S.phase === 1) { grp[iCap] = 0; pin[iCap] = 0; } if (S.phase === 2) assignGroups(); }
+  const R236 = R(236);
+  if (ph === 0) {
+    GA[0] = GB[0] = R(235);
+    const u = t / T1; for (let k = 0; k < 3; k++) P[3*iCap+k] = lerp(S0[k], P0[3*iCap+k], u);
+  } else if (ph === 1) {
+    const u = t - T1, e = 0.16 * Math.sin(2 * Math.PI * u / 0.55) * Math.min(1, u / 0.3);
+    GA[0] = R236 * (1 + e); GB[0] = R236 / Math.sqrt(1 + e);
+  } else if (ph === 2) {
+    const l = smooth((t - T2) / (T3 - T2));
+    GC[1] = [lerp(S.cs[1][0], S.xH0, l), S.cs[1][1] * (1 - l), S.cs[1][2] * (1 - l)];
+    GC[2] = [lerp(S.cs[2][0], S.xL0, l), S.cs[2][1] * (1 - l), S.cs[2][2] * (1 - l)];
+    GA[1] = lerp(R236, S.aH0, l); GB[1] = lerp(R236, S.bH0, l); GA[2] = lerp(R236, S.aL0, l); GB[2] = lerp(R236, S.bL0, l);
+    translateGroups();
+    emis.forEach((i, k) => { for (let c = 0; c < 3; c++) P[3*i+c] = lerp(S.pe0[k][c], S.pn[k][c], l); });
+  } else {
+    const tau = Math.min(TAU_END, (t - T3) * ZS), d = tabAt(S.tab.d, tau), M = S.MH + S.ML, q = smooth(tau / 0.8);
+    GC[1] = [-d * S.ML / M, 0, 0]; GC[2] = [d * S.MH / M, 0, 0];
+    GA[1] = lerp(S.aH0, S.RH, q); GB[1] = lerp(S.bH0, S.RH, q); GA[2] = lerp(S.aL0, S.RL, q); GB[2] = lerp(S.bL0, S.RL, q);
+    translateGroups();
+    emis.forEach((i, k) => { for (let c = 0; c < 3; c++) P[3*i+c] = S.pn[k][c] + S.dirs[k][c] * S.vN[k] * tau; });
+  }
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+const pos = i => [P[3*i], P[3*i+1], P[3*i+2]];
+function drawState() {
+  setPhase(S.t); relax(); relax();
+  const ph = S.phase, tau = Math.max(0, (S.t - T3) * ZS);
+  // Échelle de la vue : tout reste dans le cadre
+  let ext = REF;
+  if (ph === 3) { ext = Math.max(ext, Math.abs(GC[1][0]) + S.RH + 2, Math.abs(GC[2][0]) + S.RL + 2);
+    for (const i of emis) ext = Math.max(ext, Math.hypot(...pos(i)) + 3); }
+  S.sc = REF / ext; S.sd = Math.max(S.sc, SMIN);
+  updateInstances();
+  const sp = p => p.map(x => x * S.sc);
+  // Halos des neutrons libres et trajectoires
+  halos[0].visible = ph === 0; halos[0].position.set(...pos(iCap)); halos[0].scale.setScalar(1);
+  for (let k = 0; k < 3; k++) { const on = ph === 3 && k < emis.length; halos[k + 1].visible = on; lN[k].visible = on;
+    if (on) { halos[k + 1].position.set(...sp(pos(emis[k]))); halos[k + 1].scale.setScalar(S.sd); setLine(lN[k], sp(S.pn[k]), sp(pos(emis[k]))); } }
+  lInc.visible = ph <= 1; setLine(lInc, S0, ph === 0 ? pos(iCap) : P0.slice(3 * iCap, 3 * iCap + 3));
+  lH.visible = lL.visible = ph === 3;
+  if (ph === 3) { setLine(lH, sp([S.xH0, 0, 0]), sp(GC[1])); setLine(lL, sp([S.xL0, 0, 0]), sp(GC[2])); }
+  const txt = ['Approche du neutron (vitesse non à l\'échelle)', 'Capture : noyau composé ²³⁶U* excité', 'Déformation du noyau composé',
+    `Après la scission : t = ${fr(tau, 2)}·10⁻²¹ s`][ph];
+  $('temps').textContent = txt;
+  updateLabels(); drawGraphes();
+}
+function updateLabels() {
+  const ph = S.phase, tau = Math.max(0, (S.t - T3) * ZS), Vo = S.Vo;
+  for (const d of Object.values(TAGS)) d.style.display = 'none';
+  if (ph < 0) return;
+  if (ph <= 2) {
+    placeTag('U', [0, R(236) + 1.5, 0], ph === 0 ? nomH('U235') : `${nomH('U236')}* <span class="val">E* = ${fr(S.Estar, 2)} MeV</span>`);
+    if (ph === 0) { const p = pos(iCap); placeTag('inc', [p[0], p[1] + 2.4, p[2]], `n <span class="val">${fEV(pE.value)}</span>`); }
+  } else {
+    const lab = (c, h) => { const d = c.map(x => x * S.sc); d[1] += h * S.sd; return d; };
+    placeTag('H', lab(GC[1], GB[1] + 1), `${nomH(Vo.H)} <span class="val">${fr(tabAt(S.tab.eH, tau), 1)} MeV</span>`);
+    placeTag('L', lab(GC[2], GB[2] + 1), `${nomH(Vo.L)} <span class="val">${fr(tabAt(S.tab.eL, tau), 1)} MeV</span>`);
+    emis.forEach((i, k) => { placeTag('n' + k, lab(pos(i), 2.4), `n${IND[k + 1]} <span class="val">${fr(S.En[k], 2)} MeV</span>`); });
+  }
+  // Barre d'échelle (fm)
+  const H = $('v3d').clientHeight, dist = V.camera.position.distanceTo(V.controls ? V.controls.target : new THREE.Vector3());
+  const pxFm = S.sc * H / (2 * dist * Math.tan(V.camera.fov * Math.PI / 360));
+  const L = [5, 10, 20, 50, 100, 200].find(l => l * pxFm >= 60) || 200;
+  $('echBar').style.width = `${L * pxFm}px`;
+  $('echTxt').textContent = `${L} fm` + (S.sd > S.sc * 1.01 ? ` (noyaux agrandis ×${fr(S.sd / S.sc, 1)} par rapport aux distances)` : '');
+}
+function drawGraphes() {
+  const T = S.tab, Vo = S.Vo, tau = S.phase === 3 ? Math.min(TAU_END, (S.t - T3) * ZS) : -1, n = tau < 0 ? 0 : Math.floor(tau / DTAB) + 1;
+  const ymax = Math.ceil((S.Ef + 30) / 25) * 25, sl = a => a.slice(0, n), tt = sl(T.tau);
+  plot2D($('cG1'), {xlim:[0, TAU_END], ylim:[0, ymax], xticks:Array.from({length:TAU_END + 1}, (_, i) => i), yticks:Array.from({length:ymax / 25 + 1}, (_, i) => 25 * i),
+    xlabel:'Temps depuis la scission t (10⁻²¹ s)', ylabel:'Ec (MeV)',
+    series:[{x:[0, TAU_END], y:[S.Ef, S.Ef], color:'rgba(129,199,132,.5)', dash:[6, 5]},
+      {x:[0, TAU_END], y:[S.EH, S.EH], color:'rgba(100,181,246,.5)', dash:[6, 5]},
+      {x:[0, TAU_END], y:[S.EL, S.EL], color:'rgba(244,143,177,.5)', dash:[6, 5]},
+      {x:tt, y:sl(T.eH), color:COL.bleu, label:`Ec ${nomT(Vo.H)}`}, {x:tt, y:sl(T.eL), color:COL.rose, label:`Ec ${nomT(Vo.L)}`},
+      {x:tt, y:tt.map((_, i) => T.eH[i] + T.eL[i]), color:COL.vert, label:'Ec des fragments'},
+      {x:tt, y:tt.map(() => S.EnTot), color:COL.orange, label:`Ec des ${Vo.nu} neutrons`}],
+    vlines:tau >= 0 ? [{x:tau}] : []});
+  // Bandeau : partage de l'énergie libérée
+  const [g, W, H] = fitCanvas($('cG2')), tot = S.EH + S.EL + S.EnTot, ml = 16, w = W - 2 * ml, y = 28, h = 20;
+  g.clearRect(0, 0, W, H); g.font = '13px "Source Sans 3", sans-serif'; g.textAlign = 'left';
+  g.fillStyle = COL.ink; g.fillText(`Énergie cinétique emportée : Q + Ec(n incident) = ${fr(tot, 1)} MeV`, ml, 18);
+  const seg = [[S.EH, COL.bleu, `${nomT(Vo.H)} : ${fr(S.EH, 1)} MeV`], [S.EL, COL.rose, `${nomT(Vo.L)} : ${fr(S.EL, 1)} MeV`], [S.EnTot, COL.orange, `${Vo.nu} n : ${fr(S.EnTot, 1)} MeV`]];
+  let x = ml, lx = ml;
+  for (const [v, c, l] of seg) { g.fillStyle = c; g.fillRect(x, y, w * v / tot, h); x += w * v / tot;
+    const lab = `${l} (${fr(100 * v / tot, 1)} %)`; g.fillRect(lx, y + h + 12, 10, 10); g.fillStyle = COL.ink; g.fillText(lab, lx + 15, y + h + 21); lx += g.measureText(lab).width + 34; }
+}
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+bStart.addEventListener('click', () => { if (S.t >= T4) initPlot(); S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', () => { S.running = false; bStart.classList.remove('on'); });
+$('bInit').addEventListener('click', initPlot);
+$('bCam').addEventListener('click', V.reset);
+
+const ro = new ResizeObserver(() => { V.resize(); drawGraphes(); });
+for (const id of ['v3d', 'vG1', 'vG2']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) { S.t = Math.min(T4, S.t + dt * pV.value); drawState();
+    if (S.t >= T4) { S.running = false; bStart.classList.remove('on'); } }
+  V.render(); updateLabels();
+  requestAnimationFrame(loop);
+}
+updateParametres();
+V.resize();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

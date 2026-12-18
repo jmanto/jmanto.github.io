@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dynamique – Point matériel sur une rampe</title>
+<meta name="claude:search" content="Simulation web d'un point matériel glissant sans frottement le long d'une rampe z = f(x), vue de côté en 2D : conversion d'énergie potentielle de pesanteur en énergie cinétique, conservation de l'énergie mécanique, barres d'énergie, x(t) et z(t), réaction normale. Six profils (parabole, plan incliné, double puits, barrière, montagnes russes, chaînette). Version web de Dynamique-Rampe.pyw.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     Dynamique – Point matériel glissant sans frottement le long d'une rampe z = f(x)
+     (avec notion d'énergie). Version web de Dynamique-Rampe.pyw.
+     Jean-Marie Antonietti, 2026, avec Claude ai
+     Variante du canevas : la scène est vue de côté dans un canvas 2D (pas de three.js),
+     pour que la hauteur au-dessus du sol, donc l'énergie potentielle, se lise directement.
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Règles propres à cette simulation ---------- */
+#cR{cursor:crosshair}
+#cR.run{cursor:default}
+.profil{color:var(--mute);margin:-6px 0 12px}
+.info{color:#ef9a9a;font-size:14px}
+.cap .leg{color:var(--mute)}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres (même ordre que dans l'app PyQt) ---------- -->
+  <aside class="box">
+    <h1>Point matériel sur une rampe</h1>
+    <div class="row">
+      <label for="cmbRampe">Rampe</label>
+      <select id="cmbRampe"></select>
+    </div>
+    <p class="profil" id="lblRampe"></p>
+    <div class="row">
+      <div class="lab"><label for="sX0">Position initiale x₀</label><span class="val" id="vX0"></span></div>
+      <input type="range" id="sX0" min="0" max="200" step="1">
+    </div>
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="lZ0"></p><p id="lV"></p><p id="lN"></p><p id="lE"></p><p class="info" id="lInfo"></p></div>
+    <p class="hint">À l'arrêt, cliquer ou glisser sur la rampe pour choisir la position initiale. Le point part sans vitesse initiale ; des butées élastiques limitent la rampe aux extrémités.</p>
+  </aside>
+  <!-- ---------- Zone des résultats : vue de côté, puis énergies et évolution temporelle ---------- -->
+  <main class="box res" style="--rows:minmax(300px,3fr) minmax(200px,2fr);--rows-m:320px auto">
+    <div class="fig" id="vR"><canvas id="cR"></canvas>
+      <div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+    <div class="multi" style="--cols:1fr 1.6fr">
+      <div class="fig" id="vE"><canvas id="cE"></canvas></div>
+      <div class="fig" id="vT"><canvas id="cT"></canvas></div>
+    </div>
+  </main>
+</div>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations (scene3D omis : pas de 3D ici)
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');
+const fr = (x, d) => x.toFixed(d).replace('.', ',');
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke();
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et physique de la simulation
+// =====================================================================================
+const G = 9.81;          // m/s², pesanteur (pc.g_terre)
+const MASSE = 1.0;       // kg (sans influence sur le mouvement, fixe l'échelle des énergies)
+const ECHELLE_V = 5.0;   // longueur affichée du vecteur vitesse = v / ECHELLE_V (m)
+const T_FEN = 10;        // s, fenêtre du graphique glissant (N_MAX·dT/2 dans la version Python)
+const H_INT = 5e-4;      // s, pas d'intégration (RK4)
+const C_ROUGE = '#ef5350', C_POINT = '#448aff';
+
+// Catalogue des rampes : f, f', f'', domaine (butées élastiques aux extrémités), x0 par défaut
+const RAMPES = {
+  "Parabole":              {texte:"z = x²",            f:x => x*x,                df:x => 2*x,              d2f:x => 2,           x_range:[-2, 2],               x0:1.5},
+  "Plan incliné":          {texte:"z = x / 2",         f:x => 0.5*x,              df:x => 0.5,              d2f:x => 0,           x_range:[0, 8],                x0:7},
+  "Double puits":          {texte:"z = (x² − 1)²",     f:x => (x*x - 1)**2,       df:x => 4*x*(x*x - 1),    d2f:x => 12*x*x - 4,  x_range:[-1.8, 1.8],           x0:1.6},
+  "Barrière de potentiel": {texte:"z = x³ − 3x + 2",   f:x => x**3 - 3*x + 2,     df:x => 3*x*x - 3,        d2f:x => 6*x,         x_range:[-2, 2.2],             x0:1.9},
+  "Montagnes russes":      {texte:"z = 1 − cos(x)",    f:x => 1 - Math.cos(x),    df:x => Math.sin(x),      d2f:x => Math.cos(x), x_range:[-2*Math.PI, 2*Math.PI], x0:2.5},
+  "Chaînette":             {texte:"z = cosh(x) − 1",   f:x => Math.cosh(x) - 1,   df:x => Math.sinh(x),     d2f:x => Math.cosh(x), x_range:[-2.5, 2.5],          x0:2},
+};
+
+const S = {t:0, running:false, y:[0, 0], hist:{t:[], x:[], z:[]}, trace:{x:[], z:[]}};
+let R, f, df, d2f, xmin, xmax, zmax, x0, z0, Em0, hEm;
+
+function energies(x, vx) {          // Énergies cinétique, potentielle (zéro en z = 0) et mécanique
+  const v2 = vx*vx * (1 + df(x)**2); // v² = vx² + vz², avec vz = f'(x) vx
+  const Ec = 0.5 * MASSE * v2, Ep = MASSE * G * f(x);
+  return [Ec, Ep, Ec + Ep];
+}
+function forceNormale(x, vx) {      // N = m (g + f'' vx²) / √(1 + f'²), orientée vers le haut
+  return MASSE * (G + d2f(x) * vx*vx) / Math.sqrt(1 + df(x)**2);
+}
+function fun(y) {                   // Lagrange : (1 + f'²) ax + f' f'' vx² = − g f'
+  const [x, vx] = y, fp = df(x);
+  return [vx, -fp * (G + d2f(x) * vx*vx) / (1 + fp*fp)];
+}
+function rk4(y, h) {
+  const k1 = fun(y), k2 = fun([y[0] + h/2*k1[0], y[1] + h/2*k1[1]]);
+  const k3 = fun([y[0] + h/2*k2[0], y[1] + h/2*k2[1]]), k4 = fun([y[0] + h*k3[0], y[1] + h*k3[1]]);
+  return [y[0] + h/6*(k1[0] + 2*k2[0] + 2*k3[0] + k4[0]), y[1] + h/6*(k1[1] + 2*k2[1] + 2*k3[1] + k4[1])];
+}
+// Un pas avec butées élastiques : l'instant du choc est localisé par dichotomie, la vitesse inversée,
+// puis l'intégration reprend jusqu'à la fin du pas
+function pas(y, h) {
+  for (let n = 0; n < 10 && h > 1e-12; n++) {
+    const yn = rk4(y, h);
+    if (yn[0] >= xmin && yn[0] <= xmax) return yn;
+    const borne = yn[0] < xmin ? xmin : xmax;
+    let a = 0, b = h;
+    for (let i = 0; i < 40; i++) { const m = (a + b) / 2, ym = rk4(y, m); if (ym[0] >= xmin && ym[0] <= xmax) a = m; else b = m; }
+    const yc = rk4(y, a);
+    y = [borne, -yc[1]]; h -= a;   // Choc élastique
+  }
+  return y;
+}
+function avance(dt) {
+  const n = Math.max(1, Math.ceil(dt / H_INT)), h = dt / n;
+  for (let i = 0; i < n; i++) S.y = pas(S.y, h);
+  S.t += dt;
+}
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+const cmb = $('cmbRampe'), sX0 = $('sX0');
+for (const nom of Object.keys(RAMPES)) cmb.add(new Option(nom, nom));
+
+function changeRampe() {
+  stopAnim();
+  R = RAMPES[cmb.value]; ({f, df, d2f} = R); [xmin, xmax] = R.x_range;
+  zmax = -Infinity; for (let i = 0; i <= 600; i++) zmax = Math.max(zmax, f(xmin + i / 600 * (xmax - xmin)));
+  $('lblRampe').textContent = `Profil :  ${R.texte}`;
+  setX0(R.x0);
+}
+function setX0(x) {               // Fixe x0 et place le curseur en conséquence
+  x0 = Math.min(xmax, Math.max(xmin, x));
+  sX0.value = linRangeInv(x0, R.x_range);
+  updateX0();
+}
+sX0.addEventListener('input', () => { x0 = linRange(+sX0.value, R.x_range); updateX0(); });
+cmb.addEventListener('change', changeRampe);
+
+function updateX0() {
+  z0 = f(x0);                       // Le point est placé sur la rampe
+  $('vX0').textContent = `${fr(x0, 2)} m`;
+  $('lZ0').textContent = `Hauteur initiale :  z₀ = f(x₀) = ${fr(z0, 2)} m`;
+  initPlot();                       // L'animation repart de t = 0
+}
+
+function initPlot() {
+  S.t = 0; S.y = [x0, 0];
+  S.hist = {t:[0], x:[x0], z:[z0]}; S.trace = {x:[x0], z:[z0]};
+  Em0 = energies(x0, 0)[2]; hEm = Em0 / (MASSE * G);
+  $('titre').innerHTML = `<b>${cmb.value} :  ${R.texte}</b> <span class="leg">&nbsp;(flèche verte : vitesse ; tirets roses : hauteur E<sub>m</sub>/mg)</span>`;
+  drawState();
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+function niceTicks(a, b, n = 6) {
+  const pas0 = (b - a) / n, p = 10 ** Math.floor(Math.log10(pas0)), r = pas0 / p;
+  const s = (r < 1.5 ? 1 : r < 3.5 ? 2 : r < 7.5 ? 5 : 10) * p, out = [];
+  for (let t = Math.ceil(a / s) * s; t <= b + 1e-9; t += s) out.push(Math.round(t / s) * s);
+  return out;
+}
+
+let vue = null; // Transformation monde → écran de la vue de côté (réutilisée par la souris)
+function drawRampe() {
+  const cv = $('cR'), [g, W, H] = fitCanvas(cv);
+  const ml = 46, mr = 14, mt = $('titre').parentElement.offsetHeight + 14, mb = 36;
+  const wx0 = xmin - 0.3, wx1 = xmax + 0.3, wz0 = -0.3, wz1 = 1.15 * Math.max(zmax, hEm) + 0.3;
+  // Échelle identique sur x et z (vue de côté non déformée), figure centrée
+  const k = Math.min((W - ml - mr) / (wx1 - wx0), (H - mt - mb) / (wz1 - wz0));
+  const ox = ml + ((W - ml - mr) - k * (wx1 - wx0)) / 2, oz = mt + ((H - mt - mb) - k * (wz1 - wz0)) / 2;
+  const X = x => ox + (x - wx0) * k, Z = z => oz + (wz1 - z) * k;
+  vue = {X, Z, xinv: px => wx0 + (px - ox) / k};
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+
+  // Graduations et grille légère
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of niceTicks(wx0, wx1, Math.max(4, Math.round((wx1 - wx0) * k / 70)))) {
+    g.beginPath(); g.moveTo(X(t), Z(wz1)); g.lineTo(X(t), Z(wz0)); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), Z(wz0) + 15);
+  }
+  g.fillText('Position x (m)', X((wx0 + wx1) / 2), Z(wz0) + 30);
+  g.textAlign = 'right';
+  for (const t of niceTicks(wz0, wz1, Math.max(3, Math.round((wz1 - wz0) * k / 55)))) {
+    g.beginPath(); g.moveTo(X(wx0), Z(t)); g.lineTo(X(wx1), Z(t)); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(wx0) - 6, Z(t) + 4);
+  }
+  g.save(); g.translate(13, (Z(wz0) + Z(wz1)) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText('Hauteur z (m)', 0, 0); g.restore();
+
+  // Rampe pleine (grise) et profil (blanc)
+  const N = 600, pts = [];
+  for (let i = 0; i <= N; i++) { const x = xmin + i / N * (xmax - xmin); pts.push([X(x), Z(f(x))]); }
+  g.fillStyle = 'rgba(128,128,128,.6)'; g.beginPath(); g.moveTo(X(xmin), Z(wz0));
+  for (const [a, b] of pts) g.lineTo(a, b);
+  g.lineTo(X(xmax), Z(wz0)); g.closePath(); g.fill();
+  g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(X(xmin), Z(0)); g.lineTo(X(xmax), Z(0)); g.stroke();
+  g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); pts.forEach(([a, b], i) => i ? g.lineTo(a, b) : g.moveTo(a, b)); g.stroke();
+  // Butées
+  g.lineWidth = 3;
+  for (const xb of [xmin, xmax]) { g.beginPath(); g.moveTo(X(xb), Z(wz0)); g.lineTo(X(xb), Z(f(xb) + 0.4)); g.stroke(); }
+
+  // Niveau de l'énergie mécanique : hauteur maximale atteignable (points de rebroussement)
+  g.strokeStyle = COL.rose; g.lineWidth = 1.5; g.setLineDash([7, 5]);
+  g.beginPath(); g.moveTo(X(xmin), Z(hEm)); g.lineTo(X(xmax), Z(hEm)); g.stroke(); g.setLineDash([]);
+  g.textAlign = 'left'; const lw = g.measureText('Em / mg').width;
+  g.fillStyle = 'rgba(23,26,30,.85)'; g.fillRect(X(xmin) + 4, Z(hEm) - 19, lw + 6, 16);
+  g.fillStyle = COL.rose; g.fillText('Em / mg', X(xmin) + 7, Z(hEm) - 6);
+
+  const [x, vx] = S.y, z = f(x), vz = df(x) * vx;
+
+  // Lecture des énergies sur la verticale du point : Ep/mg = z (bleu), Ec/mg = Em/mg − z (vert)
+  const bw = 6, ec = Math.max(0, hEm - z);
+  g.globalAlpha = 0.85;
+  g.fillStyle = COL.bleu; g.fillRect(X(x) - bw / 2, Z(z), bw, Z(0) - Z(z));
+  g.fillStyle = COL.vert; g.fillRect(X(x) - bw / 2, Z(z + ec), bw, Z(z) - Z(z + ec));
+  g.globalAlpha = 1;
+
+  // Trace et repère de la position initiale
+  g.strokeStyle = 'rgba(100,181,246,.5)'; g.lineWidth = 1; g.beginPath();
+  S.trace.x.forEach((a, i) => i ? g.lineTo(X(a), Z(S.trace.z[i])) : g.moveTo(X(a), Z(S.trace.z[i]))); g.stroke();
+  g.strokeStyle = 'rgba(100,181,246,.7)'; g.lineWidth = 1.5; g.beginPath(); g.arc(X(x0), Z(z0), 6, 0, 2 * Math.PI); g.stroke();
+
+  // Vecteur vitesse (longueur v / ECHELLE_V en m, dans le repère de la vue)
+  const ax = X(x + vx / ECHELLE_V), az = Z(z + vz / ECHELLE_V), dx = ax - X(x), dz = az - Z(z), L = Math.hypot(dx, dz);
+  if (L > 2) {
+    const ux = dx / L, uz = dz / L, tete = Math.min(10, 0.4 * L);
+    g.strokeStyle = g.fillStyle = COL.vert; g.lineWidth = 3;
+    g.beginPath(); g.moveTo(X(x), Z(z)); g.lineTo(ax - ux * tete * 0.8, az - uz * tete * 0.8); g.stroke();
+    g.beginPath(); g.moveTo(ax, az); g.lineTo(ax - ux * tete - uz * tete * 0.5, az - uz * tete + ux * tete * 0.5);
+    g.lineTo(ax - ux * tete + uz * tete * 0.5, az - uz * tete - ux * tete * 0.5); g.closePath(); g.fill();
+  }
+
+  // Point matériel (rouge si N < 0)
+  const N_ = forceNormale(x, vx);
+  g.fillStyle = N_ < 0 ? C_ROUGE : C_POINT; g.strokeStyle = '#fff'; g.lineWidth = 1.5;
+  g.beginPath(); g.arc(X(x), Z(z), 8, 0, 2 * Math.PI); g.fill(); g.stroke();
+}
+
+function drawEnergies() {
+  const [x, vx] = S.y, [Ec, Ep, Em] = energies(x, vx);
+  const ymax = 1.1 * Math.max(Em0, 1e-3);
+  const P = plot2D($('cE'), {xlim:[0, 4], ylim:[0, ymax], yticks:niceTicks(0, ymax, 5), ylabel:'Énergie (J)', zero:false});
+  const {g, X, Y} = P;
+  const barres = [[1, Ec, COL.vert, 'Ec'], [2, Ep, COL.bleu, 'Ep'], [3, Em, COL.rose, 'Em']];
+  g.textAlign = 'center';
+  for (const [c, e, col, nom] of barres) {
+    g.fillStyle = col; g.fillRect(X(c - 0.4), Y(e), X(c + 0.4) - X(c - 0.4), Y(0) - Y(e));
+    g.fillStyle = COL.ink; g.fillText(nom, X(c), Y(0) + 15);
+    g.fillStyle = COL.jaune; g.fillText(`${fr(e, 2)} J`, X(c), Math.max(Y(e) - 5, 24));
+  }
+  g.fillStyle = COL.mute; g.fillText(`Énergies (m = ${fr(MASSE, 0)} kg)`, X(2), P.H - 4);
+}
+
+function drawTemps() {
+  const t0 = Math.max(0, S.t - T_FEN), ylim = [Math.min(xmin, 0) - 0.3, Math.max(xmax, zmax, hEm) + 0.3];
+  plot2D($('cT'), {xlim:[t0, t0 + T_FEN], ylim, xticks:niceTicks(t0, t0 + T_FEN, 10), yticks:niceTicks(ylim[0], ylim[1], 5),
+    xlabel:'Temps t (s)', ylabel:'Position (m)',
+    series:[{x:S.hist.t, y:S.hist.x, color:COL.bleu, label:'x(t)'}, {x:S.hist.t, y:S.hist.z, color:COL.orange, label:'z(t)'}]});
+}
+
+function drawState() {
+  const [x, vx] = S.y, vz = df(x) * vx, [, , Em] = energies(x, vx), N_ = forceNormale(x, vx);
+  $('lV').textContent = `Vitesse :  v = ${fr(Math.hypot(vx, vz), 2)} m/s`;
+  $('lN').textContent = `Réaction normale :  N = ${fr(N_, 2)} N`;
+  $('lE').textContent = `Énergie mécanique :  Em = ${fr(Em, 2)} J`;
+  $('lInfo').textContent = N_ < 0 ? "N < 0 : sur une rampe simple, l'objet décollerait ici (il est supposé guidé, comme sur un rail)." : '';
+  $('temps').textContent = `t = ${fr(S.t, 2)} s`;
+  drawGraphes();
+}
+function drawGraphes() { drawRampe(); drawEnergies(); drawTemps(); }
+
+// Choix de x0 en cliquant / glissant sur la rampe (seulement à l'arrêt)
+const cR = $('cR'); let clic = false;
+const bouge = e => { if (clic && vue) { const r = cR.getBoundingClientRect(); setX0(vue.xinv(e.clientX - r.left)); } };
+cR.addEventListener('pointerdown', e => { if (S.running) return; clic = true; cR.setPointerCapture(e.pointerId); bouge(e); });
+cR.addEventListener('pointermove', bouge);
+cR.addEventListener('pointerup', () => { clic = false; });
+cR.addEventListener('pointercancel', () => { clic = false; });
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+function stopAnim() { S.running = false; bStart.classList.remove('on'); cR.classList.remove('run'); }
+bStart.addEventListener('click', () => { S.running = true; bStart.classList.add('on'); cR.classList.add('run'); });
+$('bStop').addEventListener('click', stopAnim);
+$('bInit').addEventListener('click', initPlot);
+
+const ro = new ResizeObserver(() => drawGraphes());
+for (const id of ['vR', 'vE', 'vT']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) {
+    avance(dt);
+    const [x] = S.y, z = f(x);
+    S.hist.t.push(S.t); S.hist.x.push(x); S.hist.z.push(z);
+    S.trace.x.push(x); S.trace.z.push(z);
+    while (S.hist.t.length && S.hist.t[0] < S.t - T_FEN) { S.hist.t.shift(); S.hist.x.shift(); S.hist.z.shift(); }
+    if (S.trace.x.length > 1000) { S.trace.x.shift(); S.trace.z.shift(); }
+    drawState();
+  }
+  requestAnimationFrame(loop);
+}
+changeRampe();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

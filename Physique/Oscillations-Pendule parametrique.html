@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Oscillations – Pendule paramétrique</title>
+<meta name="claude:search" content="Simulation d'un oscillateur paramétrique : pendule dont la longueur varie périodiquement (balançoire) ou dont le point de suspension oscille verticalement (équation de Mathieu). Comparaison avec un pendule de référence, angle au cours du temps et carte de stabilité de Floquet (langues d'Arnold) montrant l'amplification autour de Ω = 2ω₀/n. Inspirée de Oscillations-PenduleParamétrique.pyw.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     OSCILLATIONS – PENDULE PARAMÉTRIQUE — Jean-Marie Antonietti, 2025-2026
+     Version web librement reprise de Oscillations-PenduleParamétrique.pyw, sur Canevas-Simulation.html.
+     Changements de fond : équation complète du pendule de longueur variable (terme −2(L'/L)θ'),
+     second modèle à suspension oscillante (Mathieu), petit angle initial, amortissement,
+     carte de stabilité de Floquet. Pas de scène 3D.
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+/* Rangée de plusieurs figures côte à côte : colonnes réglées par --cols ; .col empile des figures dans une colonne */
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+/* Notation vectorielle : flèche dessinée au-dessus de la lettre (le caractère combinant U+20D7 s'affiche mal selon les polices) */
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Règles propres à cette simulation ---------- */
+.quick{display:flex;gap:6px;margin:-4px 0 12px}
+.quick button{margin:0;min-height:36px;font-size:15px;padding:4px 6px}
+.leg{display:inline-flex;gap:12px;flex-wrap:wrap}
+.leg i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+.etat{font-weight:700}
+@media(max-width:900px){.multi #vSys{min-height:380px}.multi #vMap{min-height:300px}.multi #vTh{min-height:280px}.multi #vL{min-height:150px}.multi .col{grid-template-rows:auto auto!important}}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres ---------- -->
+  <aside class="box">
+    <h1>Pendule paramétrique</h1>
+    <div class="row">
+      <label for="selModele">Mode d'excitation</label>
+      <select id="selModele">
+        <option value="g">Suspension oscillante (Mathieu)</option>
+        <option value="L">Longueur variable (balançoire)</option>
+      </select>
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sE">Profondeur de modulation ε</label><span class="val" id="vE"></span></div>
+      <input type="range" id="sE" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sW">Pulsation de modulation Ω/ω₀</label><span class="val" id="vW"></span></div>
+      <input type="range" id="sW" min="0" max="200" step="1">
+    </div>
+    <div class="quick" role="group" aria-label="Résonances paramétriques">
+      <button data-r="2">Ω ≈ 2ω₀</button><button data-r="1">Ω ≈ ω₀</button><button data-r="0.6666666667">Ω ≈ 2ω₀/3</button>
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sG">Amortissement γ</label><span class="val" id="vG"></span></div>
+      <input type="range" id="sG" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sT">Angle initial θ₀</label><span class="val" id="vT"></span></div>
+      <input type="range" id="sT" min="0" max="200" step="1">
+    </div>
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <h2>Grandeurs calculées (L₀ = 1 m)</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p></div>
+    <p class="hint" id="aide"></p>
+  </aside>
+  <!-- ---------- Zone des résultats ---------- -->
+  <main class="box res" style="--rows:minmax(320px,1.2fr) minmax(260px,1fr);--rows-m:auto auto">
+    <div class="multi" style="--cols:1fr 1fr">
+      <div class="fig" id="vSys"><canvas id="cSys"></canvas><div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+      <div class="fig" id="vMap"><canvas id="cMap"></canvas></div>
+    </div>
+    <div class="multi" style="--cols:1fr">
+      <div class="col" style="grid-template-rows:3fr 1fr;grid-auto-rows:auto">
+        <div class="fig" id="vTh"><canvas id="cTh"></canvas></div>
+        <div class="fig" id="vL"><canvas id="cL"></canvas></div>
+      </div>
+    </div>
+  </main>
+</div>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');          // équivalent de :.3g, virgule décimale
+const fr = (x, d) => x.toFixed(d).replace('.', ',');                            // nombre fixe de décimales
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);                     // slider → valeur (linéaire)
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+
+// Slider : relie un <input range>, son label de valeur et une grandeur physique
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+// Canvas 2D net quelle que soit la densité de l'écran
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+// Graphique 2D standard (équivalent d'un axe matplotlib avec le style apps.mplstyle)
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke();
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et physique
+// =====================================================================================
+const G_TERRE = 9.81;                      // m/s², pc.g_terre
+const L0 = 1;                              // m, longueur moyenne (self.longueur1 = self.longueur2 = 1)
+const W0 = Math.sqrt(G_TERRE / L0);        // rad/s, pulsation propre (petites oscillations)
+const H_INT = 1e-3;                        // s, pas d'intégration (Runge-Kutta 4)
+const T_FEN = 20;                          // s, fenêtre des graphiques
+const RALENTI = 1;
+const DEG = Math.PI / 180;
+const R_RANGE = [0.5, 3], E_RANGE = [0, 0.5];   // domaine de la carte de stabilité
+const S = {t:0, y1:[0, 0], y2:[0, 0], running:false, hist:{t:[], p:[], r:[], L:[]}, thLim:10, carte:null};
+
+// Modulation : x(t) = ε sin(Ωt)
+//  - modèle « L » : L(t) = L0 (1 + ε sin Ωt) ; θ'' = −(2L'/L + γ) θ' − (g/L) sin θ   (moment cinétique de la masse)
+//  - modèle « g » : L = L0, suspension d'accélération verticale a(t) = ε g sin Ωt ; θ'' = −γθ' − ((g + a)/L0) sin θ
+const Lt = t => S.modele === 'L' ? L0 * (1 + S.eps * Math.sin(S.W * t)) : L0;
+const dLt = t => S.modele === 'L' ? L0 * S.eps * S.W * Math.cos(S.W * t) : 0;
+const gEff = t => S.modele === 'g' ? G_TERRE * (1 + S.eps * Math.sin(S.W * t)) : G_TERRE;
+const ySusp = t => S.modele === 'g' && S.W > 0 ? -G_TERRE * S.eps / S.W ** 2 * Math.sin(S.W * t) : 0;   // position du point de suspension
+
+function fPara(t, th, w, lin = false) {
+  const L = Lt(t), s = lin ? th : Math.sin(th);
+  return [w, -(2 * dLt(t) / L + S.gamma) * w - gEff(t) / L * s];
+}
+const fRef = (t, th, w) => [w, -S.gamma * w - G_TERRE / L0 * Math.sin(th)];
+function rk4(f, t, [x, v], h, lin) {
+  const k1 = f(t, x, v, lin), k2 = f(t + h / 2, x + h / 2 * k1[0], v + h / 2 * k1[1], lin);
+  const k3 = f(t + h / 2, x + h / 2 * k2[0], v + h / 2 * k2[1], lin), k4 = f(t + h, x + h * k3[0], v + h * k3[1], lin);
+  return [x + h / 6 * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]), v + h / 6 * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1])];
+}
+function avance(dt) {
+  const n = Math.max(1, Math.ceil(dt / H_INT)), h = dt / n;
+  for (let i = 0; i < n; i++) { const t = S.t + i * h; S.y1 = rk4(fPara, t, S.y1, h); S.y2 = rk4(fRef, t, S.y2, h); }
+  S.t += dt;
+}
+
+// Analyse de Floquet de l'équation linéarisée : matrice de monodromie sur une période 2π/Ω,
+// taux de croissance μ = ln(max |λ|) / T (μ > 0 : l'amplitude croît exponentiellement)
+function floquet(r, eps, N = 160) {
+  const sv = {W:S.W, eps:S.eps}; S.W = r * W0; S.eps = eps;
+  const T = 2 * Math.PI / S.W, h = T / N;
+  let a = [1, 0], b = [0, 1];
+  for (let i = 0; i < N; i++) { const t = i * h; a = rk4(fPara, t, a, h, true); b = rk4(fPara, t, b, h, true); }
+  S.W = sv.W; S.eps = sv.eps;
+  const tr = a[0] + b[1], det = a[0] * b[1] - a[1] * b[0], disc = tr * tr / 4 - det;
+  const lmax = disc >= 0 ? Math.abs(tr / 2) + Math.sqrt(disc) : Math.sqrt(Math.abs(det));
+  return Math.log(lmax) / T;
+}
+
+// Carte de stabilité (calculée hors écran, puis dessinée dans le cadre du graphique)
+const NX = 200, NY = 60, carteCv = document.createElement('canvas'); carteCv.width = NX; carteCv.height = NY;
+function calculeCarte() {
+  const mu = new Float32Array(NX * NY); let mmax = 1e-9;
+  for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
+    const r = R_RANGE[0] + (i + 0.5) / NX * (R_RANGE[1] - R_RANGE[0]), e = E_RANGE[0] + (j + 0.5) / NY * (E_RANGE[1] - E_RANGE[0]);
+    const m = floquet(r, e); mu[j * NX + i] = m; if (m > mmax) mmax = m;
+  }
+  const g = carteCv.getContext('2d'), img = g.createImageData(NX, NY);
+  for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
+    const m = mu[j * NX + i], k = 4 * ((NY - 1 - j) * NX + i);
+    if (m > 1e-4) { const f = 0.35 + 0.65 * Math.min(1, m / mmax); img.data[k] = 244 * f; img.data[k + 1] = 143 * f; img.data[k + 2] = 177 * f; img.data[k + 3] = 255; }
+    else { img.data[k] = 30; img.data[k + 1] = 36; img.data[k + 2] = 44; img.data[k + 3] = 255; }
+  }
+  g.putImageData(img, 0, 0);
+  S.carte = {mmax};
+}
+let minuterie = null;
+const planifieCarte = () => { clearTimeout(minuterie); minuterie = setTimeout(() => { calculeCarte(); drawCarte(); }, 120); };
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+const pE = slider('sE', 'vE', E_RANGE, {init:0.25, format:y => `${fr(100 * y, 1)} %`, onChange:updateParametres});
+const pW = slider('sW', 'vW', R_RANGE, {init:2, format:y => fr(y, 3), onChange:updateParametres});
+const pG = slider('sG', 'vG', [0, 0.3], {init:0.02, format:y => `${fr(y, 3)} 1/s`, onChange:() => { updateParametres(); planifieCarte(); }});
+const pT = slider('sT', 'vT', [1 * DEG, 30 * DEG], {init:5 * DEG, format:y => `${fr(y / DEG, 1)}°`, onChange:updateParametres});
+$('selModele').addEventListener('change', () => { updateParametres(); planifieCarte(); });
+// Bouton de résonance : place Ω au centre de la zone d'instabilité (taux μ maximal) pour la profondeur ε choisie,
+// car les zones d'ordre n ≥ 2 sont étroites et légèrement décalées par rapport à 2ω₀/n
+for (const b of document.querySelectorAll('.quick button')) b.addEventListener('click', () => {
+  const c = +b.dataset.r; S.modele = $('selModele').value; S.gamma = pG.value;
+  let best = c, mb = -Infinity;
+  for (let r = 0.9 * c; r <= 1.1 * c; r += 0.0025 * c) { const m = floquet(r, pE.value); if (m > mb) { mb = m; best = r; } }
+  pW.set(best); updateParametres();
+});
+
+function updateParametres() {
+  S.modele = $('selModele').value; S.eps = pE.value; S.W = pW.value * W0; S.gamma = pG.value; S.th0 = pT.value;
+  const mu = floquet(pW.value, S.eps), net = mu;   // μ inclut déjà l'amortissement
+  $('l1').textContent = `Pulsation propre : ω₀ = √(g/L₀) = ${fmt3(W0)} rad/s (T₀ = ${fmt3(2 * Math.PI / W0)} s)`;
+  $('l2').textContent = `Modulation : Ω = ${fmt3(S.W)} rad/s, période ${fmt3(2 * Math.PI / S.W)} s`;
+  $('l3').textContent = `Résonances paramétriques : Ω = 2ω₀/n = ${[1, 2, 3].map(n => fmt3(2 * W0 / n)).join(', ')} rad/s`;
+  $('l4').innerHTML = net > 1e-4
+    ? `<span class="etat" style="color:${COL.rose}">Instable</span> : μ = ${fmt3(net)} 1/s, amplitude ×2 en ${fmt3(Math.LN2 / net)} s`
+    : `<span class="etat" style="color:${COL.vert}">Stable</span> : μ = ${fmt3(net)} 1/s, l'amplitude décroît`;
+  $('aide').textContent = S.modele === 'L'
+    ? `Balançoire : on raccourcit la corde quand la masse passe en bas (tension maximale) et on la rallonge aux extrémités (tension minimale). Le travail fourni est positif deux fois par période : l'amplification est maximale pour Ω ≈ 2ω₀. Dans ce modèle, seule la zone autour de Ω ≈ 2ω₀ apparaît nettement sur la carte (zones roses : amplitude croissante, analyse de Floquet de l'équation linéarisée).`
+    : `Suspension oscillante : l'accélération verticale du point de suspension module la pesanteur effective g(1 + ε sin Ωt) (équation de Mathieu). C'est le modèle du .pyw, avec la suspension qui bouge vraiment. Les zones roses (amplitude croissante) apparaissent autour de Ω = 2ω₀, ω₀, 2ω₀/3… ; leur largeur diminue avec n et l'amortissement relève leur pointe.`;
+  initPlot();
+}
+
+function initPlot() {
+  S.t = 0; S.y1 = [S.th0, 0]; S.y2 = [S.th0, 0]; S.hist = {t:[], p:[], r:[], L:[]}; S.thLim = 2 * S.th0 / DEG;
+  $('titre').innerHTML = `<span class="leg"><span><i style="background:${COL.bleu}"></i><b>Pendule paramétrique</b></span>` +
+    `<span><i style="background:${COL.vert}"></i><b>Référence</b> (L₀ fixe)</span></span>`;
+  drawState(); drawCarte();
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin
+// =====================================================================================
+function drawState() {
+  S.hist.t.push(S.t); S.hist.p.push(S.y1[0] / DEG); S.hist.r.push(S.y2[0] / DEG);
+  S.hist.L.push(S.modele === 'L' ? Lt(S.t) : ySusp(S.t));
+  while (S.hist.t.length && S.hist.t[0] < S.t - T_FEN) { S.hist.t.shift(); S.hist.p.shift(); S.hist.r.shift(); S.hist.L.shift(); }
+  S.thLim = Math.min(185, Math.max(S.thLim, 1.15 * Math.abs(wrap(S.y1[0] / DEG)), 1.15 * Math.abs(wrap(S.y2[0] / DEG))));
+  const tours = Math.round(S.y1[0] / (2 * Math.PI));
+  $('temps').textContent = `t = ${fr(S.t, 2)} s  |  θ = ${fr(wrap(S.y1[0] / DEG), 1)}°` + (tours ? `  |  ${tours > 0 ? '+' : ''}${tours} tour${Math.abs(tours) > 1 ? 's' : ''}` : '');
+  drawSysteme(); drawGraphes();
+}
+
+function drawSysteme() {
+  const [g, W, H] = fitCanvas($('cSys'));
+  const As = S.modele === 'g' ? G_TERRE * S.eps / S.W ** 2 : 0, VX = [-1.6, 1.6], VY = [-1.55 - As, 0.75 + As], mt = 40, mb = 8;
+  const ech = Math.min(W / (VX[1] - VX[0]), (H - mt - mb) / (VY[1] - VY[0]));
+  const ox = W / 2, oy = mt + VY[1] * ech + ((H - mt - mb) - ech * (VY[1] - VY[0])) / 2;
+  const X = x => ox + x * ech, Y = y => oy - y * ech;
+  g.clearRect(0, 0, W, H); g.font = '13px "Source Sans 3", sans-serif';
+  const t = S.t, ys = ySusp(t), L = Lt(t);
+  if (S.modele === 'L') {
+    // Cercles des longueurs extrêmes, poulie et brin tiré au-dessus
+    g.setLineDash([3, 5]); g.strokeStyle = 'rgba(255,255,255,.18)'; g.lineWidth = 1;
+    for (const l of [L0 * (1 - S.eps), L0 * (1 + S.eps)]) { g.beginPath(); g.arc(X(0), Y(0), l * ech, 0.1 * Math.PI, 0.9 * Math.PI); g.stroke(); }
+    g.setLineDash([]);
+    const haut = L0 * (1 + S.eps) - L + 0.08;   // longueur de corde au-dessus de la poulie
+    g.strokeStyle = COL.ink; g.lineWidth = 1.5; g.beginPath(); g.moveTo(X(0.06), Y(0)); g.lineTo(X(0.06), Y(haut)); g.stroke();
+    g.fillStyle = COL.brun; g.fillRect(X(0.06) - 9, Y(haut) - 14, 18, 14);
+    g.strokeStyle = COL.brun; g.lineWidth = 2; g.beginPath(); g.arc(X(0), Y(0), 0.06 * ech, 0, 2 * Math.PI); g.stroke();
+  } else {
+    // Glissière verticale du point de suspension
+    g.strokeStyle = COL.brun; g.lineWidth = 3; g.beginPath(); g.moveTo(X(0), Y(0.7)); g.lineTo(X(0), Y(Math.max(ys, 0) + 0.05)); g.stroke();
+    g.setLineDash([3, 4]); g.strokeStyle = 'rgba(255,255,255,.3)'; g.lineWidth = 1;
+    const A = G_TERRE * S.eps / S.W ** 2; g.beginPath(); g.moveTo(X(-0.15), Y(A)); g.lineTo(X(0.15), Y(A)); g.moveTo(X(-0.15), Y(-A)); g.lineTo(X(0.15), Y(-A)); g.stroke(); g.setLineDash([]);
+  }
+  g.setLineDash([3, 4]); g.strokeStyle = 'rgba(255,255,255,.25)'; g.lineWidth = 1; g.beginPath(); g.moveTo(X(0), Y(0)); g.lineTo(X(0), Y(-1.5)); g.stroke(); g.setLineDash([]);
+  const dessine = (py, l, th, r, col, a) => {
+    const x = l * Math.sin(th), y = py - l * Math.cos(th);
+    g.strokeStyle = col; g.lineWidth = 2; g.beginPath(); g.moveTo(X(0), Y(py)); g.lineTo(X(x), Y(y)); g.stroke();
+    g.globalAlpha = a; g.fillStyle = col; g.beginPath(); g.arc(X(x), Y(y), r * ech, 0, 2 * Math.PI); g.fill(); g.globalAlpha = 1; g.lineWidth = 1.5; g.stroke();
+  };
+  dessine(0, L0, S.y2[0], 0.05, COL.vert, 0.85);
+  dessine(ys, L, S.y1[0], 0.1, COL.bleu, 0.45);
+  g.fillStyle = '#fff'; g.beginPath(); g.arc(X(0), Y(ys), 4, 0, 2 * Math.PI); g.fill();
+}
+
+const wrap = d => ((d + 180) % 360 + 360) % 360 - 180;   // angle ramené dans [−180°, 180°[ (le pendule peut faire des tours complets)
+function segments(tt, dd, color, label) {   // coupe la courbe aux sauts de ±360° dus au repliement
+  const out = []; let cx = [], cy = [];
+  dd.forEach((d, i) => { const w = wrap(d); if (cy.length && Math.abs(w - cy[cy.length - 1]) > 180) { out.push({x:cx, y:cy, color}); cx = []; cy = []; } cx.push(tt[i]); cy.push(w); });
+  out.push({x:cx, y:cy, color}); out[0].label = label; return out;
+}
+function niceTicks(a, b, n = 5) {
+  const raw = (b - a) / n, p = 10 ** Math.floor(Math.log10(raw)), m = raw / p;
+  const step = (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * p, out = [];
+  for (let t = Math.ceil(a / step) * step; t <= b + 1e-9 * step; t += step) out.push(Math.abs(t) < 1e-12 * step ? 0 : t);
+  return out;
+}
+function etiquettesY(P, ticks, ml = 46) { const {g, Y} = P; g.font = '13px "Source Sans 3", sans-serif'; g.fillStyle = COL.mute; g.textAlign = 'right'; for (const t of ticks) g.fillText(fmt3(t), ml, Y(t) + 4); }
+
+function drawGraphes() {
+  const t0 = Math.max(0, S.t - T_FEN), xt = []; for (let t = Math.ceil(t0 / 2) * 2; t <= t0 + T_FEN; t += 2) xt.push(t);
+  const lim = [-S.thLim, S.thLim];
+  etiquettesY(plot2D($('cTh'), {xlim:[t0, t0 + T_FEN], ylim:lim, xticks:xt, yticks:[], xlabel:'', ylabel:'Angle θ (°)',
+    series:[...segments(S.hist.t, S.hist.r, COL.vert, 'Référence'), ...segments(S.hist.t, S.hist.p, COL.bleu, 'Paramétrique')]}), niceTicks(lim[0], lim[1], 6));
+  // Bandeau : longueur L(t) ou position de la suspension
+  const estL = S.modele === 'L', A = estL ? L0 * S.eps : G_TERRE * S.eps / S.W ** 2, c = estL ? L0 : 0;
+  const yl = [c - 1.3 * Math.max(A, 0.01), c + 1.3 * Math.max(A, 0.01)];
+  const P = plot2D($('cL'), {xlim:[t0, t0 + T_FEN], ylim:yl, xticks:xt, yticks:[], xlabel:'Temps t (s)', ylabel:estL ? 'L (m)' : 'z susp. (m)', zero:false,
+    series:[{x:S.hist.t, y:S.hist.L, color:COL.orange}]});
+  etiquettesY(P, [c - A, c + A].filter((v, i, a) => i === 0 || v !== a[0]));
+}
+
+function drawCarte() {
+  const P = plot2D($('cMap'), {xlim:R_RANGE, ylim:E_RANGE, xticks:[0.5, 1, 1.5, 2, 2.5, 3], yticks:[], xlabel:'Pulsation de modulation Ω/ω₀', ylabel:'Profondeur ε', zero:false});
+  const {g, X, Y} = P;
+  if (S.carte) { g.imageSmoothingEnabled = false; g.globalAlpha = 0.9; g.drawImage(carteCv, X(R_RANGE[0]), Y(E_RANGE[1]), X(R_RANGE[1]) - X(R_RANGE[0]), Y(E_RANGE[0]) - Y(E_RANGE[1])); g.globalAlpha = 1; }
+  else { g.fillStyle = COL.mute; g.textAlign = 'center'; g.fillText('Calcul de la carte…', (X(0.5) + X(3)) / 2, Y(0.25)); }
+  etiquettesY(P, [0, 0.1, 0.2, 0.3, 0.4, 0.5]);
+  // Repères des résonances 2ω₀/n
+  g.font = '13px "Source Sans 3", sans-serif'; g.textAlign = 'center';
+  for (const [r, t] of [[2, '2ω₀'], [1, 'ω₀'], [2 / 3, '2ω₀/3']]) {
+    g.strokeStyle = 'rgba(255,214,79,.55)'; g.setLineDash([4, 4]); g.lineWidth = 1; g.beginPath(); g.moveTo(X(r), Y(E_RANGE[1])); g.lineTo(X(r), Y(0)); g.stroke(); g.setLineDash([]);
+    g.fillStyle = COL.jaune; g.fillText(t, X(r), Y(E_RANGE[1]) + 14);
+  }
+  // Point de fonctionnement
+  g.fillStyle = '#fff'; g.strokeStyle = '#000'; g.lineWidth = 1.5; g.beginPath(); g.arc(X(pW.value), Y(S.eps), 6, 0, 2 * Math.PI); g.fill(); g.stroke();
+  g.fillStyle = COL.ink; g.textAlign = 'right'; g.fillText('Rose : amplification (instable)', X(R_RANGE[1]) - 6, Y(0) - 8);
+}
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+bStart.addEventListener('click', () => { S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', () => { S.running = false; bStart.classList.remove('on'); });
+$('bInit').addEventListener('click', initPlot);
+
+const ro = new ResizeObserver(() => { drawSysteme(); drawGraphes(); drawCarte(); });
+for (const id of ['vSys', 'vMap', 'vTh', 'vL']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) { avance(dt / RALENTI); drawState(); }
+  requestAnimationFrame(loop);
+}
+updateParametres();
+requestAnimationFrame(loop);
+setTimeout(() => { calculeCarte(); drawCarte(); }, 30);
+document.fonts && document.fonts.ready.then(() => { drawSysteme(); drawGraphes(); drawCarte(); });
+}
+</script>
+</body>
+</html>

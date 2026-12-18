@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ondes – Choc</title>
+<meta name="claude:search" content="Simulation 3D d'une onde de choc : un avion émet des fronts d'onde sphériques ; au-delà de la vitesse du son, ils s'accumulent en un cône de Mach dont la trace au sol produit le bang supersonique. On règle le nombre de Mach, la température de l'air, l'altitude et l'intervalle entre fronts, et on suit le signal reçu par un observateur au sol.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     Ondes - Onde de choc et cône de Mach (bang supersonique)
+     Jean-Marie Antonietti, 2026 — construit à partir de Canevas-Simulation.html
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Règles propres à cette simulation ---------- */
+.chk{display:flex;align-items:center;gap:10px;min-height:34px;font-weight:600;cursor:pointer}
+.chk input{width:18px;height:18px;accent-color:var(--acc);margin:0}
+.regime{font-weight:700}
+.bang{color:var(--rose);font-weight:700}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="box">
+    <h1>Onde de choc et cône de Mach</h1>
+    <div class="row">
+      <div class="lab"><label for="sM">Nombre de Mach M = v/c</label><span class="val" id="vM"></span></div>
+      <input type="range" id="sM" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sT">Température de l'air T</label><span class="val" id="vT"></span></div>
+      <input type="range" id="sT" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sH">Altitude de vol h</label><span class="val" id="vH"></span></div>
+      <input type="range" id="sH" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sD">Intervalle entre fronts Δt</label><span class="val" id="vD"></span></div>
+      <input type="range" id="sD" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sV">Vitesse de l'animation</label><span class="val" id="vV"></span></div>
+      <input type="range" id="sV" min="0" max="200" step="1">
+    </div>
+    <label class="chk"><input type="checkbox" id="cSph" checked>Sphères des fronts d'onde</label>
+    <label class="chk"><input type="checkbox" id="cCer" checked>Coupe dans le plan de vol</label>
+    <label class="chk"><input type="checkbox" id="cCone" checked>Cône de Mach et trace au sol</label>
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <button id="bCam">Vue initiale de la caméra</button>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p><p id="l5"></p><p id="l6"></p></div>
+    <p class="hint">Vue 3D : glisser pour tourner, molette pour zoomer, clic droit pour déplacer. L'avion est agrandi pour être visible.</p>
+  </aside>
+  <main class="box res">
+    <div class="fig" id="v3d"><div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+    <div class="fig" id="vG1"><canvas id="cG1"></canvas></div>
+    <div class="fig" id="vG2"><canvas id="cG2"></canvas></div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');
+const fr = (x, d) => x.toFixed(d).replace('.', ',');
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1;
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke();
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+function scene3D(container, {cam, target, fov = 34, fovNarrow = 58}) {
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0x171a1e);
+  container.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(fov, 2, 0.1, 400);
+  const C0 = new THREE.Vector3(...cam), T0 = new THREE.Vector3(...target);
+  camera.position.copy(C0); camera.lookAt(T0);
+  let controls = null;
+  if (THREE.OrbitControls) { controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.copy(T0); controls.enableDamping = true; }
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(-2, 4, 5); scene.add(dl);
+  const resize = () => { const w = container.clientWidth, h = container.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.fov = w / h < 1.4 ? fovNarrow : fov; camera.updateProjectionMatrix(); };
+  const reset = () => { camera.position.copy(C0); if (controls) controls.target.copy(T0); camera.lookAt(T0); };
+  return {renderer, scene, camera, controls, resize, reset, render(){ if (controls) controls.update(); renderer.render(scene, camera); }};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et physique de la simulation
+// =====================================================================================
+// Unités de la scène : 1 unité three.js = 1 km. L'avion vole selon +x à l'altitude h, dans le plan z = 0.
+// L'observateur est au sol, à la verticale du point x = 0 de la trajectoire.
+// Chaque front d'onde émis à l'instant te est une sphère centrée sur la position de l'avion à te,
+// de rayon c (t - te). Pour M > 1, les sphères ont une enveloppe commune : le cône de Mach,
+// de demi-angle θ tel que sin θ = 1/M (soit tan θ = 1/√(M² - 1)).
+const X0 = -20, X1 = 20;     // km, début et fin de la trajectoire représentée
+const R_MAX = 30;            // km, rayon au-delà duquel un front n'est plus dessiné
+const N_FRONTS = 160;        // nombre maximal de fronts dessinés simultanément
+const N_SIG = 700;           // points du signal reçu par l'observateur
+const S = {t:0, running:false};
+
+const vitesseSon = T => 331.3 * Math.sqrt(1 + T / 273.15);   // m/s, air sec (gaz parfait)
+
+// Signal reçu par l'observateur : somme d'impulsions (une par front émis), d'amplitude ∝ 1/r,
+// arrivant à te + r/c. Quand les arrivées se superposent (M > 1), on obtient le bang.
+function calculSignal() {
+  const v = S.v, c = S.c, h = S.h, T = S.Ttot;
+  const ts = new Float64Array(N_SIG), sig = new Float64Array(N_SIG), dts = T / (N_SIG - 1);
+  for (let i = 0; i < N_SIG; i++) ts[i] = i * dts;
+  const sigma = T / 260, delta = sigma / 4, norm = delta / (sigma * Math.sqrt(2 * Math.PI));
+  // L'avion vole déjà avant t = 0 : on part de fronts émis loin en amont (régime établi)
+  for (let te = -Math.min(80 / v, 1500); te <= T; te += delta) {
+    const xs = X0 + v * te, r = Math.hypot(xs, h), ta = te + r / c, a = h / r;
+    const i0 = Math.max(0, Math.floor((ta - 4 * sigma) / dts)), i1 = Math.min(N_SIG - 1, Math.ceil((ta + 4 * sigma) / dts));
+    for (let i = i0; i <= i1; i++) { const u = (ts[i] - ta) / sigma; sig[i] += a * norm * Math.exp(-0.5 * u * u); }
+  }
+  let m = 0; for (const s of sig) m = Math.max(m, s);
+  S.sig = {t:Array.from(ts), y:Array.from(sig), max:m};
+}
+
+// =====================================================================================
+// [À ADAPTER] Scène 3D
+// =====================================================================================
+const V = scene3D($('v3d'), {cam:[4, 18, 58], target:[0, 3.5, 0]});
+V.renderer.localClippingEnabled = true;
+const solPlan = [new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)];   // rien n'est dessiné sous le sol
+
+// Sol, observateur et trajectoire
+const grille = new THREE.GridHelper(40, 20, 0x56606c, 0x30363e); V.scene.add(grille);
+const observ = new THREE.Mesh(new THREE.ConeGeometry(0.45, 1.2, 24), new THREE.MeshStandardMaterial({color:0x81c784, roughness:0.5}));
+observ.position.set(0, 0.6, 0); V.scene.add(observ);
+const trajGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(X0, 0, 0), new THREE.Vector3(X1, 0, 0)]);
+const traj = new THREE.Line(trajGeo, new THREE.LineDashedMaterial({color:0x8a94a0, dashSize:0.6, gapSize:0.4}));
+traj.computeLineDistances(); V.scene.add(traj);
+const verticale = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 1, 0)]),
+  new THREE.LineDashedMaterial({color:0x81c784, dashSize:0.3, gapSize:0.3}));
+V.scene.add(verticale);
+
+// Avion (agrandi : environ 1,6 km de long)
+const avion = new THREE.Group();
+{ const mat = new THREE.MeshStandardMaterial({color:0xd0d6dc, roughness:0.45, metalness:0.2});
+  const fus = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 1.2, 20), mat); fus.rotation.z = Math.PI / 2;
+  const nez = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.45, 20), mat); nez.rotation.z = -Math.PI / 2; nez.position.x = 0.82;
+  const ailes = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.03, 1.4), mat); ailes.position.x = 0.05;
+  const deriv = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.35, 0.03), mat); deriv.position.set(-0.48, 0.2, 0);
+  const stab = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.03, 0.55), mat); stab.position.x = -0.5;
+  avion.add(fus, nez, ailes, deriv, stab); }
+V.scene.add(avion);
+
+// Fronts d'onde : sphères translucides (mélange additif : là où elles se superposent, l'image s'éclaircit)
+// et cercles dans le plan de vol (coupe z = 0)
+const sphGeo = new THREE.SphereGeometry(1, 40, 20);
+const sphMat = new THREE.MeshBasicMaterial({color:0x64b5f6, transparent:true, opacity:0.028, blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.FrontSide, clippingPlanes:solPlan});
+const cerPts = []; for (let i = 0; i <= 128; i++) { const a = 2 * Math.PI * i / 128; cerPts.push(new THREE.Vector3(Math.cos(a), Math.sin(a), 0)); }
+const cerGeo = new THREE.BufferGeometry().setFromPoints(cerPts);
+const cerMat = new THREE.LineBasicMaterial({color:0x64b5f6, transparent:true, opacity:0.75, clippingPlanes:solPlan});
+const fronts = [];
+for (let i = 0; i < N_FRONTS; i++) {
+  const s = new THREE.Mesh(sphGeo, sphMat), c = new THREE.Line(cerGeo, cerMat);
+  s.visible = c.visible = false; V.scene.add(s, c); fronts.push([s, c]);
+}
+
+// Cône de Mach (sommet vers +x) et sa trace au sol (hyperbole)
+const coneGeo = new THREE.ConeGeometry(1, 1, 64, 1, true); coneGeo.translate(0, -0.5, 0);   // sommet à l'origine
+const cone = new THREE.Mesh(coneGeo, new THREE.MeshBasicMaterial({color:0xf48fb1, transparent:true, opacity:0.16, side:THREE.DoubleSide, depthWrite:false, clippingPlanes:solPlan}));
+cone.rotation.z = -Math.PI / 2; V.scene.add(cone);
+const coneArete = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.ConeGeometry(1, 1, 16, 1, true).translate(0, -0.5, 0)),
+  new THREE.LineBasicMaterial({color:0xf48fb1, transparent:true, opacity:0.5, clippingPlanes:solPlan}));
+coneArete.rotation.z = -Math.PI / 2; V.scene.add(coneArete);
+const N_HYP = 161, hypGeo = new THREE.BufferGeometry();
+hypGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * N_HYP), 3));
+const hyp = new THREE.Line(hypGeo, new THREE.LineBasicMaterial({color:0xffb74d})); V.scene.add(hyp);
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+const pM = slider('sM', 'vM', [0.2, 3], {init:1.6, format:y => fr(y, 2), onChange:updateParametres});
+const pT = slider('sT', 'vT', [-60, 40], {init:20, format:y => `${fr(y, 0)} °C`, onChange:updateParametres});
+const pH = slider('sH', 'vH', [1, 15], {init:8, format:y => `${fr(y, 1)} km`, onChange:updateParametres});
+const pD = slider('sD', 'vD', [1, 6], {init:2.5, format:y => `${fr(y, 1)} s`, onChange:updateParametres});
+const pV = slider('sV', 'vV', [2, 50], {log:true, init:10, format:y => `× ${fr(y, 0)}`, onChange:majVitesse});
+for (const id of ['cSph', 'cCer', 'cCone']) $(id).addEventListener('change', drawState);
+
+function majVitesse() { $('l6').textContent = `Animation accélérée ${fr(pV.value, 0)} fois`; }
+
+function updateParametres() {
+  const M = pM.value;
+  S.M = M; S.c = vitesseSon(pT.value) / 1000; S.v = M * S.c; S.h = pH.value; S.dt = pD.value;   // km/s, km, s
+  S.tOver = -X0 / S.v;                                                   // passage à la verticale de l'observateur
+  S.Ttot = (X1 - X0) / S.v + S.h / S.c + 10;
+  S.super = M > 1.001;
+  S.tanT = S.super ? 1 / Math.sqrt(M * M - 1) : 0;
+  S.tBang = S.super ? S.tOver + S.h * Math.sqrt(M * M - 1) / S.v : S.tOver + S.h / S.c;
+  const reg = M < 0.8 ? 'subsonique' : M < 1.2 ? 'transsonique' : 'supersonique';
+  $('l1').textContent = `Vitesse du son : c = 331,3·√(1+T/273,15) = ${fr(S.c * 1000, 0)} m/s`;
+  $('l2').textContent = `Vitesse de l'avion : v = M·c = ${fr(S.v * 1000, 0)} m/s (${fr(S.v * 3600, 0)} km/h)`;
+  $('l3').innerHTML = `Régime : <span class="regime">${reg}</span>`;
+  $('l4').textContent = S.super ? `Demi-angle du cône : sin θ = 1/M → θ = ${fr(Math.asin(1 / M) * 180 / Math.PI, 1)}°`
+                                : `Pas de cône de Mach (M ≤ 1) : les fronts ne se rattrapent pas`;
+  $('l5').textContent = S.super ? `Bang au sol : ${fr(S.tBang - S.tOver, 1)} s après le passage à la verticale`
+                                : `Son au sol depuis la verticale : ${fr(S.h / S.c, 1)} s après le passage`;
+  majVitesse();
+  calculSignal();
+  initPlot();
+}
+function initPlot() {
+  S.t = 0;
+  $('titre').innerHTML = `<b>Avion à Mach ${fr(S.M, 2)}, altitude ${fr(S.h, 1)} km</b> &nbsp;(bleu : fronts d'onde, rose : cône de Mach, orange : trace au sol, vert : observateur)`;
+  drawState(); drawGraphes();
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+function drawState() {
+  const t = S.t, v = S.v, c = S.c, h = S.h, xs = X0 + v * t;
+  avion.position.set(xs, h, 0); avion.visible = xs < X1 + 2;
+  traj.position.y = h; verticale.scale.y = h;
+  // Fronts d'onde actifs : émis à te = kΔt ≤ t (l'avion vole déjà avant t = 0), de rayon c(t - te) < R_MAX
+  const sph = $('cSph').checked, cer = $('cCer').checked;
+  const kMax = Math.floor(t / S.dt + 1e-9), kMin = Math.max(Math.ceil((t - R_MAX / c) / S.dt), kMax - N_FRONTS + 1);
+  let j = 0;
+  for (let k = kMax; k >= kMin; k--, j++) {
+    const te = k * S.dt, r = Math.max(c * (t - te), 1e-3), x = X0 + v * te, [s, l] = fronts[j];
+    s.position.set(x, h, 0); s.scale.setScalar(r); s.visible = sph;
+    l.position.set(x, h, 0); l.scale.setScalar(r); l.visible = cer;
+  }
+  for (; j < N_FRONTS; j++) fronts[j][0].visible = fronts[j][1].visible = false;
+  // Cône de Mach : enveloppe des fronts déjà émis (longueur axiale τ(v² - c²)/v, τ = âge du plus vieux front dessiné)
+  const avecCone = S.super && $('cCone').checked;
+  cone.visible = coneArete.visible = hyp.visible = avecCone;
+  if (avecCone) {
+    const tau = R_MAX / c, Lax = tau * (v * v - c * c) / v, R = Lax * S.tanT;
+    for (const o of [cone, coneArete]) { o.position.set(xs, h, 0); o.scale.set(R, Lax, R); }
+    // Trace au sol : points (x, 0, z) à la distance √(h² + z²) de l'axe, soit x = xs - √(h² + z²)·√(M² - 1)
+    const p = hypGeo.attributes.position.array, k = Math.sqrt(S.M * S.M - 1);
+    let n = 0;
+    for (let i = 0; i < N_HYP; i++) {
+      const z = -20 + 40 * i / (N_HYP - 1), d = Math.hypot(h, z) * k, x = xs - d;
+      if (d > Lax || x < -20 || x > 20) continue;
+      p[3*n] = x; p[3*n+1] = 0.02; p[3*n+2] = z; n++;
+    }
+    hypGeo.setDrawRange(0, n); hypGeo.attributes.position.needsUpdate = true;
+    hyp.visible = n > 1;
+  }
+  // Observateur : rose pendant le bang
+  const bang = S.super && t >= S.tBang && t < S.tBang + 1.5;
+  observ.material.color.setHex(bang ? 0xf48fb1 : 0x81c784);
+  $('temps').innerHTML = `t = ${fr(t, 1)} s &nbsp;|&nbsp; x avion = ${fr(xs, 1)} km${bang ? ' &nbsp;<span class="bang">BANG !</span>' : ''}`;
+}
+
+function pasGrad(T, n) { const r = T / n, p = 10 ** Math.floor(Math.log10(r)), m = r / p; return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * p; }
+
+function drawGraphes() {
+  // Signal reçu par l'observateur, tracé jusqu'à l'instant t
+  const T = S.Ttot, n = Math.min(N_SIG, Math.max(1, Math.ceil(S.t / T * (N_SIG - 1)) + 1));
+  const ymax = Math.max(1.2, S.sig.max * 1.12), sy = pasGrad(ymax, 4), sx = pasGrad(T, 8);
+  const xt = []; for (let x = 0; x <= T + 1e-9; x += sx) xt.push(+x.toFixed(6));
+  const yt = []; for (let y = 0; y <= ymax + 1e-9; y += sy) yt.push(+y.toFixed(6));
+  plot2D($('cG1'), {xlim:[0, T], ylim:[0, ymax], xticks:xt, yticks:yt, xlabel:'Temps t (s)', ylabel:'Signal reçu (rel.)', zero:false,
+    series:[{x:S.sig.t.slice(0, n), y:S.sig.y.slice(0, n), color:COL.bleu, label:"Observateur au sol"}],
+    vlines:[{x:S.tOver, color:COL.vert, dash:[2, 4]}, {x:Math.min(S.t, T), color:COL.jaune}]});
+  // Bandeau : échelle du nombre de Mach
+  const [g, W, H] = fitCanvas($('cG2'));
+  const ml = 20, mr = 20, mx = 3, X = m => ml + m / mx * (W - ml - mr), ya = H - 30;
+  g.clearRect(0, 0, W, H); g.font = '13px "Source Sans 3", sans-serif';
+  for (const [a, b, col, nom] of [[0, 0.8, 'rgba(100,181,246,.16)', 'subsonique'], [0.8, 1.2, 'rgba(255,183,77,.18)', 'transsonique'], [1.2, 3, 'rgba(244,143,177,.16)', 'supersonique']]) {
+    g.fillStyle = col; g.fillRect(X(a), ya - 34, X(b) - X(a), 34);
+    g.fillStyle = COL.mute; g.textAlign = 'center'; if (X(b) - X(a) > 70) g.fillText(nom, (X(a) + X(b)) / 2, ya - 40);
+  }
+  g.strokeStyle = COL.axe; g.lineWidth = 1; g.beginPath(); g.moveTo(ml, ya); g.lineTo(W - mr, ya); g.stroke();
+  g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (let m = 0; m <= 3.0001; m += 0.5) { g.beginPath(); g.moveTo(X(m), ya); g.lineTo(X(m), ya + 5); g.stroke(); g.fillText(fr(m, 1), X(m), ya + 18); }
+  g.strokeStyle = '#ffffff'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(X(1), ya - 34); g.lineTo(X(1), ya); g.stroke();
+  g.textAlign = 'right'; g.fillText('Nombre de Mach M', W - mr, H - 2);
+  const xm = X(S.M); g.fillStyle = COL.jaune; g.beginPath(); g.moveTo(xm - 8, ya - 26); g.lineTo(xm + 8, ya - 26); g.lineTo(xm, ya - 12); g.fill();
+  g.font = '600 13px "Source Sans 3", sans-serif'; const lab = `M = ${fr(S.M, 2)}`, droite = xm + 12 + g.measureText(lab).width < W - mr;
+  g.textAlign = droite ? 'left' : 'right'; g.fillText(lab, droite ? xm + 12 : xm - 12, ya - 15);
+}
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+bStart.addEventListener('click', () => { if (S.t >= S.Ttot) initPlot(); S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', () => { S.running = false; bStart.classList.remove('on'); });
+$('bInit').addEventListener('click', initPlot);
+$('bCam').addEventListener('click', V.reset);
+
+const ro = new ResizeObserver(() => { V.resize(); drawGraphes(); });
+for (const id of ['v3d', 'vG1', 'vG2']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) {
+    S.t += dt * pV.value;                                   // facteur d'accélération (la physique est lente à l'échelle de la scène)
+    if (S.t >= S.Ttot) { S.t = S.Ttot; S.running = false; bStart.classList.remove('on'); }
+    drawState(); drawGraphes();
+  }
+  V.render();
+  requestAnimationFrame(loop);
+}
+updateParametres();
+V.resize();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Oscillations – Système masse-ressort vertical</title>
+<meta name="claude:search" content="Simulation d'un système masse-ressort vertical sans frottement : vue 2D du ressort et de la masse (position initiale réglable à la souris), graphique des énergies cinétique, de pesanteur, élastique et mécanique au cours du temps. Transcription de Oscillations-MasseRessortVertical.pyw.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     OSCILLATIONS – SYSTÈME MASSE-RESSORT VERTICAL — Jean-Marie Antonietti, 2025-2026
+     Version web de Oscillations-MasseRessortVertical.pyw, construite sur Canevas-Simulation.html.
+     Pas de scène 3D : le système est dessiné en 2D (canvas), comme dans la version Python.
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+/* Rangée de plusieurs figures côte à côte : colonnes réglées par --cols ; .col empile des figures dans une colonne */
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+/* Notation vectorielle : flèche dessinée au-dessus de la lettre (le caractère combinant U+20D7 s'affiche mal selon les polices) */
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Règles propres à cette simulation ---------- */
+#vSys{cursor:ns-resize;touch-action:none}
+@media(max-width:900px){.multi #vSys{min-height:420px}.multi #vE{min-height:280px}}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres (même ordre que dans l'app PyQt) ---------- -->
+  <aside class="box">
+    <h1>Système masse-ressort vertical</h1>
+    <div class="row">
+      <div class="lab"><label for="sM">Masse</label><span class="val" id="vM"></span></div>
+      <input type="range" id="sM" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sK">Raideur</label><span class="val" id="vK"></span></div>
+      <input type="range" id="sK" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sZ">Position initiale z₀</label><span class="val" id="vZ"></span></div>
+      <input type="range" id="sZ" min="0" max="200" step="1">
+    </div>
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p><p id="l5"></p></div>
+    <p class="hint">Vue du système : cliquer-glisser verticalement pour choisir la position initiale de la masse (z = 0 : extrémité du ressort au repos, axe vers le haut).</p>
+  </aside>
+  <!-- ---------- Zone des résultats : système (2D) et énergies, côte à côte ---------- -->
+  <main class="box res" style="--rows:minmax(460px,1fr);--rows-m:auto">
+    <div class="multi" style="--cols:1fr 2.2fr">
+      <div class="fig" id="vSys"><canvas id="cSys"></canvas><div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+      <div class="fig" id="vE"><canvas id="cE"></canvas></div>
+    </div>
+  </main>
+</div>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');          // équivalent de :.3g, virgule décimale
+const fr = (x, d) => x.toFixed(d).replace('.', ',');                            // nombre fixe de décimales
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);                     // slider → valeur (linéaire)
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+
+// Slider : relie un <input range>, son label de valeur et une grandeur physique
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+// Canvas 2D net quelle que soit la densité de l'écran
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+// Graphique 2D standard (équivalent d'un axe matplotlib avec le style apps.mplstyle)
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke();
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et physique (repris de Oscillations-MasseRessortVertical.pyw)
+// =====================================================================================
+const G_TERRE = 9.81;        // m/s², pc.g_terre
+const Z_ATTACHE = 5;         // m, point d'attache du ressort (point_a = (0, 5))
+const R_MASSE = 1;           // m, rayon du disque représentant la masse (Circle(..., 1))
+const NODES = 30, LARG = 0.5;// spring(point_a, point_b, 30, 0.5)
+const H_INT = 1e-3;          // s, pas d'intégration (Runge-Kutta 4)
+const T_FEN = 10;            // s, fenêtre du graphique glissant (N_MAX = 1000 points × dT = 0,01 s)
+const RALENTI = 1;           // facteur de ralenti de l'animation
+const Z0_RANGE = [-8, 4];    // m, plage de la position initiale
+const ROUGE = '#e57373';     // cs.rouge (énergie mécanique)
+const S = {t:0, y:[0, 0], z0:0, running:false, drag:false, hist:{t:[], e:[[], [], [], []]}, eLim:[-1, 1], zLo:-10};
+
+// Équation différentielle (self.fun) : z vers le haut, origine à l'extrémité du ressort au repos
+function fun(z, v) { return [v, -G_TERRE - S.k * z / S.m]; }
+function rk4(h) {
+  const [z, v] = S.y;
+  const k1 = fun(z, v);
+  const k2 = fun(z + h / 2 * k1[0], v + h / 2 * k1[1]);
+  const k3 = fun(z + h / 2 * k2[0], v + h / 2 * k2[1]);
+  const k4 = fun(z + h * k3[0], v + h * k3[1]);
+  S.y = [z + h / 6 * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]), v + h / 6 * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1])];
+}
+function avance(dt) { const n = Math.max(1, Math.ceil(dt / H_INT)), h = dt / n; for (let i = 0; i < n; i++) rk4(h); S.t += dt; }
+
+// Énergies : E_c, E_pg (zéro en z = 0), E_pe (zéro au repos), E_m
+function energies([z, v]) {
+  const Ec = 0.5 * S.m * v * v, Epg = S.m * G_TERRE * z, Epe = 0.5 * S.k * z * z;
+  return [Ec, Epg, Epe, Ec + Epg + Epe];
+}
+const zEquilibre = () => -S.m * G_TERRE / S.k;   // pos_equil
+
+// Graduations « rondes »
+function niceTicks(a, b, n = 5) {
+  const raw = (b - a) / n, p = 10 ** Math.floor(Math.log10(raw)), m = raw / p;
+  const step = (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * p, out = [];
+  for (let t = Math.ceil(a / step) * step; t <= b + 1e-9 * step; t += step) out.push(Math.abs(t) < 1e-12 * step ? 0 : t);
+  return out;
+}
+
+// Points du ressort en zigzag (fonction spring du .pyw)
+function spring(start, end, nodes, width) {
+  const dx = end[0] - start[0], dy = end[1] - start[1], length = Math.hypot(dx, dy);
+  if (length === 0) return [start];
+  const ut = [dx / length, dy / length], un = [-ut[1], ut[0]];
+  const nd = Math.sqrt(Math.max(0, width ** 2 - length ** 2 / nodes ** 2)) / 2, pts = [start];
+  for (let i = 1; i <= nodes; i++) {
+    const s = length * (2 * i - 1) / (2 * nodes), sg = (i % 2 ? -1 : 1) * nd;
+    pts.push([start[0] + s * ut[0] + sg * un[0], start[1] + s * ut[1] + sg * un[1]]);
+  }
+  pts.push(end);
+  return pts;
+}
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+const pM = slider('sM', 'vM', [0.5, 2], {init:1, format:y => `${fr(y, 2)} kg`, onChange:updateParametres});
+const pK = slider('sK', 'vK', [1, 50], {init:10, format:y => `${fr(y, 1)} N/m`, onChange:updateParametres});
+const pZ = slider('sZ', 'vZ', Z0_RANGE, {init:0, format:y => `${fr(y, 2)} m`, onChange:() => { S.z0 = pZ.value; updateParametres(); }});
+
+function updateParametres() {
+  S.m = pM.value; S.k = pK.value;
+  const w = Math.sqrt(S.k / S.m), ze = zEquilibre(), A = Math.abs(S.z0 - ze);
+  $('l1').textContent = `Position d'équilibre : z_éq = −mg/k = ${fmt3(ze)} m`;
+  $('l2').textContent = `Amplitude : A = |z₀ − z_éq| = ${fmt3(A)} m`;
+  $('l3').textContent = `Pulsation : ω = √(k/m) = ${fmt3(w)} rad/s`;
+  $('l4').textContent = `Période : T = 2π/ω = ${fmt3(2 * Math.PI / w)} s`;
+  $('l5').textContent = `Énergie mécanique : Em = ${fmt3(energies([S.z0, 0])[3])} J`;
+  initPlot();
+}
+
+function initPlot() {
+  S.t = 0; S.y = [S.z0, 0]; S.hist = {t:[], e:[[], [], [], []]};
+  // Bornes fixes pour toute l'oscillation (énergie conservée) : extrémités z₀ et 2 z_éq − z₀
+  const ze = zEquilibre(), zB = 2 * ze - S.z0, vals = [0];
+  for (const z of [S.z0, zB, ze]) { const [, Epg, Epe] = energies([z, 0]); vals.push(Epg, Epe); }
+  const Em = energies([S.z0, 0])[3], Epmin = energies([ze, 0]).slice(1, 3).reduce((a, b) => a + b);
+  vals.push(Em, Em - Epmin);
+  let lo = Math.min(...vals), hi = Math.max(...vals); const pad = 0.08 * ((hi - lo) || 1);
+  S.eLim = [lo - pad, hi + pad];
+  S.zLo = Math.min(-10, zB - R_MASSE - 0.8, S.z0 - R_MASSE - 0.8);   // la masse reste visible
+  $('titre').innerHTML = `<b>Système masse-ressort</b><br>pointillés : blanc z = 0, bleu équilibre`;
+  drawState();
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+const Z_HAUT = 7;   // m, haut de la vue
+let vue = null;     // transformation monde → écran de la vue du système (pour la souris)
+
+function drawState() {
+  const e = energies(S.y);
+  S.hist.t.push(S.t); e.forEach((v, i) => S.hist.e[i].push(v));
+  while (S.hist.t.length && S.hist.t[0] < S.t - T_FEN) { S.hist.t.shift(); S.hist.e.forEach(a => a.shift()); }
+  $('temps').textContent = `t = ${fr(S.t, 2)} s  |  z = ${fr(S.y[0], 3)} m`;
+  drawSysteme(); drawEnergie();
+}
+
+function drawSysteme() {
+  const [g, W, H] = fitCanvas($('cSys'));
+  const mt = 48, mb = 14, ech = (H - mt - mb) / (Z_HAUT - S.zLo);  // px par mètre (aspect 1:1)
+  const cx = W / 2 + 14, X = x => cx + x * ech, Y = z => mt + (Z_HAUT - z) * ech;
+  vue = {Y, inv:py => Z_HAUT - (py - mt) / ech};
+  g.clearRect(0, 0, W, H); g.font = '13px "Source Sans 3", sans-serif';
+  // Axe z gradué
+  const ax = 34; g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.lineWidth = 1; g.textAlign = 'right';
+  g.beginPath(); g.moveTo(ax, Y(Z_HAUT)); g.lineTo(ax, Y(S.zLo)); g.stroke();
+  for (const t of niceTicks(S.zLo, Z_HAUT, 8)) { g.beginPath(); g.moveTo(ax - 4, Y(t)); g.lineTo(ax, Y(t)); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ax - 7, Y(t) + 4); }
+  g.save(); g.translate(11, Y((Z_HAUT + S.zLo) / 2)); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText('z (m)', 0, 0); g.restore();
+  // Support
+  const sw = 1.4 * ech; g.strokeStyle = COL.brun; g.lineWidth = 3;
+  g.beginPath(); g.moveTo(cx - sw, Y(Z_ATTACHE)); g.lineTo(cx + sw, Y(Z_ATTACHE)); g.stroke();
+  g.lineWidth = 1.5; for (let i = 0; i <= 8; i++) { const x = cx - sw + i * 2 * sw / 8; g.beginPath(); g.moveTo(x, Y(Z_ATTACHE)); g.lineTo(x + 8, Y(Z_ATTACHE) - 8); g.stroke(); }
+  // Repères : z = 0 (blanc) et équilibre (bleu)
+  const ze = zEquilibre(), lx = R_MASSE * 1.6 * ech;
+  g.setLineDash([3, 4]); g.lineWidth = 1.5;
+  g.strokeStyle = 'rgba(255,255,255,.75)'; g.beginPath(); g.moveTo(cx - lx, Y(0)); g.lineTo(cx + lx, Y(0)); g.stroke();
+  g.strokeStyle = COL.bleu; g.beginPath(); g.moveTo(cx - lx, Y(ze)); g.lineTo(cx + lx, Y(ze)); g.stroke();
+  g.setLineDash([]);
+  // Ressort (du point d'attache au centre de la masse, comme dans le .pyw)
+  const z = S.y[0], pts = spring([0, Z_ATTACHE], [0, z], NODES, LARG);
+  g.strokeStyle = COL.ink; g.lineWidth = 1.5; g.lineJoin = 'round'; g.beginPath();
+  pts.forEach(([x, y], i) => i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y))); g.stroke();
+  // Masse
+  g.beginPath(); g.arc(cx, Y(z), R_MASSE * ech, 0, 2 * Math.PI);
+  g.fillStyle = 'rgba(21,101,192,.55)'; g.fill(); g.strokeStyle = '#448aff'; g.lineWidth = 1.5; g.stroke();
+  g.fillStyle = COL.ink; g.textAlign = 'center'; g.fillText('m', cx, Y(z) + 4);
+}
+
+function drawEnergie() {
+  const t0 = Math.max(0, S.t - T_FEN), [y0, y1] = S.eLim, yt = niceTicks(y0, y1, 6);
+  const P = plot2D($('cE'), {xlim:[t0, t0 + T_FEN], ylim:S.eLim,
+    xticks:Array.from({length:11}, (_, i) => Math.ceil(t0) + i).filter(t => t <= t0 + T_FEN),
+    yticks:[], xlabel:'Temps t (s)', ylabel:'Énergie E (J)',
+    series:[{x:S.hist.t, y:S.hist.e[0], color:COL.vert, label:'Cinétique'},
+            {x:S.hist.t, y:S.hist.e[1], color:COL.bleu, label:'Pesanteur'},
+            {x:S.hist.t, y:S.hist.e[2], color:COL.jaune, label:'Élastique'},
+            {x:S.hist.t, y:S.hist.e[3], color:ROUGE, label:'Mécanique'}]});
+  // Graduations y avec virgule décimale et précision adaptée (valeurs parfois très petites)
+  const {g, Y} = P; g.font = '13px "Source Sans 3", sans-serif'; g.fillStyle = COL.mute; g.textAlign = 'right';
+  for (const t of yt) g.fillText(fmt3(t), 46, Y(t) + 4);
+}
+
+// =====================================================================================
+// [À ADAPTER] Souris : choix de la position initiale (clic_on / bouge / clic_off)
+// =====================================================================================
+const cSys = $('cSys');
+function zSouris(ev) {
+  const r = cSys.getBoundingClientRect(), z = vue.inv(ev.clientY - r.top);
+  return Math.min(Z0_RANGE[1], Math.max(Z0_RANGE[0], z));
+}
+cSys.addEventListener('pointerdown', ev => { S.drag = true; cSys.setPointerCapture(ev.pointerId); S.z0 = zSouris(ev); pZ.set(S.z0); updateParametres(); });
+cSys.addEventListener('pointermove', ev => { if (!S.drag) return; S.z0 = zSouris(ev); pZ.set(S.z0); updateParametres(); });
+const finDrag = () => { S.drag = false; };
+cSys.addEventListener('pointerup', finDrag); cSys.addEventListener('pointercancel', finDrag);
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+bStart.addEventListener('click', () => { S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', () => { S.running = false; bStart.classList.remove('on'); });
+$('bInit').addEventListener('click', initPlot);
+
+const ro = new ResizeObserver(() => { drawSysteme(); drawEnergie(); });
+for (const id of ['vSys', 'vE']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running && !S.drag) { avance(dt / RALENTI); drawState(); }   // pas d'évolution pendant le choix de z₀
+  requestAnimationFrame(loop);
+}
+updateParametres();
+requestAnimationFrame(loop);
+document.fonts && document.fonts.ready.then(() => { drawSysteme(); drawEnergie(); });
+}
+</script>
+</body>
+</html>

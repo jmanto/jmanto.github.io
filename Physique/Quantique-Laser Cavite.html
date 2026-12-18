@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Laser 3 – Cavité et oscillation laser</title>
+<meta name="claude:search" content="Simulation web, troisième page de la série sur le laser : cavité optique et oscillation laser. Milieu à quatre niveaux pompé entre un miroir totalement réfléchissant et un miroir de sortie de réflectivité R. Photons dessinés comme trains d'onde faisant des allers-retours, émission stimulée, pertes par le miroir de sortie, seuil d'oscillation (gain × réflexion = 1 par aller-retour), blocage du gain et de l'inversion au seuil, oscillations de relaxation au démarrage, caractéristique puissance de sortie – pompage, cohérence du faisceau (photons issus d'un même photon spontané, même phase). Comparaison avec et sans miroirs. Vue 2D, sans three.js.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     Laser 3 – Cavité optique et oscillation laser : miroirs, émission stimulée, seuil,
+     faisceau cohérent. Jean-Marie Antonietti, 2026, avec Claude ai
+     Variante du canevas : la scène est dessinée dans un canvas 2D (pas de three.js),
+     comme Optique-Laser-Transitions.html et Optique-Laser-Pompage.html.
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Règles propres à cette simulation ---------- */
+.profil{color:var(--mute);margin:-6px 0 12px;font-size:14px}
+.cap .leg{color:var(--mute)}
+.ok{color:var(--vert)} .ko{color:#ef9a9a}
+input[type=range]:disabled{opacity:.35}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres ---------- -->
+  <aside class="box">
+    <h1>Cavité et oscillation laser</h1>
+    <div class="row">
+      <label for="cmbConf">Configuration</label>
+      <select id="cmbConf"></select>
+    </div>
+    <p class="profil" id="lblConf"></p>
+    <div class="row">
+      <div class="lab"><label for="sW">Taux de pompage W</label><span class="val" id="vW"></span></div>
+      <input type="range" id="sW" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sR">Réflectivité du miroir de sortie R</label><span class="val" id="vR"></span></div>
+      <input type="range" id="sR" min="0" max="200" step="1">
+    </div>
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <button id="bPompe">Couper la pompe</button>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p><p id="l5"></p><p id="l6"></p><p id="l7"></p></div>
+    <p class="hint">Milieu à quatre niveaux (page précédente) : le niveau laser bas se vide aussitôt, seuls comptent les atomes excités N. Une petite fraction des émissions spontanées part dans l'axe de la cavité et sert de « graine ». Les photons issus d'une même graine par émission stimulée ont la même phase : leurs crêtes sont alignées. Les tirets des graphiques sont la solution des équations du laser ; les traits pleins, le tirage aléatoire. Le temps et la lumière sont très ralentis.</p>
+  </aside>
+  <!-- ---------- Zone des résultats : cavité, évolutions temporelles et caractéristique, bandeau gain/pertes ---------- -->
+  <main class="box res" style="--rows:minmax(280px,2.2fr) minmax(260px,2fr) 92px;--rows-m:240px auto 92px">
+    <div class="fig" id="vS"><canvas id="cS"></canvas>
+      <div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+    <div class="multi" style="--cols:1.6fr 1fr">
+      <div class="col">
+        <div class="fig" id="vn"><canvas id="cn"></canvas></div>
+        <div class="fig" id="vN"><canvas id="cN"></canvas></div>
+      </div>
+      <div class="fig" id="vP"><canvas id="cP"></canvas></div>
+    </div>
+    <div class="fig" id="vB"><canvas id="cB"></canvas></div>
+  </main>
+</div>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations (scene3D omis : pas de 3D ici)
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');
+const fr = (x, d) => x.toFixed(d).replace('.', ',');
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1;
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = s.width || 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - (opt.legW || 150); g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke(); g.setLineDash([]);
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et physique de la simulation
+// =====================================================================================
+const NA = 60;               // nombre d'atomes du milieu
+const TAU = 1.5;             // s, durée de vie du niveau laser haut (temps ralenti)
+const LC = 10;               // longueur de la cavité (unités de la vue) : miroirs en x = 0 et x = LC
+const X_MED = [1.6, 8.4];    // étendue du milieu amplificateur
+const C_VIS = 20;            // vitesse apparente de la lumière (unités/s)
+const T_AR = 2 * LC / C_VIS; // s, durée d'un aller-retour
+const KAPPA = 0.04;          // taux d'émission stimulée par photon et par atome excité, dans le milieu (s⁻¹)
+const K_EFF = KAPPA * (X_MED[1] - X_MED[0]) / LC;   // moyenné sur la cavité (équations du laser)
+const BETA = 0.06;           // fraction des émissions spontanées dans l'axe de la cavité
+const T_FEN = 30;            // s, fenêtre des graphiques temporels
+const T_MOY = 5;             // s, moyenne glissante de la puissance de sortie mesurée
+const H_INT = 0.005;         // s, pas de la simulation
+const W_RANGE = [0.05, 1], R_RANGE = [0.1, 0.9];
+const C_LASER = '#ef5350', C_POMPE = COL.vert, C_SPO = COL.orange, C_STI = '#ce93d8';
+const K_ONDE = 2 * Math.PI / 0.3;  // nombre d'onde des trains d'onde dessinés
+
+const CONFIGS = {
+  "Cavité à deux miroirs": {miroirs:true,
+    texte:"Le milieu pompé est placé entre un miroir totalement réfléchissant (à gauche) et un miroir de sortie partiellement transparent (à droite, réflectivité R). Les photons émis dans l'axe font des allers-retours et sont multipliés par émission stimulée ; à chaque aller-retour, une fraction 1 − R sort : c'est le faisceau laser."},
+  "Sans miroirs": {miroirs:false,
+    texte:"Mêmes atomes, même pompage, mais sans miroirs : chaque photon ne traverse le milieu qu'une fois. L'amplification reste faible et la lumière émise est surtout de la fluorescence dans toutes les directions : pas d'oscillation laser."},
+};
+
+// Durée de vie d'un photon dans la cavité : pertes −ln R par aller-retour (sans miroirs : une demi-traversée en moyenne)
+const tauC = (conf, R) => conf.miroirs ? -T_AR / Math.log(R) : LC / (2 * C_VIS);
+const Nseuil = tc => 1 / (K_EFF * tc);                         // inversion au seuil : gain = pertes
+const Wseuil = Nth => Nth < NA ? Nth / (TAU * (NA - Nth)) : Infinity;
+// Équations du laser (milieu à quatre niveaux) : y = [N, n]
+function derivees([N, n], W, tc) {
+  return [W * (NA - N) - N / TAU - K_EFF * n * N, K_EFF * n * N - n / tc + BETA * N / TAU];
+}
+function rk4(y, h, W, tc) {
+  const k1 = derivees(y, W, tc), k2 = derivees([y[0] + h / 2 * k1[0], y[1] + h / 2 * k1[1]], W, tc);
+  const k3 = derivees([y[0] + h / 2 * k2[0], y[1] + h / 2 * k2[1]], W, tc), k4 = derivees([y[0] + h * k3[0], y[1] + h * k3[1]], W, tc);
+  return [y[0] + h / 6 * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]), y[1] + h / 6 * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1])];
+}
+function stationnaire(W, tc) {    // régime permanent : dichotomie sur N (n déduit de dn/dt = 0)
+  const nDe = N => BETA * N / TAU / Math.max(1e-12, 1 / tc - K_EFF * N);
+  let a = 0, b = Math.min(NA, Nseuil(tc) * (1 - 1e-9));
+  for (let i = 0; i < 80; i++) { const m = (a + b) / 2; if (W * (NA - m) - m / TAU - K_EFF * m * nDe(m) > 0) a = m; else b = m; }
+  const N = (a + b) / 2; return [N, nDe(N)];
+}
+const sortieTh = (n, conf, R) => conf.miroirs ? n * (-Math.log(R)) / T_AR : 0;   // photons/s par le miroir de sortie
+
+// Atomes du milieu : 15 colonnes × 4 rangées, légèrement désordonnées
+const ATOMES = [];
+for (let i = 0; i < 15; i++) for (let j = 0; j < 4; j++)
+  ATOMES.push({x:1.9 + i * 0.44 + 0.16 * (rnd() - 0.5), y:-0.6 + j * 0.4 + 0.12 * (rnd() - 0.5), fl:0, fc:'#fff'});
+
+let CONF;
+const S = {t:0, running:false, pompe:1, exc:[], ph:[], th:[0, 0], lig:0, sorties:[], n:{}, hist:{t:[], n:[], N:[], nth:[], Nth:[]}};
+
+function flash(i, c) { ATOMES[i].fl = 1; ATOMES[i].fc = c; }
+function pas(h) {
+  const W = S.W * S.pompe;
+  let Nexc = 0;
+  for (let i = 0; i < NA; i++) {
+    if (!S.exc[i]) { if (rnd() < W * h) { S.exc[i] = 1; S.n.pompe++; flash(i, C_POMPE); } }
+    else if (rnd() < h / TAU) {                      // Émission spontanée
+      S.exc[i] = 0; S.n.spo++; flash(i, C_SPO);
+      const a = ATOMES[i];
+      if (rnd() < BETA) S.ph.push({t:'mode', x:a.x, y:a.y, ux:rnd() < 0.5 ? -1 : 1, uy:0, phi:2 * Math.PI * rnd(), lig:++S.lig});
+      else { const th = 2 * Math.PI * rnd(); S.ph.push({t:'libre', x:a.x, y:a.y, ux:Math.cos(th), uy:Math.sin(th), phi:2 * Math.PI * rnd()}); }
+    }
+    Nexc += S.exc[i];
+  }
+  const nouv = [];
+  for (const p of S.ph) {
+    p.x += p.ux * C_VIS * h; p.y += p.uy * C_VIS * h;
+    if (p.t !== 'mode') continue;
+    // Émission stimulée dans le milieu : copie conforme (même direction, même phase, même lignée)
+    if (p.x > X_MED[0] && p.x < X_MED[1] && Nexc > 0 && rnd() < KAPPA * Nexc * h) {
+      let best = -1, dmin = Infinity;
+      for (let i = 0; i < NA; i++) if (S.exc[i]) { const d = Math.abs(ATOMES[i].x - p.x) + 0.5 * Math.abs(ATOMES[i].y - p.y); if (d < dmin) { dmin = d; best = i; } }
+      S.exc[best] = 0; Nexc--; S.n.sti++; flash(best, C_STI);
+      // la copie naît un peu en avant ou en arrière dans l'axe : la phase, liée à la position (k·x − ωt), reste la même
+      nouv.push({t:'mode', x:p.x + 4 * (rnd() - 0.5), y:ATOMES[best].y, ux:p.ux, uy:0, phi:p.phi, lig:p.lig});
+    }
+    // Miroirs (la phase est prolongée avec un déphasage de π à la réflexion)
+    if (p.x >= LC && p.ux > 0) {
+      if (CONF.miroirs && rnd() < S.R) { p.x = 2 * LC - p.x; p.ux = -1; p.phi += 2 * K_ONDE * LC + Math.PI; }
+      else { p.t = 'sortie'; if (CONF.miroirs) S.sorties.push(S.t); }
+    } else if (p.x <= 0 && p.ux < 0) {
+      if (CONF.miroirs) { p.x = -p.x; p.ux = 1; p.phi -= Math.PI; } else p.t = 'libre';
+    }
+  }
+  S.ph = S.ph.concat(nouv).filter(p => p.x > -1.2 && p.x < LC + 3.2 && Math.abs(p.y) < 2.2);
+  S.th = rk4(S.th, h, W, S.tc);
+}
+function avance(dt) {
+  const n = Math.max(1, Math.ceil(dt / H_INT)), h = dt / n;
+  for (let i = 0; i < n; i++) { pas(h); S.t += h; }
+}
+const nExc = () => S.exc.reduce((s, e) => s + e, 0);
+const nMode = () => S.ph.reduce((s, p) => s + (p.t === 'mode'), 0);
+function coherence() {           // part des photons de la cavité issus de la même graine
+  const c = new Map(); let n = 0, m = 0;
+  for (const p of S.ph) if (p.t === 'mode') { n++; const k = (c.get(p.lig) || 0) + 1; c.set(p.lig, k); if (k > m) m = k; }
+  return n >= 5 ? m / n : null;
+}
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+const cmb = $('cmbConf');
+for (const nom of Object.keys(CONFIGS)) cmb.add(new Option(nom, nom));
+const pW = slider('sW', 'vW', W_RANGE, {log:true, init:0.6, format:y => `${fmt3(y)} s⁻¹`, onChange:updateParametres});
+const pR = slider('sR', 'vR', R_RANGE, {init:0.8, format:y => `${fr(100 * y, 0)} %`, onChange:updateParametres});
+
+function changeConfig() {
+  CONF = CONFIGS[cmb.value]; $('lblConf').textContent = CONF.texte; $('sR').disabled = !CONF.miroirs;
+  updateParametres();
+}
+cmb.addEventListener('change', changeConfig);
+
+function updateParametres() {
+  S.W = pW.value; S.R = pR.value; S.tc = tauC(CONF, S.R);
+  S.Nth = Nseuil(S.tc); S.Wth = Wseuil(S.Nth);
+  $('l1').textContent = `Durée de vie des photons dans la cavité : τc = ${fmt3(S.tc)} s`;
+  $('l2').textContent = S.Nth < NA ? `Seuil : N = ${fr(S.Nth, 1)} atomes excités, W = ${fmt3(S.Wth)} s⁻¹` : `Seuil inaccessible : il faudrait N = ${fmt3(S.Nth)} > ${NA} atomes excités`;
+  majRegime();
+  initPlot();
+}
+function majRegime() {
+  const W = S.W * S.pompe, laser = W > S.Wth;
+  const [, nst] = stationnaire(W, S.tc); S.Pth = sortieTh(nst, CONF, S.R);
+  $('l3').innerHTML = laser ? `<span class="ok">Au-dessus du seuil : oscillation laser</span>` : `<span class="ko">Sous le seuil : fluorescence seulement</span>`;
+}
+function initPlot() {
+  seed = 1;
+  S.t = 0; S.exc = Array(NA).fill(0); S.ph = []; S.th = [0, 0]; S.lig = 0; S.sorties = [];
+  S.n = {pompe:0, spo:0, sti:0};
+  for (const a of ATOMES) a.fl = 0;
+  S.hist = {t:[0], n:[0], N:[0], nth:[0], Nth:[0]};
+  $('titre').innerHTML = `<b>Cavité laser</b> <span class="leg">&nbsp;(atomes : <span style="color:${COL.bleu}">●</span> fondamental, <span style="color:${COL.rose}">●</span> excité ; anneaux : <span style="color:${C_POMPE}">pompage</span>, <span style="color:${C_SPO}">ém. spontanée</span>, <span style="color:${C_STI}">ém. stimulée</span>)</span>`;
+  drawState();
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+function niceTicks(a, b, n = 6) {
+  const pas0 = (b - a) / n, p = 10 ** Math.floor(Math.log10(pas0)), r = pas0 / p;
+  const s = (r < 1.5 ? 1 : r < 3.5 ? 2 : r < 7.5 ? 5 : 10) * p, out = [];
+  for (let t = Math.ceil(a / s) * s; t <= b + 1e-9; t += s) out.push(Math.round(t / s) * s);
+  return out;
+}
+
+function drawScene() {
+  const [g, W, H] = fitCanvas($('cS'));
+  const mt = $('titre').parentElement.offsetHeight + 8, mb = 24, ml = 8, mr = 8;
+  const etroit = W < 640, wx0 = etroit ? -0.5 : -0.9, wx1 = LC + (etroit ? 1.4 : 3.0), wy0 = -1.75, wy1 = 1.75;
+  const k = Math.min((W - ml - mr) / (wx1 - wx0), (H - mt - mb) / (wy1 - wy0));
+  const ox = ml + (W - ml - mr - k * (wx1 - wx0)) / 2, oy = mt + (H - mt - mb - k * (wy1 - wy0)) / 2;
+  const X = x => ox + (x - wx0) * k, Y = y => oy + (wy1 - y) * k;
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif';
+
+  // Lampe de pompage (s'illumine avec W)
+  const Wa = S.W * S.pompe, lum = Math.min(1, Wa / W_RANGE[1]);
+  const gl = g.createLinearGradient(0, Y(1.75), 0, Y(1.0));
+  gl.addColorStop(0, `rgba(129,199,132,${0.05 + 0.35 * lum})`); gl.addColorStop(1, 'rgba(129,199,132,0)');
+  g.fillStyle = gl; g.fillRect(X(X_MED[0]), Y(1.6), X(X_MED[1]) - X(X_MED[0]), Y(0.95) - Y(1.6));
+  g.fillStyle = `rgba(129,199,132,${0.25 + 0.75 * lum})`; g.fillRect(X(X_MED[0] + 0.2), Y(1.42), X(X_MED[1] - 0.2) - X(X_MED[0] + 0.2), Y(1.28) - Y(1.42));
+  g.fillStyle = COL.mute; g.textAlign = 'center'; g.fillText(S.pompe ? 'lampe de pompage' : 'pompe coupée', X((X_MED[0] + X_MED[1]) / 2), Y(1.5) - 3);
+
+  // Milieu amplificateur
+  g.fillStyle = 'rgba(255,255,255,.04)'; g.strokeStyle = COL.grid; g.lineWidth = 1;
+  g.beginPath(); g.rect(X(X_MED[0]), Y(0.9), X(X_MED[1]) - X(X_MED[0]), Y(-0.9) - Y(0.9)); g.fill(); g.stroke();
+  g.fillStyle = COL.mute; g.fillText('milieu amplificateur', X((X_MED[0] + X_MED[1]) / 2), Y(-0.9) + 15);
+
+  // Miroirs
+  if (CONF.miroirs) {
+    const miroir = (x, op, sens) => {
+      g.strokeStyle = `rgba(207,216,220,${op})`; g.lineWidth = Math.max(3, 0.1 * k);
+      g.beginPath(); g.moveTo(X(x + sens * 0.12), Y(1.05)); g.quadraticCurveTo(X(x - sens * 0.08), Y(0), X(x + sens * 0.12), Y(-1.05)); g.stroke();
+    };
+    miroir(0, 1, -1); miroir(LC, 0.35 + 0.6 * S.R, 1);
+    g.fillStyle = COL.mute; g.textAlign = 'center';
+    g.fillText('R = 100 %', X(0), Y(-1.05) + 15); g.fillText(`R = ${fr(100 * S.R, 0)} %`, X(LC), Y(-1.05) + 15);
+    if (!etroit) { g.textAlign = 'left'; g.fillText('faisceau de sortie →', X(LC + 0.35), Y(-1.05) + 15); }
+  } else { g.fillStyle = COL.mute; g.textAlign = 'center'; g.textAlign = 'left'; g.fillText('pas de miroir', X(wx0) + 4, Y(-1.05) + 15); g.textAlign = 'right'; g.fillText('pas de miroir', X(wx1) - 4, Y(-1.05) + 15); }
+
+  // Atomes
+  const r = Math.max(3, 0.1 * k);
+  ATOMES.forEach((a, i) => {
+    const px = X(a.x), py = Y(a.y);
+    if (S.exc[i]) {
+      const gg = g.createRadialGradient(px, py, r * 0.4, px, py, r * 2.6);
+      gg.addColorStop(0, 'rgba(244,143,177,.5)'); gg.addColorStop(1, 'rgba(244,143,177,0)');
+      g.fillStyle = gg; g.beginPath(); g.arc(px, py, r * 2.6, 0, 2 * Math.PI); g.fill(); g.fillStyle = COL.rose;
+    } else g.fillStyle = 'rgba(100,181,246,.75)';
+    g.beginPath(); g.arc(px, py, r, 0, 2 * Math.PI); g.fill();
+    if (a.fl > 0) { g.globalAlpha = a.fl; g.strokeStyle = a.fc; g.lineWidth = 1.5; g.beginPath(); g.arc(px, py, r * (1.3 + 2 * (1 - a.fl)), 0, 2 * Math.PI); g.stroke(); g.globalAlpha = 1; }
+  });
+
+  // Photons : trains d'onde. Dans l'axe, la phase dépend de la position absolue (onde k·x − ωt),
+  // si bien que des photons de même phase ont leurs crêtes alignées verticalement
+  const Lp = 0.7, sig = Lp / 4.5, A = 0.085, wt = K_ONDE * C_VIS * S.t;
+  const trace = (p, alpha) => {
+    for (let q = 0; q <= 28; q++) {
+      const s = -Lp / 2 + q / 28 * Lp, env = Math.exp(-s * s / (2 * sig * sig));
+      let ph;
+      if (p.t === 'libre') ph = K_ONDE * s + p.phi;
+      else { const xs = p.x + p.ux * s; ph = p.ux * K_ONDE * xs - wt + p.phi; }
+      const a = A * env * Math.sin(ph), wx = p.x + p.ux * s - p.uy * a, wy = p.y + p.uy * s + p.ux * a;
+      q ? g.lineTo(X(wx), Y(wy)) : g.moveTo(X(wx), Y(wy));
+    }
+  };
+  g.lineWidth = 1.5;
+  g.strokeStyle = 'rgba(239,83,80,.45)'; g.beginPath(); for (const p of S.ph) if (p.t === 'libre') trace(p); g.stroke();
+  g.lineWidth = 2; g.strokeStyle = '#ff5252'; g.beginPath(); for (const p of S.ph) if (p.t !== 'libre') trace(p); g.stroke();
+
+  // Bas : compteurs
+  g.fillStyle = COL.mute; g.textAlign = 'left';
+  g.fillText(`pompages : ${S.n.pompe}   ém. spontanées : ${S.n.spo}   ém. stimulées : ${S.n.sti}`, ml + 4, H - 7);
+}
+
+function drawTemps() {
+  const t0 = Math.max(0, S.t - T_FEN), t1 = t0 + T_FEN, xt = niceTicks(t0, t1, 6);
+  const nmax = Math.max(10, ...S.hist.n, ...S.hist.nth) * 1.1;
+  plot2D($('cn'), {xlim:[t0, t1], ylim:[0, nmax], xticks:xt, yticks:niceTicks(0, nmax, 4), ylabel:'Photons n', zero:false, legW:170,
+    series:[{x:S.hist.t, y:S.hist.n, color:C_LASER, label:'photons dans la cavité'}, {x:S.hist.t, y:S.hist.nth, color:'rgba(255,255,255,.6)', dash:[4, 4], width:1.3, label:'équations du laser'}]});
+  const series = [{x:S.hist.t, y:S.hist.N, color:COL.rose, label:'atomes excités N'}, {x:S.hist.t, y:S.hist.Nth, color:'rgba(255,255,255,.6)', dash:[4, 4], width:1.3}];
+  if (S.Nth < NA) series.push({x:[t0, t1], y:[S.Nth, S.Nth], color:COL.jaune, dash:[6, 4], width:1.3, label:'seuil N (gain = pertes)'});
+  plot2D($('cN'), {xlim:[t0, t1], ylim:[0, NA], xticks:xt, yticks:niceTicks(0, NA, 4), xlabel:'Temps t (s, ralenti)', ylabel:'Atomes N', zero:false, legW:170, series});
+}
+
+function puissanceMesuree() { const t0 = S.t - T_MOY; return S.sorties.filter(t => t > t0).length / Math.min(T_MOY, Math.max(S.t, 1e-9)); }
+
+function drawCaracteristique() {
+  const Ws = [], Ps = [];
+  for (let i = 0; i <= 150; i++) { const w = W_RANGE[1] * i / 150; Ws.push(w); Ps.push(sortieTh(stationnaire(w, S.tc)[1], CONF, S.R)); }
+  const Wa = S.W * S.pompe, Pmax = Math.max(5, ...Ps, puissanceMesuree()) * 1.1;
+  const vlines = [{x:Wa, color:COL.jaune, dash:[]}];
+  if (S.Wth < W_RANGE[1]) vlines.push({x:S.Wth, color:'rgba(255,255,255,.45)', dash:[4, 4]});
+  const P = plot2D($('cP'), {xlim:[0, W_RANGE[1]], ylim:[0, Pmax], xticks:[0, 0.2, 0.4, 0.6, 0.8, 1], yticks:niceTicks(0, Pmax, 5),
+    xlabel:'Taux de pompage W (s⁻¹)', ylabel:'Puissance de sortie (photons/s)', zero:false,
+    series:[{x:Ws, y:Ps, color:COL.orange}], vlines});
+  const {g, X, Y} = P;
+  g.fillStyle = COL.jaune; g.beginPath(); g.arc(X(Wa), Y(S.Pth), 4.5, 0, 2 * Math.PI); g.fill();
+  if (S.t > 2) { g.strokeStyle = C_LASER; g.lineWidth = 2; g.beginPath(); g.arc(X(Wa), Y(puissanceMesuree()), 6, 0, 2 * Math.PI); g.stroke(); }
+  g.font = '12px "Source Sans 3", sans-serif'; g.textAlign = 'left'; g.fillStyle = COL.mute;
+  g.fillText('régime permanent (théorie)', X(0) + 6, Y(Pmax) + 14);
+  g.fillStyle = C_LASER; g.fillText('○ mesure (moyenne sur 5 s)', X(0) + 6, Y(Pmax) + 30);
+  if (S.Wth < W_RANGE[1]) { g.fillStyle = COL.mute; g.fillText('seuil', X(S.Wth) + 4, Y(0) - 6); }
+}
+
+// Bandeau : gain par aller-retour comparé aux pertes (condition d'oscillation G·R = 1)
+function drawBandeau() {
+  const [g, W, H] = fitCanvas($('cB'));
+  const et = W < 640, ml = 20, mr = 20, y = 26, h = 22;
+  g.clearRect(0, 0, W, H); g.font = '13px "Source Sans 3", sans-serif';
+  if (!CONF.miroirs) {
+    g.fillStyle = COL.ink; g.textAlign = 'left';
+    g.fillText('Sans miroirs, pas de rétroaction : chaque photon ne traverse le milieu qu\'une fois.', ml, 30);
+    g.fillStyle = COL.mute; g.fillText(`Gain sur une traversée : G = e^(κ N L/c) = ${fr(Math.exp(K_EFF * nExc() * LC / C_VIS), 2)}, bien trop faible pour une oscillation.`, ml, 52);
+    return;
+  }
+  const lo = Math.log(0.25), hi = Math.log(4), X = v => ml + (Math.log(Math.min(4, Math.max(0.25, v))) - lo) / (hi - lo) * (W - ml - mr);
+  const GR = Math.exp(K_EFF * nExc() * T_AR) * S.R;
+  g.fillStyle = 'rgba(239,83,80,.15)'; g.fillRect(X(0.25), y, X(1) - X(0.25), h);
+  g.fillStyle = 'rgba(129,199,132,.15)'; g.fillRect(X(1), y, X(4) - X(1), h);
+  g.fillStyle = GR > 1 ? COL.vert : '#ef5350'; g.fillRect(Math.min(X(1), X(GR)), y + 5, Math.abs(X(GR) - X(1)), h - 10);
+  g.strokeStyle = COL.jaune; g.lineWidth = 2; g.beginPath(); g.moveTo(X(1), y - 4); g.lineTo(X(1), y + h + 4); g.stroke();
+  g.fillStyle = COL.ink; g.textAlign = 'left';
+  g.fillText(et ? `G·R = ${fr(GR, 2)}` : `Gain × réflexion par aller-retour : G·R = e^(κN·2L/c) · R = ${fr(GR, 2)}`, ml, 17);
+  g.textAlign = 'right'; g.fillStyle = COL.jaune; g.fillText(et ? 'seuil : G·R = 1' : 'trait jaune : seuil d\'oscillation G·R = 1', W - mr, 17);
+  g.fillStyle = COL.mute; g.textAlign = 'left'; g.fillText(et ? 'la lumière s\'éteint' : 'G·R < 1 : la lumière s\'éteint d\'un aller-retour à l\'autre', X(0.25) + 6, y + h + 18);
+  g.textAlign = 'right'; g.fillText(et ? 's\'amplifie' : 'G·R > 1 : la lumière s\'amplifie', X(4) - 6, y + h + 18);
+}
+
+function drawState() {
+  const n = nMode(), N = nExc(), c = coherence();
+  $('l4').textContent = `Atomes excités : N = ${N}  |  photons dans la cavité : n = ${n}`;
+  $('l5').textContent = CONF.miroirs ? `Puissance de sortie : ${fr(puissanceMesuree(), 1)} photons/s (théorie : ${fr(S.Pth, 1)})` : 'Puissance de sortie : pas de faisceau';
+  $('l6').textContent = `Cohérence : ${c === null ? '—' : `${fr(100 * c, 0)} % des photons de la cavité viennent de la même graine`}`;
+  $('l7').textContent = `Au régime permanent, N reste bloqué au seuil : le surplus de pompage part dans le faisceau.`;
+  $('temps').textContent = `t = ${fr(S.t, 1)} s  |  n = ${n}  |  N = ${N}`;
+  drawGraphes();
+}
+function drawGraphes() { drawScene(); drawTemps(); drawCaracteristique(); drawBandeau(); }
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart'), bPompe = $('bPompe');
+bStart.addEventListener('click', () => { S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', () => { S.running = false; bStart.classList.remove('on'); });
+$('bInit').addEventListener('click', initPlot);
+bPompe.addEventListener('click', () => {      // Couper / rétablir la pompe sans repartir de t = 0
+  S.pompe = 1 - S.pompe; bPompe.textContent = S.pompe ? 'Couper la pompe' : 'Rétablir la pompe';
+  bPompe.classList.toggle('on', !S.pompe); majRegime(); drawState();
+});
+
+const ro = new ResizeObserver(() => drawGraphes());
+for (const id of ['vS', 'vn', 'vN', 'vP', 'vB']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) {
+    avance(dt);
+    S.hist.t.push(S.t); S.hist.n.push(nMode()); S.hist.N.push(nExc()); S.hist.nth.push(S.th[1]); S.hist.Nth.push(S.th[0]);
+    while (S.hist.t.length && S.hist.t[0] < S.t - T_FEN) for (const a of Object.values(S.hist)) a.shift();
+    while (S.sorties.length && S.sorties[0] < S.t - T_MOY) S.sorties.shift();
+    for (const a of ATOMES) a.fl = Math.max(0, a.fl - 2 * dt);
+    drawState();
+  }
+  requestAnimationFrame(loop);
+}
+changeConfig();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

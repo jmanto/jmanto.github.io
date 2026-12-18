@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Oscillations – Chaîne d'oscillateurs couplés</title>
+<meta name="claude:search" content="Simulation de trois masses couplées par quatre ressorts entre deux murs : vue 3D orientable avec les ressorts en hélice, positions des masses au cours du temps et spectre de Fourier. On choisit les masses et les conditions initiales (modes propres ou combinaison). Transcription de Oscillations-Couplés.pyw.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     OSCILLATIONS – CHAÎNE D'OSCILLATEURS COUPLÉS — Jean-Marie Antonietti, 2025-2026
+     Version web de Oscillations-Couplés.pyw, construite sur Canevas-Simulation.html.
+     La vue 3D ajoute les murs et les quatre ressorts, absents de la version Python.
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+/* Rangée de plusieurs figures côte à côte : colonnes réglées par --cols ; .col empile des figures dans une colonne */
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+/* Notation vectorielle : flèche dessinée au-dessus de la lettre (le caractère combinant U+20D7 s'affiche mal selon les polices) */
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Règles propres à cette simulation ---------- */
+.leg{display:inline-flex;gap:10px;margin-left:8px}
+.leg i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px;vertical-align:-1px}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres (même ordre que dans l'app PyQt) ---------- -->
+  <aside class="box">
+    <h1>Chaîne d'oscillateurs couplés</h1>
+    <div class="row">
+      <div class="lab"><label for="sM1">Masse 1</label><span class="val" id="vM1"></span></div>
+      <input type="range" id="sM1" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sM2">Masse 2</label><span class="val" id="vM2"></span></div>
+      <input type="range" id="sM2" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sM3">Masse 3</label><span class="val" id="vM3"></span></div>
+      <input type="range" id="sM3" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <label for="selMode">Conditions initiales</label>
+      <select id="selMode">
+        <option value="0">Mode propre 1</option>
+        <option value="1">Mode propre 2</option>
+        <option value="2">Mode propre 3</option>
+        <option value="3" selected>Combinaison</option>
+      </select>
+    </div>
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <button id="bCam">Vue initiale de la caméra</button>
+    <h2>Grandeurs calculées (k = 1 N/m pour les quatre ressorts)</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p></div>
+    <p class="hint">Vue 3D : glisser pour tourner, molette pour zoomer, clic droit pour déplacer. Animation accélérée ×3.</p>
+  </aside>
+  <!-- ---------- Zone des résultats : vue 3D, puis positions et spectre côte à côte ---------- -->
+  <main class="box res" style="--rows:minmax(300px,1.5fr) minmax(250px,1fr);--rows-m:300px auto">
+    <div class="fig" id="v3d"><div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+    <div class="multi" style="--cols:2fr 1fr">
+      <div class="fig" id="vP"><canvas id="cP"></canvas></div>
+      <div class="fig" id="vF"><canvas id="cF"></canvas></div>
+    </div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');          // équivalent de :.3g, virgule décimale
+const fr = (x, d) => x.toFixed(d).replace('.', ',');                            // nombre fixe de décimales
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);                     // slider → valeur (linéaire)
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+
+// Slider : relie un <input range>, son label de valeur et une grandeur physique
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+// Canvas 2D net quelle que soit la densité de l'écran
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+// Graphique 2D standard (équivalent d'un axe matplotlib avec le style apps.mplstyle)
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke();
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+// Scène three.js standard : fond, caméra, lumières, contrôle orbital, redimensionnement
+function scene3D(container, {cam, target, fov = 34, fovNarrow = 58}) {
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0x171a1e);
+  container.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(fov, 2, 0.1, 100);
+  const C0 = new THREE.Vector3(...cam), T0 = new THREE.Vector3(...target);
+  camera.position.copy(C0); camera.lookAt(T0);
+  let controls = null;
+  if (THREE.OrbitControls) { controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.copy(T0); controls.enableDamping = true; }
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(-2, 4, 5); scene.add(dl);
+  const resize = () => { const w = container.clientWidth, h = container.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.fov = w / h < 1.4 ? fovNarrow : fov; camera.updateProjectionMatrix(); };
+  const reset = () => { camera.position.copy(C0); if (controls) controls.target.copy(T0); camera.lookAt(T0); };
+  return {renderer, scene, camera, controls, resize, reset, render(){ if (controls) controls.update(); renderer.render(scene, camera); }};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et physique (repris de Oscillations-Couplés.pyw)
+// =====================================================================================
+const L0 = 1;                         // m, longueur au repos des ressorts (self.l0) : murs en 0 et 4 l0
+const K = [1, 1, 1, 1];               // N/m, k1, k12, k23, k3
+const DT_ECH = 0.05;                  // s, pas d'échantillonnage (self.dT)
+const H_INT = 0.005;                  // s, pas d'intégration (Runge-Kutta 4), 10 pas par échantillon
+const T_FEN = 50;                     // s, fenêtre du graphique glissant (N_MAX = 1000 × 0,05 s)
+const VITESSE = 3;                    // facteur d'accélération de l'animation (temps simulé / temps réel)
+const N_FFT_MAX = 8192;               // nombre maximal d'échantillons pour le spectre
+const F_MAX = 1;                      // Hz, borne du graphique du spectre (set_xlim(0, 1))
+const COMBI = [0.2, 0.5, -0.3];       // conditions initiales « Combinaison » (× l0)
+const ROUGE = '#e57373';
+const COULEURS = [COL.bleu, COL.vert, ROUGE];
+const S = {t:0, y:[0, 0, 0, 0, 0, 0], running:false, pas:0, hist:{t:[], x:[[], [], []]}, spectre:null, modes:null};
+
+// Équations du mouvement (self.fun)
+function fun(y) {
+  const [x1, x2, x3, v1, v2, v3] = y, [k1, k12, k23, k3] = K, m = S.m;
+  return [v1, v2, v3,
+    (-k1 * x1 - k12 * (x1 - x2)) / m[0],
+    (k12 * (x1 - x2) - k23 * (x2 - x3)) / m[1],
+    (k23 * (x2 - x3) - k3 * x3) / m[2]];
+}
+function rk4(h) {
+  const y = S.y, add = (a, b, c) => a.map((v, i) => v + c * b[i]);
+  const k1 = fun(y), k2 = fun(add(y, k1, h / 2)), k3 = fun(add(y, k2, h / 2)), k4 = fun(add(y, k3, h));
+  S.y = y.map((v, i) => v + h / 6 * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]));
+}
+function avance(dtSim) {   // pas fixes ; un échantillon tous les 10 pas (dT = 0,05 s)
+  S.pas += dtSim / H_INT;
+  const nEch = Math.round(DT_ECH / H_INT);
+  let n = 0;
+  while (S.pas >= 1) { rk4(H_INT); S.pas -= 1; S.t += H_INT; if (++S.nPas % nEch === 0) { enregistre(); n++; } }
+  return n;
+}
+function enregistre() {
+  S.hist.t.push(S.t); for (let i = 0; i < 3; i++) S.hist.x[i].push(S.y[i]);
+  if (S.hist.t.length > N_FFT_MAX) { S.hist.t.shift(); S.hist.x.forEach(a => a.shift()); }
+}
+
+// Modes propres : K v = ω² M v (matrice de raideur 3×3, masses quelconques), par la méthode de Jacobi
+function modesPropres() {
+  const [k1, k12, k23, k3] = K, m = S.m, sq = m.map(Math.sqrt);
+  const Km = [[k1 + k12, -k12, 0], [-k12, k12 + k23, -k23], [0, -k23, k23 + k3]];
+  let A = Km.map((r, i) => r.map((v, j) => v / (sq[i] * sq[j]))), V = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  const mul = (P, Q) => P.map((r, i) => Q[0].map((_, j) => r.reduce((s, v, k) => s + v * Q[k][j], 0)));
+  const tr = P => P[0].map((_, j) => P.map(r => r[j]));
+  for (let it = 0; it < 50; it++) for (const [p, q] of [[0, 1], [0, 2], [1, 2]]) {
+    if (Math.abs(A[p][q]) < 1e-14) continue;
+    const th = (A[q][q] - A[p][p]) / (2 * A[p][q]), t = Math.sign(th || 1) / (Math.abs(th) + Math.sqrt(th * th + 1));
+    const c = 1 / Math.sqrt(t * t + 1), s = t * c, J = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+    J[p][p] = c; J[q][q] = c; J[p][q] = s; J[q][p] = -s;
+    A = mul(tr(J), mul(A, J)); V = mul(V, J);
+  }
+  return [0, 1, 2].map(i => ({w2:A[i][i], v:[0, 1, 2].map(r => V[r][i] / sq[r])})).sort((a, b) => a.w2 - b.w2)
+    .map(({w2, v}) => {
+      // Même normalisation que le .pyw : x1 = +0,4 l0 (amplitude maximale limitée à 0,4√2 l0)
+      const vmax = Math.max(...v.map(Math.abs)), lim = 0.4 * Math.SQRT2 * L0 * 1.001;
+      let s = Math.abs(v[0]) > 1e-9 ? 0.4 * L0 / v[0] : lim / vmax;
+      if (Math.abs(s) * vmax > lim) s = Math.sign(s) * lim / vmax;
+      return {w:Math.sqrt(w2), x0:v.map(c => c * s)};
+    });
+}
+
+// Spectre d'amplitude (pmt.analyse_frequence : 2/N |TFD|), limité aux fréquences 0…F_MAX
+function spectre(t, x) {
+  const N = x.length, dt = (t[N - 1] - t[0]) / (N - 1), kMax = Math.min(Math.floor(F_MAX * N * dt), Math.floor(N / 2));
+  const f = [], a = [];
+  for (let k = 0; k <= kMax; k++) {
+    let re = 0, im = 0; const w = 2 * Math.PI * k / N;
+    for (let n = 0; n < N; n++) { re += x[n] * Math.cos(w * n); im -= x[n] * Math.sin(w * n); }
+    f.push(k / (N * dt)); a.push(2 / N * Math.hypot(re, im));
+  }
+  return {f, a};
+}
+
+// =====================================================================================
+// [À ADAPTER] Scène 3D : murs, rail, quatre ressorts en hélice, trois masses
+// =====================================================================================
+const V = scene3D($('v3d'), {cam:[2, 1.15, 3.2], target:[2, -0.08, 0], fovNarrow:40});
+const R_BILLE = 0.12, R_RES = 0.06, TOURS = 12, NS = 360;
+const matMur = new THREE.MeshStandardMaterial({color:0x6d7782, roughness:0.85});
+for (const x of [-0.05, 4 * L0 + 0.05]) {
+  const mur = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.7, 0.7), matMur); mur.position.set(x, 0, 0); V.scene.add(mur);
+}
+const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 4 * L0, 12), new THREE.MeshStandardMaterial({color:0x4a525d}));
+rail.rotation.z = Math.PI / 2; rail.position.set(2 * L0, 0, 0); V.scene.add(rail);
+const sol = new THREE.Mesh(new THREE.PlaneGeometry(12, 6), new THREE.MeshStandardMaterial({color:0x22272d, roughness:1}));
+sol.rotation.x = -Math.PI / 2; sol.position.set(2 * L0, -0.35, 0); V.scene.add(sol);
+// Repères des positions d'équilibre (plans jaunes translucides) et croix « + » du .pyw
+for (let i = 1; i <= 3; i++) {
+  const p = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.4), new THREE.MeshBasicMaterial({color:0xffd54f, transparent:true, opacity:0.15, side:THREE.DoubleSide, depthWrite:false}));
+  p.rotation.y = Math.PI / 2; p.position.x = i * L0; V.scene.add(p);
+}
+const billes = COULEURS.map(c => {
+  const b = new THREE.Mesh(new THREE.SphereGeometry(R_BILLE, 32, 20), new THREE.MeshStandardMaterial({color:c, roughness:0.4, metalness:0.1}));
+  V.scene.add(b); return b;
+});
+const ressorts = [0, 1, 2, 3].map(() => {
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * NS), 3));
+  V.scene.add(new THREE.Line(geo, new THREE.LineBasicMaterial({color:0xc4cad2}))); return geo;
+});
+function dessinRessort(geo, xa, xb) {   // hélice d'axe x entre xa et xb, petites sections droites aux extrémités
+  const p = geo.attributes.position.array, L = xb - xa;
+  for (let i = 0; i < NS; i++) {
+    const s = i / (NS - 1), r = (s > 0.06 && s < 0.94) ? R_RES : 0, a = 2 * Math.PI * TOURS * s;
+    p[3 * i] = xa + L * s; p[3 * i + 1] = r * Math.sin(a); p[3 * i + 2] = r * Math.cos(a);
+  }
+  geo.attributes.position.needsUpdate = true;
+}
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+const fM = y => `${fr(y, 2)} kg`;
+const pM = ['sM1', 'sM2', 'sM3'].map((id, i) => slider(id, `vM${i + 1}`, [0.1, 2.1], {init:1, format:fM, onChange:updateParametres}));
+$('selMode').addEventListener('change', updateParametres);
+
+function updateParametres() {
+  S.m = pM.map(p => p.value);
+  S.modes = modesPropres();
+  const forme = x => { const mx = Math.max(...x.map(Math.abs)); return x.map(c => fr(Math.abs(c / mx) < 0.005 ? 0 : c / mx, 2)).join(' ; '); };
+  S.modes.forEach((md, i) => {
+    $(`l${i + 1}`).textContent = `Mode ${i + 1} : ω = ${fmt3(md.w)} rad/s, f = ${fmt3(md.w / (2 * Math.PI))} Hz, forme (${forme(md.x0)})`;
+  });
+  const egales = S.m.every(m => Math.abs(m - S.m[0]) < 1e-9);
+  $('l4').textContent = egales ? `Masses égales : ω² = (2 − √2, 2, 2 + √2)·k/m` : `Masses différentes : modes recalculés pour ces masses`;
+  initPlot();
+}
+
+function initPlot() {
+  const choix = +$('selMode').value;
+  const x0 = choix < 3 ? S.modes[choix].x0 : COMBI.map(c => c * L0);
+  S.t = 0; S.pas = 0; S.nPas = 0; S.y = [...x0, 0, 0, 0];
+  S.hist = {t:[], x:[[], [], []]}; S.spectre = null; enregistre();
+  $('titre').innerHTML = `<b>Trois masses couplées</b> (plans jaunes : positions d'équilibre)<span class="leg">` +
+    COULEURS.map((c, i) => `<span><i style="background:${c}"></i>m${'₁₂₃'[i]}</span>`).join('') + '</span>';
+  drawState();
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+function drawState() {
+  const X = [0, 1, 2].map(i => (i + 1) * L0 + S.y[i]);
+  X.forEach((x, i) => billes[i].position.set(x, 0, 0));
+  dessinRessort(ressorts[0], 0, X[0] - R_BILLE);
+  dessinRessort(ressorts[1], X[0] + R_BILLE, X[1] - R_BILLE);
+  dessinRessort(ressorts[2], X[1] + R_BILLE, X[2] - R_BILLE);
+  dessinRessort(ressorts[3], X[2] + R_BILLE, 4 * L0);
+  $('temps').textContent = `t = ${fr(S.t, 1)} s`;
+  drawGraphes();
+}
+
+function drawGraphes() {
+  // Positions des masses (absolues, entre les murs)
+  const t1 = S.hist.t.length ? S.hist.t[S.hist.t.length - 1] : 0, t0 = Math.max(0, t1 - T_FEN);
+  const i0 = S.hist.t.findIndex(t => t >= t0), tt = S.hist.t.slice(i0);
+  const xt = []; for (let t = Math.ceil(t0 / 5) * 5; t <= t0 + T_FEN; t += 5) xt.push(t);
+  plot2D($('cP'), {xlim:[t0, t0 + T_FEN], ylim:[0, 4.8 * L0], xticks:xt, yticks:[0, 1, 2, 3, 4], xlabel:'Temps t (s)', ylabel:'Position x (m)', zero:false,
+    series:[0, 1, 2].map(i => ({x:tt, y:S.hist.x[i].slice(i0).map(v => v + (i + 1) * L0), color:COULEURS[i], label:`Masse ${i + 1}`}))});
+  // Spectres, décalés verticalement comme dans le .pyw
+  const DEC = 0.6, sp = S.spectre;
+  const P = plot2D($('cF'), {xlim:[0, F_MAX], ylim:[0, 3 * DEC], xticks:[0, 0.2, 0.4, 0.6, 0.8, 1], yticks:[], xlabel:'Fréquence f (Hz)', ylabel:'Amplitude (décalée)', zero:false,
+    series:sp ? sp.map((s, i) => ({x:s.f, y:s.a.map(a => a + i * DEC), color:COULEURS[i]})) : [],
+    vlines:S.modes.map(md => ({x:md.w / (2 * Math.PI), color:COL.jaune}))});
+  const {g, Y, X} = P; g.font = '13px "Source Sans 3", sans-serif'; g.textAlign = 'right';
+  for (let i = 0; i < 3; i++) { g.fillStyle = COULEURS[i]; g.fillText(`m${'₁₂₃'[i]}`, 46, Y(i * DEC) - 4); g.strokeStyle = COL.grid; g.beginPath(); g.moveTo(X(0), Y(i * DEC)); g.lineTo(X(F_MAX), Y(i * DEC)); g.stroke(); }
+  g.fillStyle = COL.jaune; g.textAlign = 'left'; S.modes.forEach((md, i) => g.fillText(`f${'₁₂₃'[i]}`, X(md.w / (2 * Math.PI)) + 3, 26));
+  if (!sp) { g.fillStyle = COL.mute; g.textAlign = 'center'; g.fillText('Spectre calculé après quelques secondes', (X(0) + X(1)) / 2, Y(1.5 * DEC)); }
+}
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+bStart.addEventListener('click', () => { S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', () => { S.running = false; bStart.classList.remove('on'); });
+$('bInit').addEventListener('click', initPlot);
+$('bCam').addEventListener('click', V.reset);
+
+const ro = new ResizeObserver(() => { V.resize(); drawGraphes(); });
+for (const id of ['v3d', 'vP', 'vF']) ro.observe($(id));
+
+let last = performance.now(), depuisFFT = 0;
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) {
+    depuisFFT += avance(dt * VITESSE);
+    // Spectre recalculé tous les 64 échantillons (comme len(all_t) % 64 == 0 dans le .pyw)
+    if (depuisFFT >= 64 && S.hist.t.length >= 64) { depuisFFT = 0; S.spectre = S.hist.x.map(x => spectre(S.hist.t, x)); }
+    drawState();
+  }
+  V.render();
+  requestAnimationFrame(loop);
+}
+updateParametres();
+V.resize();
+requestAnimationFrame(loop);
+document.fonts && document.fonts.ready.then(drawGraphes);
+}
+</script>
+</body>
+</html>

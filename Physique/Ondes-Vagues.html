@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ondes – Vagues</title>
+<meta name="claude:search" content="Simulation 3D des vagues à la surface de l'eau (théorie linéaire d'Airy, relation de dispersion ω² = g k tanh(kh)) : (a) fond de profondeur constante, (b) arrivée des vagues sur une plage dont la profondeur diminue, avec raccourcissement de la longueur d'onde, augmentation de la hauteur (shoaling) et déferlement. Trajectoires elliptiques des particules d'eau, profil η(x,t), vitesses de phase et de groupe, régimes eau profonde / intermédiaire / peu profonde.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     CANEVAS DES SIMULATIONS WEB (three.js) — Jean-Marie Antonietti, 2026
+     Équivalent web de Dynamique-Ressort.pyw. Ne modifier que les sections marquées [À ADAPTER].
+     Le reste (styles, mise en page, utilitaires, boucle) est commun à toutes les simulations.
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+/* Rangée de plusieurs figures côte à côte : colonnes réglées par --cols ; .col empile des figures dans une colonne */
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+/* Notation vectorielle : flèche dessinée au-dessus de la lettre (le caractère combinant U+20D7 s'affiche mal selon les polices) */
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Règles propres à cette simulation ---------- */
+.calc sub{font-size:0.75em}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres (même ordre que dans les apps PyQt) ---------- -->
+  <aside class="box">
+    <h1>Vagues à la surface de l'eau</h1>
+    <div class="row"><label for="selCas">Situation</label>
+      <select id="selCas">
+        <option value="a">(a) Fond de profondeur constante</option>
+        <option value="b">(b) Arrivée sur une plage</option>
+      </select>
+    </div>
+    <div class="row"><label for="selDep">Départ</label>
+      <select id="selDep">
+        <option value="e">Régime établi</option>
+        <option value="t">Train de vagues émis à t = 0</option>
+      </select>
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sT">Période T</label><span class="val" id="vT"></span></div>
+      <input type="range" id="sT" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sH">Profondeur au large h₀</label><span class="val" id="vH"></span></div>
+      <input type="range" id="sH" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sA">Amplitude au large A₀</label><span class="val" id="vA"></span></div>
+      <input type="range" id="sA" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sF">Agrandissement des déplacements</label><span class="val" id="vF"></span></div>
+      <input type="range" id="sF" min="0" max="200" step="1">
+    </div>
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <button id="bCam">Vue initiale de la caméra</button>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p><p id="l5"></p><p id="l6"></p><p id="l7"></p></div>
+    <p class="hint">Modèle : ondes de gravité linéaires (Airy), ω² = g k tanh(kh). Sur la plage, le flux d'énergie se conserve (A ∝ 1/√c<sub>g</sub>) jusqu'au déferlement, pour H = 2A ≈ 0,78 h. La géométrie est à l'échelle ; seuls les déplacements de l'eau sont agrandis.</p>
+    <p class="hint">Vue 3D : glisser pour tourner, molette pour zoomer, clic droit pour déplacer.</p>
+  </aside>
+  <!-- ---------- Zone des résultats : vue 3D, rangée de deux graphiques, bandeau ---------- -->
+  <main class="box res" style="--rows:minmax(260px,2fr) minmax(220px,1.6fr) 92px; --rows-m:240px auto 92px">
+    <div class="fig" id="v3d"><div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+    <div class="multi" style="--cols:1.6fr 1fr">
+      <div class="fig" id="vG1"><canvas id="cG1"></canvas></div>
+      <div class="fig" id="vG2"><canvas id="cG2"></canvas></div>
+    </div>
+    <div class="fig" id="vG3"><canvas id="cG3"></canvas></div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');          // équivalent de :.3g, virgule décimale
+const fr = (x, d) => x.toFixed(d).replace('.', ',');                            // nombre fixe de décimales
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+// Notation vectorielle en HTML (à insérer avec innerHTML) : vec('p', '₁') → p₁ surmonté d'une flèche.
+// Dans les canvas 2D (graphiques), écrire simplement « p₁ » : la flèche CSS n'y est pas disponible.
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);                     // slider → valeur (linéaire)
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1; // Aléatoire reproductible (équivalent de np.random.default_rng(1))
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+// Slider : relie un <input range>, son label de valeur et une grandeur physique
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+// Canvas 2D net quelle que soit la densité de l'écran
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+// Graphique 2D standard (équivalent d'un axe matplotlib avec le style apps.mplstyle)
+// opt = {xlim, ylim, xticks, yticks, xlabel, ylabel, series:[{x, y, color, label, dash}], vlines:[{x, color, dash}], zero:true}
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke();
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+// Scène three.js standard : fond, caméra, lumières, contrôle orbital, redimensionnement
+function scene3D(container, {cam, target, fov = 34, fovNarrow = 58}) {
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0x171a1e);
+  container.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(fov, 2, 0.1, 100);
+  const C0 = new THREE.Vector3(...cam), T0 = new THREE.Vector3(...target);
+  camera.position.copy(C0); camera.lookAt(T0);
+  let controls = null;
+  if (THREE.OrbitControls) { controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.copy(T0); controls.enableDamping = true; }
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(-2, 4, 5); scene.add(dl);
+  const resize = () => { const w = container.clientWidth, h = container.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.fov = w / h < 1.4 ? fovNarrow : fov; camera.updateProjectionMatrix(); };
+  const reset = () => { camera.position.copy(C0); if (controls) controls.target.copy(T0); camera.lookAt(T0); };
+  return {renderer, scene, camera, controls, resize, reset, render(){ if (controls) controls.update(); renderer.render(scene, camera); }};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et physique de la simulation
+// =====================================================================================
+const G = 9.81;              // m/s², accélération de la pesanteur
+const L = 200;               // m, longueur du domaine (direction de propagation x)
+const LARG = 30;             // m, largeur du bassin représenté (direction transverse)
+const N = 1200;              // nombre d'intervalles du maillage en x
+const DX = L / N;
+const ECH = 10 / L;          // unités three.js par mètre (le domaine mesure 10 unités)
+const X1 = 40, XS = 170;     // m, début de la pente et ligne de rivage (situation b)
+const H_SEC = 0.05;          // m, profondeur en dessous de laquelle le fond est considéré sec
+const GAMMA = 0.78;          // critère de déferlement : H_b = γ h_b
+const NR = 8;                // nombre de niveaux de particules sur la profondeur
+const PAS_P = 15;            // une colonne de particules tous les 15 points (2,5 m)
+const S = {t:0, running:false, cas:'a', dep:'e', T:6, w:1, xb:null};
+
+const XG = new Float64Array(N + 1), H = new Float64Array(N + 1), K = new Float64Array(N + 1);
+const C = new Float64Array(N + 1), CG = new Float64Array(N + 1), A = new Float64Array(N + 1);
+const TH = new Float64Array(N + 1), TAU = new Float64Array(N + 1), CH0 = new Float64Array(N + 1);
+const BR = new Uint8Array(N + 1), ETA = new Float64Array(N + 1);
+for (let i = 0; i <= N; i++) XG[i] = i * DX;
+
+// Profondeur h(x) (négative sur la plage émergée)
+function profondeur(x, h0) {
+  if (S.cas === 'a' || x <= X1) return h0;
+  return h0 * (XS - x) / (XS - X1);
+}
+// Nombre d'onde : résolution de ω² = g k tanh(kh) par la méthode de Newton
+function nombreOnde(w, h) {
+  const k0 = w * w / G;
+  let k = k0 / Math.sqrt(Math.tanh(k0 * h));
+  for (let it = 0; it < 8; it++) {
+    const th = Math.tanh(k * h), f = G * k * th - w * w, df = G * th + G * k * h * (1 - th * th);
+    k -= f / df;
+  }
+  return k;
+}
+// Vitesses de phase et de groupe
+function vitesses(k, h) {
+  const kh = k * h, c = Math.sqrt(G / k * Math.tanh(kh));
+  const n = kh > 20 ? 0.5 : 0.5 * (1 + 2 * kh / Math.sinh(2 * kh));
+  return [c, n * c];
+}
+// Facteurs d'atténuation des déplacements avec la profondeur (horizontal, vertical)
+function facteurs(k, h, z) {
+  const kh = k * h;
+  if (kh > 15) { const e = Math.exp(k * z); return [e, e]; }
+  const s = Math.sinh(kh), kz = k * (z + h);
+  return [Math.cosh(kz) / s, Math.sinh(kz) / s];
+}
+const regime = r => r > 0.5 ? 'eau profonde' : r < 0.05 ? 'eau peu profonde' : 'profondeur intermédiaire';
+
+// Calcul des grandeurs locales le long du domaine : k(x), c, cg, A(x), phase θ(x), temps d'arrivée τ(x)
+function calcul() {
+  const h0 = pH.value, A0 = pA.value, w = S.w;
+  const k0 = nombreOnde(w, h0), [c0, cg0] = vitesses(k0, h0);
+  S.k0 = k0; S.c0 = c0; S.cg0 = cg0;
+  let br = false, th = 0, tau = 0; S.xb = null; S.iWet = N;
+  for (let i = 0; i <= N; i++) {
+    const h = profondeur(XG[i], h0); H[i] = h;
+    if (h < H_SEC) {
+      K[i] = C[i] = CG[i] = A[i] = CH0[i] = 0; BR[i] = br ? 1 : 0;
+      if (S.iWet === N && i > 0) S.iWet = i - 1;
+      TH[i] = th; TAU[i] = Infinity; continue;
+    }
+    const k = nombreOnde(w, h), [c, cg] = vitesses(k, h);
+    K[i] = k; C[i] = c; CG[i] = cg;
+    CH0[i] = k * h > 15 ? 1 : 1 / Math.tanh(k * h);
+    const As = A0 * Math.sqrt(cg0 / cg);              // conservation du flux d'énergie (shoaling)
+    if (!br && As > GAMMA / 2 * h) { br = true; S.xb = XG[i]; S.hb = h; S.Hb = 2 * As; }
+    A[i] = br ? Math.min(As, GAMMA / 2 * h) : As;     // après déferlement : hauteur limitée à γh
+    BR[i] = br ? 1 : 0;
+    if (i > 0) { th += 0.5 * (K[i] + K[i - 1]) * DX; tau += 0.5 * (1 / CG[i] + 1 / CG[i - 1]) * DX; }
+    TH[i] = th; TAU[i] = tau;
+  }
+}
+// Enveloppe du train de vagues : le front avance à la vitesse de groupe
+function enveloppe(i, t) {
+  if (S.dep === 'e') return 1;
+  const u = (t - TAU[i]) / (1.5 * S.T) + 0.5;
+  return u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u);
+}
+
+// =====================================================================================
+// [À ADAPTER] Scène 3D
+// =====================================================================================
+const V = scene3D($('v3d'), {cam:[5, 3.0, 7.4], target:[5, -0.15, -0.2]});
+const Z0 = LARG / 2 * ECH;
+
+// Bande de 2 × (N+1) sommets (rangées r = 0 et 1), triangulée
+function bande() {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6 * (N + 1)), 3));
+  const idx = [];
+  for (let i = 0; i < N; i++) { const a = 2 * i; idx.push(a, a + 1, a + 2, a + 2, a + 1, a + 3); }
+  geo.setIndex(idx);
+  return geo;
+}
+// Surface libre
+const surfGeo = bande();
+surfGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(6 * (N + 1)), 3));
+const surface = new THREE.Mesh(surfGeo, new THREE.MeshStandardMaterial({vertexColors:true, roughness:0.35, metalness:0.1, transparent:true, opacity:0.92, side:THREE.DoubleSide}));
+V.scene.add(surface);
+// Faces avant et arrière de l'eau (translucides)
+const matEau = new THREE.MeshStandardMaterial({color:0x3d8fd6, transparent:true, opacity:0.22, side:THREE.DoubleSide, depthWrite:false});
+const eauAv = new THREE.Mesh(bande(), matEau), eauAr = new THREE.Mesh(bande(), matEau);
+V.scene.add(eauAv, eauAr);
+// Fond marin : dessus, faces avant/arrière et extrémités
+const matFond = new THREE.MeshStandardMaterial({color:0xa1887f, roughness:0.9, side:THREE.DoubleSide});
+const fondDessus = new THREE.Mesh(bande(), matFond), fondAv = new THREE.Mesh(bande(), matFond), fondAr = new THREE.Mesh(bande(), matFond);
+V.scene.add(fondDessus, fondAv, fondAr);
+const boutG = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), matFond), boutD = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), matFond);
+boutG.rotation.y = boutD.rotation.y = Math.PI / 2; V.scene.add(boutG, boutD);
+// Plan repère du déferlement
+const repere = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({color:0xffd54f, transparent:true, opacity:0.16, side:THREE.DoubleSide, depthWrite:false}));
+repere.rotation.y = Math.PI / 2; V.scene.add(repere);
+
+// Particules d'eau (sur la face avant) et trajectoires elliptiques
+const spr = document.createElement('canvas'); spr.width = spr.height = 64;
+{ const g = spr.getContext('2d'); g.fillStyle = '#fff'; g.beginPath(); g.arc(32, 32, 28, 0, 2 * Math.PI); g.fill(); }
+const sprTex = new THREE.CanvasTexture(spr);
+let points = null, orbites = null, P = null;
+
+function construireFond() {
+  const yB = -(pH.value * 1.1 + 1) * ECH;
+  const pd = fondDessus.geometry.attributes.position.array, pa = fondAv.geometry.attributes.position.array, pr = fondAr.geometry.attributes.position.array;
+  for (let i = 0; i <= N; i++) {
+    const X = XG[i] * ECH, Y = -H[i] * ECH, j = 6 * i;
+    pd.set([X, Y, -Z0, X, Y, Z0], j);
+    pa.set([X, Y, Z0, X, yB, Z0], j);
+    pr.set([X, Y, -Z0, X, yB, -Z0], j);
+  }
+  for (const m of [fondDessus, fondAv, fondAr]) { m.geometry.attributes.position.needsUpdate = true; m.geometry.computeVertexNormals(); m.geometry.computeBoundingSphere(); }
+  boutG.scale.set(2 * Z0, -H[0] * ECH - yB, 1); boutG.position.set(0, (yB - H[0] * ECH) / 2, 0);
+  boutD.scale.set(2 * Z0, -H[N] * ECH - yB, 1); boutD.position.set(L * ECH, (yB - H[N] * ECH) / 2, 0);
+}
+
+function construireParticules() {
+  if (points) { V.scene.remove(points, orbites); points.geometry.dispose(); orbites.geometry.dispose(); }
+  const f = pF.value, idx = [], zs = [], fh = [], fv = [], col = [], orb = [];
+  for (let i = 0; i <= N; i += PAS_P) {
+    if (H[i] < 0.1) continue;
+    const choisie = i % (PAS_P * 10) === PAS_P * 5;       // une colonne sur dix (tous les 25 m) avec trajectoires
+    for (let j = 0; j < NR; j++) {
+      const z = -H[i] * j / NR, [a, b] = facteurs(K[i], H[i], z);
+      idx.push(i); zs.push(z); fh.push(a); fv.push(b);
+      const sel = choisie && j % 2 === 0;
+      col.push(...(sel ? [1, 0.84, 0.31] : [0.82, 0.91, 1]));
+      if (sel) {                                                  // ellipse de demi-axes A·ch (horizontal) et A·sh (vertical)
+        const ra = f * A[i] * a, rb = f * A[i] * b, n = 40;
+        for (let m = 0; m < n; m++) {
+          const p1 = 2 * Math.PI * m / n, p2 = 2 * Math.PI * (m + 1) / n;
+          orb.push((XG[i] + ra * Math.cos(p1)) * ECH, (z + rb * Math.sin(p1)) * ECH, Z0 + 0.025,
+                   (XG[i] + ra * Math.cos(p2)) * ECH, (z + rb * Math.sin(p2)) * ECH, Z0 + 0.025);
+        }
+      }
+    }
+  }
+  P = {i:idx, z:zs, fh, fv, n:idx.length};
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * P.n), 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  points = new THREE.Points(g, new THREE.PointsMaterial({size:0.075, vertexColors:true, map:sprTex, alphaTest:0.5, sizeAttenuation:true}));
+  const go = new THREE.BufferGeometry(); go.setAttribute('position', new THREE.Float32BufferAttribute(orb, 3));
+  orbites = new THREE.LineSegments(go, new THREE.LineBasicMaterial({color:0xffd54f, transparent:true, opacity:0.5}));
+  V.scene.add(points, orbites);
+}
+
+function construireRepere() {
+  repere.visible = S.cas === 'b' && S.xb !== null && S.xb > 0;
+  if (!repere.visible) return;
+  const haut = pF.value * S.Hb + 0.5, bas = S.hb;
+  repere.scale.set(2 * Z0, (haut + bas) * ECH, 1);
+  repere.position.set(S.xb * ECH, (haut - bas) / 2 * ECH, 0);
+}
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+const pT = slider('sT', 'vT', [1.5, 15], {log:true, init:6, format:y => `${fmt3(y)} s`, onChange:updateParametres});
+const pH = slider('sH', 'vH', [0.5, 30], {log:true, init:8, format:y => `${fmt3(y)} m`, onChange:updateParametres});
+const pA = slider('sA', 'vA', [0.1, 2], {init:0.4, format:y => `${fr(y, 2)} m`, onChange:updateParametres});
+const pF = slider('sF', 'vF', [1, 10], {init:3, format:y => `× ${fr(y, 1)}`, onChange:updateParametres});
+$('selCas').addEventListener('change', () => { S.cas = $('selCas').value; updateParametres(); });
+$('selDep').addEventListener('change', () => { S.dep = $('selDep').value; updateParametres(); });
+
+function updateParametres() {
+  S.T = pT.value; S.w = 2 * Math.PI / S.T;
+  calcul(); construireFond(); construireParticules(); construireRepere();
+  const h0 = pH.value, A0 = pA.value, lam0 = 2 * Math.PI / S.k0, lamInf = G * S.T ** 2 / (2 * Math.PI);
+  $('l1').textContent = `Pulsation : ω = 2π/T = ${fmt3(S.w)} rad/s`;
+  $('l2').innerHTML = `Longueur d'onde au large : λ₀ = ${fmt3(lam0)} m <br>(en eau profonde, gT²/2π = ${fmt3(lamInf)} m)`;
+  $('l3').textContent = `h₀/λ₀ = ${fmt3(h0 / lam0)} → ${regime(h0 / lam0)}`;
+  $('l4').innerHTML = `Au large : c = ${fmt3(S.c0)} m/s, c<sub>g</sub> = ${fmt3(S.cg0)} m/s`;
+  const camb = 2 * A0 / lam0;
+  $('l5').textContent = `Cambrure au large : H/λ₀ = ${fmt3(camb)}` + (camb > 1 / 7 ? ' > 1/7 : moutons, la vague déferle' : '');
+  if (S.cas === 'a') {
+    $('l6').textContent = 2 * A0 > GAMMA * h0
+      ? `H = 2A₀ = ${fmt3(2 * A0)} m > 0,78 h₀ : la vague déferle (amplitude limitée)`
+      : `H = 2A₀ = ${fmt3(2 * A0)} m < 0,78 h₀ = ${fmt3(GAMMA * h0)} m : pas de déferlement`;
+    $('l7').textContent = '';
+  } else {
+    $('l6').innerHTML = S.xb !== null
+      ? `Déferlement à x<sub>b</sub> = ${fr(S.xb, 0)} m, où h<sub>b</sub> = ${fmt3(S.hb)} m et H<sub>b</sub> = ${fmt3(S.Hb)} m`
+      : 'Pas de déferlement';
+    $('l7').textContent = `Pente de la plage : ${fmt3(100 * h0 / (XS - X1))} %`;
+  }
+  initPlot();
+}
+function initPlot() {
+  S.t = 0;
+  $('titre').innerHTML = `<b>${S.cas === 'a' ? 'Fond de profondeur constante' : 'Arrivée des vagues sur une plage'}</b> &nbsp;(points : particules d'eau, ellipses jaunes : trajectoires${S.cas === 'b' ? ', plan jaune : déferlement' : ''} ; déplacements agrandis × ${fr(pF.value, 1)})`;
+  drawState();
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+function drawState() {
+  const f = pF.value, t = S.t, w = S.w;
+  const ps = surfGeo.attributes.position.array, cs = surfGeo.attributes.color.array;
+  const pa = eauAv.geometry.attributes.position.array, pr = eauAr.geometry.attributes.position.array;
+  const env = new Float64Array(N + 1), ph = new Float64Array(N + 1);
+  let xPrec = -1e9;
+  for (let i = 0; i <= N; i++) {
+    const e = enveloppe(i, t), a = A[i] * e, p = TH[i] - w * t, co = Math.cos(p), si = Math.sin(p);
+    env[i] = e; ph[i] = p; ETA[i] = a * co;
+    // Surface en description lagrangienne : chaque point de surface décrit son orbite
+    let X = (XG[i] - f * a * CH0[i] * si) * ECH;
+    if (X < xPrec + 1e-5) X = xPrec + 1e-5;                     // évite le repliement de la surface
+    xPrec = X;
+    const sec = H[i] < H_SEC, Y = sec ? 0 : f * a * co * ECH;
+    const j = 6 * i;
+    ps.set([X, Y, -Z0, X, Y, Z0], j);
+    // Couleur : crêtes claires, creux foncés, écume dans la zone de déferlement
+    const tc = a > 1e-6 ? 0.5 + 0.5 * co : 0.35, ecume = BR[i] && a > 1e-6 ? 0.85 * tc ** 3 : 0;
+    const r = (0.10 + 0.30 * tc) * (1 - ecume) + 0.96 * ecume, gg = (0.33 + 0.37 * tc) * (1 - ecume) + 0.97 * ecume, b = (0.58 + 0.34 * tc) * (1 - ecume) + 1.0 * ecume;
+    cs.set([r, gg, b, r, gg, b], j);
+    const xb = XG[i] * ECH, yb = -H[i] * ECH, yt = sec ? yb : Y, xt = sec ? xb : X;
+    pa.set([xt, yt, Z0, xb, yb, Z0], j);
+    pr.set([xt, yt, -Z0, xb, yb, -Z0], j);
+  }
+  surfGeo.attributes.position.needsUpdate = surfGeo.attributes.color.needsUpdate = true;
+  surfGeo.computeVertexNormals(); surfGeo.computeBoundingSphere();
+  for (const m of [eauAv, eauAr]) { m.geometry.attributes.position.needsUpdate = true; m.geometry.computeBoundingSphere(); }
+  // Particules
+  const pp = points.geometry.attributes.position.array;
+  for (let n = 0; n < P.n; n++) {
+    const i = P.i[n], a = A[i] * env[i];
+    pp[3 * n] = (XG[i] - f * a * P.fh[n] * Math.sin(ph[i])) * ECH;
+    pp[3 * n + 1] = (P.z[n] + f * a * P.fv[n] * Math.cos(ph[i])) * ECH;
+    pp[3 * n + 2] = Z0 + 0.03;
+  }
+  points.geometry.attributes.position.needsUpdate = true; points.geometry.computeBoundingSphere();
+  $('temps').textContent = `t = ${fr(t, 2)} s`;
+  drawGraphes();
+}
+
+// Graduations « rondes » d'un axe symétrique ou positif
+function axe(m, sym) {
+  const raw = m / (sym ? 2 : 4), p = 10 ** Math.floor(Math.log10(raw)), r = raw / p;
+  const s = Math.max(0.1, (r <= 1 ? 1 : r <= 2 ? 2 : r <= 5 ? 5 : 10) * p), lim = Math.ceil(m / s) * s;
+  const ticks = []; for (let v = sym ? -lim : 0; v <= lim + 1e-9; v += s) ticks.push(Number(v.toFixed(6)));
+  return {lim, ticks};
+}
+const XTICKS = [0, 25, 50, 75, 100, 125, 150, 175, 200];
+
+function drawGraphes() {
+  const iw = S.iWet, xs = Array.from(XG.subarray(0, iw + 1));
+  // Profil η(x, t) et enveloppe ±A(x)
+  let Am = 0; for (let i = 0; i <= N; i++) Am = Math.max(Am, A[i]);
+  const ay = axe(1.2 * Am || 0.1, true);
+  const vl = [];
+  if (S.cas === 'b' && S.xb !== null && S.xb > 0) vl.push({x:S.xb, color:COL.jaune});
+  if (S.dep === 't') {                                     // position du front (vitesse de groupe)
+    let xf = 0; for (let i = 0; i <= N; i++) if (TAU[i] <= S.t) xf = XG[i];
+    if (xf > 0 && xf < XG[iw]) vl.push({x:xf, color:COL.orange});
+  }
+  plot2D($('cG1'), {xlim:[0, L], ylim:[-ay.lim, ay.lim], xticks:XTICKS, yticks:ay.ticks, xlabel:'Position x (m)', ylabel:'Élévation η (m)',
+    series:[{x:xs, y:Array.from(ETA.subarray(0, iw + 1)), color:COL.bleu, label:'Surface η(x, t)'},
+            {x:xs, y:Array.from(A.subarray(0, iw + 1)), color:COL.mute, dash:[4, 4], label:'Enveloppe ±A(x)'},
+            {x:xs, y:Array.from(A.subarray(0, iw + 1), v => -v), color:COL.mute, dash:[4, 4]}],
+    vlines:vl});
+  // Vitesses de phase et de groupe
+  let cm = 0; for (let i = 0; i <= iw; i++) cm = Math.max(cm, C[i], Math.sqrt(G * H[i]));
+  const ac = axe(1.1 * cm, false);
+  plot2D($('cG2'), {xlim:[0, L], ylim:[0, ac.lim], xticks:[0, 50, 100, 150, 200], yticks:ac.ticks, xlabel:'Position x (m)', ylabel:'Vitesse (m/s)',
+    series:[{x:xs, y:Array.from(C.subarray(0, iw + 1)), color:COL.bleu, label:'Phase c'},
+            {x:xs, y:Array.from(CG.subarray(0, iw + 1)), color:COL.rose, label:'Groupe cg'},
+            {x:xs, y:xs.map((x, i) => Math.sqrt(G * H[i])), color:COL.vert, dash:[5, 4], label:'√(gh)'}]});
+  // Bandeau : régime de propagation le long du domaine
+  const [g, W, Hc] = fitCanvas($('cG3'));
+  const ml = 20, mr = 20, X = x => ml + x / L * (W - ml - mr), y0 = 30, hb = 20;
+  g.clearRect(0, 0, W, Hc); g.font = '13px "Source Sans 3", sans-serif';
+  const coul = i => H[i] < H_SEC ? COL.brun : (r => r > 0.5 ? COL.vert : r < 0.05 ? COL.rose : COL.orange)(H[i] * K[i] / (2 * Math.PI));
+  for (let i = 0; i < N; i++) { g.fillStyle = coul(i); g.fillRect(X(XG[i]), y0, X(XG[i + 1]) - X(XG[i]) + 0.6, hb); }
+  for (let i = 0; i < N; i++) if (BR[i] && H[i] >= H_SEC) { g.fillStyle = '#ffffff'; g.fillRect(X(XG[i]), y0 + hb + 2, X(XG[i + 1]) - X(XG[i]) + 0.6, 4); }
+  let lx = ml; g.textAlign = 'left';
+  const court = W < 760;
+  for (const [txt, c] of [[court ? 'Profonde' : 'Eau profonde (h > λ/2)', COL.vert], ['Intermédiaire', COL.orange], [court ? 'Peu profonde' : 'Eau peu profonde (h < λ/20)', COL.rose], [court ? 'Déferl.' : 'Déferlement', '#ffffff'], ['Plage', COL.brun]]) {
+    if (S.cas === 'a' && (c === COL.brun)) continue;
+    g.fillStyle = c; g.fillRect(lx, 9, 12, 12); g.fillStyle = COL.ink; g.fillText(txt, lx + 17, 20); lx += g.measureText(txt).width + (court ? 22 : 34);
+  }
+  g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const x of [0, 50, 100, 150, 200]) g.fillText(x, X(x), y0 + hb + 22);
+  g.textAlign = 'right'; g.fillText('Position x (m)', W - mr, Hc - 4);
+}
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+bStart.addEventListener('click', () => { S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', () => { S.running = false; bStart.classList.remove('on'); });
+$('bInit').addEventListener('click', initPlot);
+$('bCam').addEventListener('click', V.reset);
+
+const ro = new ResizeObserver(() => { V.resize(); drawGraphes(); });
+for (const id of ['v3d', 'vG1', 'vG2', 'vG3']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) { S.t += dt; drawState(); }   // temps réel : pas de ralenti nécessaire
+  V.render();
+  requestAnimationFrame(loop);
+}
+updateParametres();
+V.resize();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contact de Hertz – Simulation</title>
+<meta name="claude:search" content="Simulation du contact de Hertz entre deux sphères ou entre une sphère et un plan : vue 3D des corps, rayon de contact, profil de pression, carte du cisaillement maximal (Tresca) sous la surface et contraintes sur l'axe. Matériaux prédéfinis, rayons et force réglables, thème sombre.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     MÉCANIQUE - CONTACT DE HERTZ (version web de Mecanique-Contact-Hertz.pyw)
+     Jean-Marie Antonietti, 2026 — construit sur claude/Canevas-Simulation.html
+     Ne modifier que les sections marquées [À ADAPTER].
+
+     Théorie de Hertz (contact élastique, sans frottement, petites déformations) :
+       1/R* = 1/R1 + 1/R2 (R2 -> ∞ pour un plan)      1/E* = (1 - nu1²)/E1 + (1 - nu2²)/E2
+       a = (3 F R* / 4 E*)^(1/3)    p0 = 3 F / (2 pi a²)    p(r) = p0 sqrt(1 - r²/a²)    delta = a²/R*
+     Contraintes sous la surface : solution de Huber (1904), K. L. Johnson, « Contact Mechanics », chap. 3.
+     Cisaillement maximal de Tresca : tau_max = (sigma_I - sigma_III) / 2.
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+/* Rangée de plusieurs figures côte à côte : colonnes réglées par --cols ; .col empile des figures dans une colonne */
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+/* Notation vectorielle : flèche dessinée au-dessus de la lettre (le caractère combinant U+20D7 s'affiche mal selon les polices) */
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Règles propres à cette simulation ---------- */
+.grp{border-top:1px solid var(--line);padding-top:10px;margin-top:4px}
+.grp>h2{margin-top:0}
+.chk{display:flex;align-items:center;gap:8px;margin:2px 0 12px;font-weight:600;cursor:pointer}
+.chk input{width:18px;height:18px;accent-color:var(--acc);margin:0}
+.calc p.warn{color:var(--orange)}
+.multi .col.pm{grid-template-rows:1fr 2.2fr;grid-auto-rows:unset}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres (même ordre que dans l'app PyQt) ---------- -->
+  <aside class="box">
+    <h1>Contact de Hertz</h1>
+    <div class="grp">
+      <h2>Géométrie</h2>
+      <div class="row">
+        <div class="lab"><label for="sR1">Rayon R₁</label><span class="val" id="vR1"></span></div>
+        <input type="range" id="sR1" min="0" max="200" step="1">
+      </div>
+      <div class="row">
+        <div class="lab"><label for="sR2">Rayon R₂</label><span class="val" id="vR2"></span></div>
+        <input type="range" id="sR2" min="0" max="200" step="1">
+      </div>
+      <label class="chk"><input type="checkbox" id="cPlan">Corps 2 plan (R₂ → ∞)</label>
+    </div>
+    <div class="grp">
+      <h2>Corps 1 (sphère supérieure)</h2>
+      <div class="row"><label for="mat1">Matériau</label><select id="mat1"></select></div>
+      <div class="row">
+        <div class="lab"><label for="sE1">Module de Young E₁</label><span class="val" id="vE1"></span></div>
+        <input type="range" id="sE1" min="0" max="200" step="1">
+      </div>
+      <div class="row">
+        <div class="lab"><label for="sN1">Coeff. de Poisson ν₁</label><span class="val" id="vN1"></span></div>
+        <input type="range" id="sN1" min="0" max="200" step="1">
+      </div>
+    </div>
+    <div class="grp">
+      <h2>Corps 2 (sphère inférieure ou plan)</h2>
+      <div class="row"><label for="mat2">Matériau</label><select id="mat2"></select></div>
+      <div class="row">
+        <div class="lab"><label for="sE2">Module de Young E₂</label><span class="val" id="vE2"></span></div>
+        <input type="range" id="sE2" min="0" max="200" step="1">
+      </div>
+      <div class="row">
+        <div class="lab"><label for="sN2">Coeff. de Poisson ν₂</label><span class="val" id="vN2"></span></div>
+        <input type="range" id="sN2" min="0" max="200" step="1">
+      </div>
+    </div>
+    <div class="grp">
+      <h2>Chargement</h2>
+      <div class="row">
+        <div class="lab"><label for="sF">Force F</label><span class="val" id="vF"></span></div>
+        <input type="range" id="sF" min="0" max="200" step="1">
+      </div>
+      <label class="chk"><input type="checkbox" id="cAuto" checked>Échelle automatique du zoom</label>
+    </div>
+    <button id="bInit">Initialiser</button>
+    <button id="bCam">Vue initiale de la caméra</button>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p><p id="l5"></p><p id="l6"></p><p id="l7"></p><p id="l8"></p><p id="l9" class="warn"></p></div>
+    <p class="hint">Vue 3D : glisser pour tourner, molette pour zoomer, clic droit pour déplacer. Décocher l'échelle automatique pour voir la zone de contact grandir avec la force.</p>
+  </aside>
+  <!-- ---------- [À ADAPTER] Zone des résultats : vue 3D, puis contraintes sur l'axe | pression + coupe ---------- -->
+  <main class="box res" style="--rows:minmax(240px,1.4fr) minmax(440px,3fr); --rows-m:300px auto">
+    <div class="fig" id="v3d"><div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+    <div class="multi" style="--cols:1fr 1.7fr">
+      <div class="fig" id="vAxe"><canvas id="cAxe"></canvas></div>
+      <div class="col pm">
+        <div class="fig" id="vP"><canvas id="cP"></canvas></div>
+        <div class="fig" id="vMap"><canvas id="cMap"></canvas></div>
+      </div>
+    </div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');          // équivalent de :.3g, virgule décimale
+const fr = (x, d) => x.toFixed(d).replace('.', ',');                            // nombre fixe de décimales
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+// Notation vectorielle en HTML (à insérer avec innerHTML) : vec('p', '₁') → p₁ surmonté d'une flèche.
+// Dans les canvas 2D (graphiques), écrire simplement « p₁ » : la flèche CSS n'y est pas disponible.
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);                     // slider → valeur (linéaire)
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1; // Aléatoire reproductible (équivalent de np.random.default_rng(1))
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+// Slider : relie un <input range>, son label de valeur et une grandeur physique
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+// Canvas 2D net quelle que soit la densité de l'écran
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+// Graphique 2D standard (équivalent d'un axe matplotlib avec le style apps.mplstyle)
+// opt = {xlim, ylim, xticks, yticks, xlabel, ylabel, series:[{x, y, color, label, dash}], vlines:[{x, color, dash}], zero:true}
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke();
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+// Scène three.js standard : fond, caméra, lumières, contrôle orbital, redimensionnement
+function scene3D(container, {cam, target, fov = 34, fovNarrow = 58}) {
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0x171a1e);
+  container.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(fov, 2, 0.1, 100);
+  const C0 = new THREE.Vector3(...cam), T0 = new THREE.Vector3(...target);
+  camera.position.copy(C0); camera.lookAt(T0);
+  let controls = null;
+  if (THREE.OrbitControls) { controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.copy(T0); controls.enableDamping = true; }
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(-2, 4, 5); scene.add(dl);
+  const resize = () => { const w = container.clientWidth, h = container.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.fov = w / h < 1.4 ? fovNarrow : fov; camera.updateProjectionMatrix(); };
+  const reset = () => { camera.position.copy(C0); if (controls) controls.target.copy(T0); camera.lookAt(T0); };
+  return {renderer, scene, camera, controls, resize, reset, render(){ if (controls) controls.update(); renderer.render(scene, camera); }};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres et physique du contact
+// =====================================================================================
+const X_ZOOM = 2.5;          // Demi-largeur de la coupe zoomée, en unités de a
+const TAU_MAX_CMAP = 0.40;   // Borne supérieure de l'échelle de couleur (tau_max / p0)
+const PERSO = 'Personnalisé';
+const MATERIAUX = {          // (module de Young en GPa, coefficient de Poisson)
+  'Acier': [210, 0.30], 'Acier inoxydable': [193, 0.29], 'Fonte grise': [110, 0.26],
+  'Aluminium': [70, 0.33], 'Cuivre': [117, 0.34], 'Laiton': [100, 0.34], 'Titane': [114, 0.34],
+  'Verre': [70, 0.22], 'Alumine (céramique)': [370, 0.22], 'Nitrure de silicium': [310, 0.27],
+  'Carbure de tungstène': [620, 0.24], 'PMMA': [3.0, 0.37], 'Nylon (PA6)': [2.5, 0.39], [PERSO]: null};
+const R_RANGE = [1, 500];    // mm
+const E_RANGE = [1, 700];    // GPa
+const NU_RANGE = [0, 0.5];
+const F_RANGE = [1, 10000];  // N
+const DEFAUT = {R1:10, R2:20, plan:false, mat1:'Acier', mat2:'Aluminium', F:100};
+
+const S = {res:null, tmax:{}, lim:null};
+
+// Grandeurs de Hertz en unités SI (R en m, E en Pa, F en N). R2 = Infinity pour un plan.
+function hertz(R1, R2, E1, E2, nu1, nu2, F) {
+  const Req = 1 / (1 / R1 + (isFinite(R2) ? 1 / R2 : 0));
+  const Eeq = 1 / ((1 - nu1 ** 2) / E1 + (1 - nu2 ** 2) / E2);
+  const a = Math.cbrt(3 * F * Req / (4 * Eeq));
+  return {Req, Eeq, a, p0:3 * F / (2 * Math.PI * a * a), pmoy:F / (Math.PI * a * a), delta:a * a / Req};
+}
+
+// Contraintes de Huber rapportées à p0 (compression < 0) ; rn = r/a > 0, zn = z/a > 0 (profondeur)
+function contraintes(rn, zn, nu) {
+  const r2 = rn * rn, z2 = zn * zn, A = r2 + z2 - 1, D = Math.sqrt(A * A + 4 * z2);
+  const u = A >= 0 ? 0.5 * (A + D) : 2 * z2 / (D - A);   // forme stable numériquement
+  const su = Math.sqrt(u), k = zn / su, k3 = k * k * k, den = u * u + z2;
+  const at = su * Math.atan(1 / su), c = (1 - 2 * nu) / 3 / r2 * (1 - k3);
+  return [c + k3 * u / den + k * ((1 - nu) * u / (1 + u) + (1 + nu) * at - 2),   // sigma_r
+          -c - k * (2 * nu + (1 - nu) * u / (1 + u) - (1 + nu) * at),            // sigma_theta
+          -k3 * u / den,                                                          // sigma_z
+          -rn * z2 / den * su / (1 + u)];                                         // tau_rz
+}
+// Cisaillement maximal (Tresca) à partir des contraintes dans le plan méridien
+function tresca([sr, st, sz, trz]) {
+  const c = 0.5 * (sr + sz), r = Math.hypot(0.5 * (sr - sz), trz);
+  return 0.5 * (Math.max(c + r, st) - Math.min(c - r, st));
+}
+// Contraintes sur l'axe (r = 0), rapportées à p0 : [sigma_r = sigma_theta, sigma_z, tau_max]
+function contraintesAxe(zn, nu) {
+  const sz = -1 / (1 + zn * zn), sr = -(1 + nu) * (1 - zn * Math.atan(1 / zn)) + 0.5 / (1 + zn * zn);
+  return [sr, sz, 0.5 * Math.abs(sr - sz)];
+}
+// Position (r/a, z/a) et valeur (/p0) du cisaillement maximal : recherche sur l'axe (section dorée),
+// puis contrôle sur une grille (pour nu faible, le maximum peut se trouver au bord du contact)
+const cacheTmax = new Map();
+function cisaillementMax(nu) {
+  const cle = nu.toFixed(4);
+  if (cacheTmax.has(cle)) return cacheTmax.get(cle);
+  const f = z => contraintesAxe(z, nu)[2], g = (Math.sqrt(5) - 1) / 2;
+  let a = 1e-3, b = 3, c = b - g * (b - a), d = a + g * (b - a);
+  for (let i = 0; i < 80; i++) { if (f(c) > f(d)) { b = d; } else { a = c; } c = b - g * (b - a); d = a + g * (b - a); }
+  let res = [0, (a + b) / 2, f((a + b) / 2)];
+  for (let i = 0; i <= 200; i++) for (let j = 0; j <= 200; j++) {
+    const rn = 1e-3 + i * 0.01, zn = 1e-3 + j * 0.01, t = tresca(contraintes(rn, zn, nu));
+    if (t > res[2] * 1.002) res = [rn, zn, t];
+  }
+  cacheTmax.set(cle, res);
+  return res;
+}
+
+// Palette « inferno » (comme dans la version matplotlib)
+const INFERNO = ['#000004', '#1b0c41', '#4a0c6b', '#781c6d', '#a52c60', '#cf4446', '#ed6925', '#fb9b06', '#fcffa4']
+  .map(h => [1, 3, 5].map(i => parseInt(h.substr(i, 2), 16)));
+const LUT = Array.from({length:256}, (_, i) => {
+  const s = i / 255 * (INFERNO.length - 1), k = Math.min(Math.floor(s), INFERNO.length - 2), f = s - k;
+  return INFERNO[k].map((v, j) => Math.round(v + f * (INFERNO[k + 1][j] - v)));
+});
+
+// Graduations « rondes » (pas de 1, 2 ou 5 × 10^n)
+function ticks(a, b, n = 6) {
+  const raw = (b - a) / n, p = 10 ** Math.floor(Math.log10(raw)), m = raw / p;
+  const st = (m < 1.5 ? 1 : m < 3 ? 2 : m < 7 ? 5 : 10) * p, out = [];
+  for (let t = Math.ceil(a / st) * st; t <= b + 1e-9 * st; t += st) out.push(+t.toPrecision(12));
+  return out;
+}
+
+// =====================================================================================
+// [À ADAPTER] Scène 3D : les deux corps à l'échelle (rayon R₁ = 1 unité)
+// =====================================================================================
+const V = scene3D($('v3d'), {cam:[3.9, 2.3, 5.2], target:[0, 0.6, 0]});
+const corps = new THREE.Group(); V.scene.add(corps);
+const mat1 = new THREE.MeshStandardMaterial({color:0x448aff, roughness:0.45, metalness:0.1, transparent:true, opacity:0.9});
+const mat2 = new THREE.MeshStandardMaterial({color:0xa1887f, roughness:0.6, metalness:0.05, transparent:true, opacity:0.9, side:THREE.DoubleSide});
+const jauneMat = o => new THREE.MeshBasicMaterial({color:0xffd54f, transparent:true, opacity:o, depthTest:false, side:THREE.DoubleSide});
+const disque = new THREE.Mesh(new THREE.CircleGeometry(1, 64), jauneMat(0.95));   // Zone de contact, à l'échelle
+disque.rotation.x = -Math.PI / 2; disque.renderOrder = 10; V.scene.add(disque);
+const anneau = new THREE.Mesh(new THREE.RingGeometry(0.09, 0.115, 48), jauneMat(0.8)); // Repère de la zone de contact
+anneau.rotation.x = -Math.PI / 2; anneau.renderOrder = 10; V.scene.add(anneau);
+
+function construireCorps() {
+  for (const o of [...corps.children]) { corps.remove(o); if (o.geometry) o.geometry.dispose(); }
+  const s1 = new THREE.Mesh(new THREE.SphereGeometry(1, 96, 64), mat1); s1.position.y = 1; corps.add(s1);
+  const R = pR2.value / pR1.value;
+  if ($('cPlan').checked) {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(5, 1, 5), mat2); b.position.y = -0.5; corps.add(b);
+  } else if (R <= 3) {
+    const s2 = new THREE.Mesh(new THREE.SphereGeometry(R, 96, 64), mat2); s2.position.y = -R; corps.add(s2);
+  } else { // Grande sphère : seule une calotte autour du contact est représentée
+    const s2 = new THREE.Mesh(new THREE.SphereGeometry(R, 160, 48, 0, 2 * Math.PI, 0, Math.asin(3.5 / R)), mat2);
+    s2.position.y = -R; corps.add(s2);
+  }
+  const fleche = (y, dir) => corps.add(new THREE.ArrowHelper(new THREE.Vector3(0, dir, 0), new THREE.Vector3(0, y, 0), 0.8, 0xf48fb1, 0.22, 0.12));
+  fleche(2.9, -1);
+  if (!$('cPlan').checked && R <= 3) fleche(-2 * R - 0.9, 1);
+}
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+for (const id of ['mat1', 'mat2']) $(id).innerHTML = Object.keys(MATERIAUX).map(m => `<option>${m}</option>`).join('');
+const fmtE = y => `${fmt3(y)} GPa`, fmtNu = y => fr(y, 2);
+const pR1 = slider('sR1', 'vR1', R_RANGE, {log:true, init:DEFAUT.R1, format:y => `${fmt3(y)} mm`, onChange:changeGeometrie});
+const pR2 = slider('sR2', 'vR2', R_RANGE, {log:true, init:DEFAUT.R2, format:y => `${fmt3(y)} mm`, onChange:changeGeometrie});
+const pE = {}, pNu = {};
+for (const i of [1, 2]) {
+  const perso = () => { $('mat' + i).value = PERSO; updateParametres(); }; // Slider déplacé : matériau « Personnalisé »
+  pE[i] = slider('sE' + i, 'vE' + i, E_RANGE, {log:true, init:100, format:fmtE, onChange:perso});
+  pNu[i] = slider('sN' + i, 'vN' + i, NU_RANGE, {init:0.3, format:fmtNu, onChange:perso});
+  $('mat' + i).addEventListener('change', () => { setMateriau(i); updateParametres(); });
+}
+const pF = slider('sF', 'vF', F_RANGE, {log:true, init:DEFAUT.F, format:y => `${fmt3(y)} N`, onChange:updateParametres});
+$('cPlan').addEventListener('change', changeGeometrie);
+$('cAuto').addEventListener('change', updateParametres);
+
+function setMateriau(i) {   // Matériau prédéfini : valeurs exactes appliquées aux curseurs
+  const m = MATERIAUX[$('mat' + i).value];
+  if (m) { pE[i].set(m[0]); pNu[i].set(m[1]); }
+}
+function changeGeometrie() {
+  const plan = $('cPlan').checked;
+  $('sR2').disabled = plan;
+  $('vR2').textContent = plan ? '∞' : `${fmt3(pR2.value)} mm`;
+  construireCorps();
+  initPlot();
+}
+function initialiser() {   // Retour aux valeurs par défaut
+  pR1.set(DEFAUT.R1); pR2.set(DEFAUT.R2); pF.set(DEFAUT.F);
+  $('cPlan').checked = DEFAUT.plan; $('cAuto').checked = true;
+  $('mat1').value = DEFAUT.mat1; $('mat2').value = DEFAUT.mat2; setMateriau(1); setMateriau(2);
+  changeGeometrie();
+}
+
+function updateParametres() {
+  const plan = $('cPlan').checked;
+  const r = S.res = hertz(pR1.value * 1e-3, plan ? Infinity : pR2.value * 1e-3,
+                          pE[1].value * 1e9, pE[2].value * 1e9, pNu[1].value, pNu[2].value, pF.value);
+  for (const i of [1, 2]) S.tmax[i] = cisaillementMax(pNu[i].value);
+  const a = r.a * 1e6, p0 = r.p0 * 1e-6;
+  $('l1').textContent = `Rayon équivalent : R* = ${fmt3(r.Req * 1e3)} mm`;
+  $('l2').textContent = `Module équivalent : E* = ${fmt3(r.Eeq * 1e-9)} GPa`;
+  $('l3').textContent = `Rayon de contact : a = ${fmt3(a)} µm`;
+  $('l4').textContent = `Pression maximale : p₀ = ${fmt3(p0)} MPa`;
+  $('l5').textContent = `Pression moyenne : p_moy = ${fmt3(r.pmoy * 1e-6)} MPa`;
+  $('l6').textContent = `Rapprochement : δ = ${fmt3(r.delta * 1e6)} µm`;
+  for (const i of [1, 2]) {
+    const [rm, zm, tm] = S.tmax[i], pos = rm === 0 ? "sur l'axe" : `à r = ${fmt3(rm * a)} µm`;
+    $('l' + (6 + i)).textContent = `Corps ${i} : τ_max = ${fmt3(tm * p0)} MPa = ${fr(tm, 3)} p₀, à z = ${fmt3(zm * a)} µm (${fr(zm, 2)} a) sous la surface, ${pos}`;
+  }
+  $('l9').textContent = r.a / r.Req > 0.1 ? "⚠ a/R* > 0,1 : l'hypothèse des petites déformations n'est plus vérifiée, les résultats de Hertz sont approximatifs." : '';
+  if ($('cAuto').checked || !S.lim) S.lim = {X:X_ZOOM * a, P:1.15 * p0};   // Cadrage de la coupe (automatique ou figé)
+  drawState();
+}
+function initPlot() {   // Changement de géométrie : le cadrage figé est réinitialisé (comme dans la version Python)
+  S.lim = null;
+  $('titre').innerHTML = `<b>Vue d'ensemble</b> &nbsp;(échelle : R₁ = 1 ; disque jaune : zone de contact à l'échelle, dans l'anneau)`;
+  updateParametres();
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin
+// =====================================================================================
+function drawState() {
+  const aN = S.res.a * 1e3 / pR1.value;   // a / R1
+  disque.scale.set(aN, aN, 1);
+  $('temps').textContent = `2a = ${fmt3(2 * S.res.a * 1e6)} µm  |  F = ${fmt3(pF.value)} N`;
+  drawGraphes();
+}
+
+function texteFond(g, txt, x, y, align = 'left', color = COL.ink) {   // Texte lisible sur la carte
+  const lignes = txt.split('\n'), w = Math.max(...lignes.map(l => g.measureText(l).width)) + 8, h = 16 * lignes.length + 4;
+  const x0 = align === 'left' ? x - 4 : x - w + 4;
+  g.fillStyle = 'rgba(23,26,30,.78)'; g.fillRect(x0, y - 13, w, h);
+  g.fillStyle = color; g.textAlign = align; lignes.forEach((l, k) => g.fillText(l, x, y + 16 * k));
+}
+
+function drawGraphes() {
+  if (!S.res) return;
+  const a = S.res.a * 1e6, p0 = S.res.p0 * 1e-6, pmoy = S.res.pmoy * 1e-6;
+  const {X, P} = S.lim;
+  const R = {1:pR1.value * 1e3, 2:$('cPlan').checked ? Infinity : pR2.value * 1e3};    // rayons en µm
+  const surf = (x, i) => isFinite(R[i]) && Math.abs(x) > a ? (x * x - a * a) / (2 * R[i]) : 0; // surface non déformée hors contact
+
+  // --- Coupe de la zone de contact : carte du cisaillement maximal, même échelle en x et z ---
+  const cv = $('cMap'), bb = cv.getBoundingClientRect();
+  const pw = bb.width - 52 - 14, ph = bb.height - 12 - 34;
+  if (pw < 20 || ph < 20) return;
+  const Z = X * ph / pw;
+  const M = plot2D(cv, {xlim:[-X, X], ylim:[-Z, Z], xticks:ticks(-X, X, 8), yticks:ticks(-Z, Z, 6),
+                        xlabel:'Position x (µm)', ylabel:'Profondeur z (µm)', zero:false});
+  const g = M.g, nx = Math.max(40, Math.round(pw / 1.5)), ny = Math.max(30, Math.round(ph / 1.5));
+  const off = document.createElement('canvas'); off.width = nx; off.height = ny;
+  const og = off.getContext('2d'), img = og.createImageData(nx, ny), niv = new Int8Array(nx * ny);
+  for (let j = 0; j < ny; j++) {
+    const z = Z - (j + 0.5) / ny * 2 * Z, i1 = z >= 0 ? 1 : 2, nu = pNu[i1].value;
+    for (let i = 0; i < nx; i++) {
+      const x = -X + (i + 0.5) / nx * 2 * X, k = j * nx + i;
+      if (Math.abs(z) < surf(x, i1)) { niv[k] = -1; continue; }           // hors matière (entre les surfaces)
+      const t = Math.min(tresca(contraintes(Math.max(Math.abs(x) / a, 1e-3), Math.max(Math.abs(z) / a, 1e-3), nu)), TAU_MAX_CMAP);
+      const c = LUT[Math.round(t / TAU_MAX_CMAP * 255)];
+      niv[k] = Math.min(Math.floor(t / 0.1), 3);
+      img.data.set([c[0], c[1], c[2], 255], 4 * k);
+    }
+  }
+  for (let j = 1; j < ny; j++) for (let i = 1; i < nx; i++) {                 // Isolignes 0,1 / 0,2 / 0,3 p₀
+    const k = j * nx + i;
+    if (niv[k] >= 0 && niv[k - 1] >= 0 && niv[k - nx] >= 0 && (niv[k] !== niv[k - 1] || niv[k] !== niv[k - nx]))
+      for (let q = 0; q < 3; q++) img.data[4 * k + q] = Math.round(0.55 * img.data[4 * k + q] + 0.45 * 255);
+  }
+  og.putImageData(img, 0, 0);
+  g.imageSmoothingEnabled = true; g.drawImage(off, 52, 12, pw, ph);
+  g.save(); g.beginPath(); g.rect(52, 12, pw, ph); g.clip();
+  for (const i of [1, 2]) {                                                  // Surfaces des corps
+    const sgn = i === 1 ? 1 : -1; g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath();
+    for (let k = 0; k <= 300; k++) { const x = -X + k / 300 * 2 * X; k ? g.lineTo(M.X(x), M.Y(sgn * surf(x, i))) : g.moveTo(M.X(x), M.Y(sgn * surf(x, i))); }
+    g.stroke();
+  }
+  g.setLineDash([5, 4]); g.strokeStyle = COL.jaune; g.lineWidth = 1;
+  for (const s of [-1, 1]) { g.beginPath(); g.moveTo(M.X(s * a), 12); g.lineTo(M.X(s * a), 12 + ph); g.stroke(); }
+  g.setLineDash([]); g.lineWidth = 4; g.beginPath(); g.moveTo(M.X(-a), M.Y(0)); g.lineTo(M.X(a), M.Y(0)); g.stroke();
+  g.font = '600 13px "Source Sans 3", sans-serif';
+  for (const i of [1, 2]) {                                                  // Points de cisaillement maximal
+    const sgn = i === 1 ? 1 : -1, [rm, zm, tm] = S.tmax[i], py = M.Y(sgn * zm * a);
+    const tx = M.X(0.42 * X), ty = M.Y(sgn * 0.55 * Z);
+    g.strokeStyle = COL.bleu; g.lineWidth = 1; g.beginPath(); g.moveTo(M.X(rm * a), py); g.lineTo(tx - 6, ty); g.stroke();
+    for (const s of rm === 0 ? [1] : [-1, 1]) {
+      const px = M.X(s * rm * a);
+      for (const [w, c] of [[5, '#fff'], [3, COL.bleu]]) { g.strokeStyle = c; g.lineWidth = w; g.beginPath();
+        g.moveTo(px - 6, py - 6); g.lineTo(px + 6, py + 6); g.moveTo(px - 6, py + 6); g.lineTo(px + 6, py - 6); g.stroke(); }
+    }
+    texteFond(g, `τmax = ${fmt3(tm * p0)} MPa\nz = ${fmt3(zm * a)} µm`, tx, ty - 4);
+    g.font = '700 16px "Source Sans 3", sans-serif'; texteFond(g, `${i}`, 62, M.Y(sgn * 0.85 * Z) + 5);
+    g.font = '600 13px "Source Sans 3", sans-serif';
+  }
+  texteFond(g, 'Coupe : cisaillement maximal (Tresca)', 62, 30);
+  // Barre de couleur
+  const bw = 150, bx = 52 + pw - bw - 12, by = pw < 420 ? 12 + ph - 50 : 22; // en bas sur écran étroit
+  g.fillStyle = 'rgba(23,26,30,.78)'; g.fillRect(bx - 8, by - 10, bw + 16, 50);
+  const grad = g.createLinearGradient(bx, 0, bx + bw, 0);
+  INFERNO.forEach((c, k) => grad.addColorStop(k / (INFERNO.length - 1), `rgb(${c})`));
+  g.fillStyle = grad; g.fillRect(bx, by, bw, 10);
+  g.fillStyle = COL.ink; g.font = '13px "Source Sans 3", sans-serif'; g.textAlign = 'center';
+  for (const t of [0, 0.1, 0.2, 0.3, 0.4]) g.fillText(fr(t, 1), bx + t / TAU_MAX_CMAP * bw, by + 24);
+  g.fillText('τmax / p₀', bx + bw / 2, by + 37);
+  g.restore();
+
+  // --- Profil de pression (même axe x que la coupe) ---
+  const xs = Array.from({length:801}, (_, k) => -X + k / 800 * 2 * X), ps = xs.map(x => p0 * Math.sqrt(Math.max(0, 1 - (x / a) ** 2)));
+  const Pg = plot2D($('cP'), {xlim:[-X, X], ylim:[0, P], xticks:ticks(-X, X, 8), yticks:ticks(0, P, 4),
+                              xlabel:'Position x (µm)', ylabel:'Pression p (MPa)', series:[{x:xs, y:ps, color:COL.rose}],
+                              vlines:[{x:-a}, {x:a}]});
+  const gp = Pg.g, pwP = Pg.W - 66, phP = Pg.H - 46;
+  gp.save(); gp.beginPath(); gp.rect(52, 12, pwP, phP); gp.clip();
+  gp.fillStyle = 'rgba(244,143,177,.25)'; gp.beginPath(); gp.moveTo(Pg.X(-X), Pg.Y(0));
+  xs.forEach((x, k) => gp.lineTo(Pg.X(x), Pg.Y(ps[k]))); gp.lineTo(Pg.X(X), Pg.Y(0)); gp.fill();
+  gp.strokeStyle = COL.ink; gp.setLineDash([2, 3]); gp.lineWidth = 1; gp.beginPath(); gp.moveTo(52, Pg.Y(pmoy)); gp.lineTo(52 + pwP, Pg.Y(pmoy)); gp.stroke(); gp.setLineDash([]);
+  gp.fillStyle = COL.ink; gp.textAlign = 'right'; gp.fillText('p_moy', 52 + pwP - 4, Pg.Y(pmoy) - 4);
+  const ya = Pg.Y(0.07 * P);                                                 // Largeur 2a
+  gp.strokeStyle = COL.jaune; gp.fillStyle = COL.jaune; gp.lineWidth = 1.2; gp.beginPath(); gp.moveTo(Pg.X(-a), ya); gp.lineTo(Pg.X(a), ya); gp.stroke();
+  for (const s of [-1, 1]) { gp.beginPath(); gp.moveTo(Pg.X(s * a), ya); gp.lineTo(Pg.X(s * a) - s * 7, ya - 4); gp.lineTo(Pg.X(s * a) - s * 7, ya + 4); gp.fill(); }
+  gp.textAlign = 'right'; gp.fillText('2a ', Pg.X(-a) - 4, ya + 4);
+  gp.restore();
+  gp.font = '600 13px "Source Sans 3", sans-serif'; texteFond(gp, `p₀ = ${fmt3(p0)} MPa`, Pg.X(0.3 * X), Pg.Y(Math.min(p0, P)) + 16, 'left', COL.rose);
+  gp.font = '13px "Source Sans 3", sans-serif'; texteFond(gp, 'Profil de pression p(r) = p₀ √(1 − r²/a²)', 62, 30);
+
+  // --- Contraintes sur l'axe (r = 0), même échelle de profondeur que la coupe ---
+  const P0 = P / 1.15, zn = Array.from({length:600}, (_, k) => 1e-3 + k / 599 * (Z / a)), series = [];
+  for (const i of [1, 2]) {
+    const sgn = i === 1 ? 1 : -1, nu = pNu[i].value, v = zn.map(z => contraintesAxe(z, nu)), zz = zn.map(z => sgn * z * a);
+    series.push({x:v.map(q => q[1] * p0), y:zz, color:COL.bleu}, {x:v.map(q => q[0] * p0), y:zz, color:COL.vert}, {x:v.map(q => q[2] * p0), y:zz, color:COL.orange});
+  }
+  const A = plot2D($('cAxe'), {xlim:[-1.1 * P0, 0.5 * P0], ylim:[-Z, Z], xticks:ticks(-1.1 * P0, 0.5 * P0, 5), yticks:ticks(-Z, Z, 6),
+                               xlabel:'Contrainte (MPa)', ylabel:'Profondeur z (µm)', series, vlines:[{x:0, color:'rgba(255,255,255,.5)', dash:[]}]});
+  const ga = A.g; ga.setLineDash([2, 3]); ga.strokeStyle = COL.jaune; ga.lineWidth = 1;
+  for (const i of [1, 2]) { const y = A.Y((i === 1 ? 1 : -1) * S.tmax[i][1] * a); ga.beginPath(); ga.moveTo(52, y); ga.lineTo(A.W - 14, y); ga.stroke(); }
+  ga.setLineDash([]); ga.font = '13px "Source Sans 3", sans-serif';
+  texteFond(ga, "Contraintes sur l'axe (r = 0)\ncompression < 0", 62, 30);
+  ga.textAlign = 'right'; ga.fillStyle = COL.mute; ga.fillText('corps 1', A.W - 20, 30); ga.fillText('corps 2', A.W - 20, A.H - 44);
+  let ly = A.H - 96;                                                         // Légende (en bas à gauche)
+  ga.fillStyle = 'rgba(23,26,30,.78)'; ga.fillRect(58, ly - 14, 108, 60);
+  for (const [c, t] of [[COL.bleu, 'σz'], [COL.vert, 'σr = σθ'], [COL.orange, 'τmax']]) {
+    ga.strokeStyle = c; ga.lineWidth = 2; ga.beginPath(); ga.moveTo(64, ly - 4); ga.lineTo(86, ly - 4); ga.stroke();
+    ga.fillStyle = COL.ink; ga.textAlign = 'left'; ga.fillText(t, 92, ly); ly += 18;
+  }
+}
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// (simulation statique : pas de Démarrer / Pause, la boucle ne sert qu'à la caméra)
+// =====================================================================================
+$('bInit').addEventListener('click', initialiser);
+$('bCam').addEventListener('click', V.reset);
+
+const ro = new ResizeObserver(() => { V.resize(); drawGraphes(); });
+for (const id of ['v3d', 'vAxe', 'vP', 'vMap']) ro.observe($(id));
+
+function loop() {
+  V.render();
+  requestAnimationFrame(loop);
+}
+initialiser();
+V.resize();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

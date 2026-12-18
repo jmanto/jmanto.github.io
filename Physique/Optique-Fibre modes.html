@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Optique – Fibres monomodes et multimodes</title>
+<meta name="claude:search" content="Simulation three.js comparant les fibres optiques monomodes et multimodes : fréquence normalisée V, nombre de modes, longueur d'onde de coupure, section de sortie (tache gaussienne ou tavelures). Une course d'impulsions le long de la fibre et un graphique du signal binaire émis et reçu montrent l'élargissement des impulsions par dispersion modale.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     SIMULATION WEB (three.js) — Fibres monomodes et multimodes
+     Construit à partir de claude/Canevas-Simulation.html. Seules les sections [À ADAPTER] diffèrent.
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}}
+/* ---------- [À ADAPTER] Styles propres à cette simulation ---------- */
+.duo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.42fr);gap:10px;min-height:0}
+.ok{color:var(--vert)} .ko{color:var(--rose)} .mm{color:var(--orange)}
+.lbl3d{position:absolute;font-size:13px;color:var(--ink);background:rgba(23,26,30,.72);padding:1px 6px;border-radius:4px;pointer-events:none;white-space:nowrap;z-index:1;transform:translate(8px,-50%)}
+@media(max-width:900px){.duo{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres (même ordre que dans les apps PyQt) ---------- -->
+  <aside class="box">
+    <h1>Fibres monomodes et multimodes</h1>
+    <div class="row">
+      <label for="selFibre">Fibre</label>
+      <select id="selFibre"></select>
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sD">Diamètre du cœur 2a</label><span class="val" id="vD"></span></div>
+      <input type="range" id="sD" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sON">Ouverture numérique ON</label><span class="val" id="vON"></span></div>
+      <input type="range" id="sON" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sLam">Longueur d'onde λ</label><span class="val" id="vLam"></span></div>
+      <input type="range" id="sLam" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sL">Longueur de la fibre L</label><span class="val" id="vL"></span></div>
+      <input type="range" id="sL" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sB">Débit du signal D</label><span class="val" id="vB"></span></div>
+      <input type="range" id="sB" min="0" max="200" step="1">
+    </div>
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <button id="bCam">Vue initiale de la caméra</button>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p><p id="l5"></p><p id="l6"></p><p id="l7"></p></div>
+    <p class="hint">Modèle : fibre à saut d'indice, atténuation et dispersion chromatique négligées. Dans la vue 3D, les diamètres sont à l'échelle mais pas la longueur, et les retards entre modes sont amplifiés pour être visibles.</p>
+    <p class="hint">Vue 3D : glisser pour tourner, molette pour zoomer, clic droit pour déplacer.</p>
+  </aside>
+  <!-- ---------- [COMMUN] Zone des résultats : vue 3D (+ section de sortie), graphique, bandeau ---------- -->
+  <main class="box res" style="--rows: minmax(300px,3fr) minmax(200px,1.7fr) 92px; --rows-m: 560px 250px 92px">
+    <div class="duo">
+      <div class="fig" id="v3d"><div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+      <div class="fig" id="vSec"><div class="cap"><span><b>Section de sortie</b> (intensité lumineuse)</span></div><canvas id="cSec"></canvas></div>
+    </div>
+    <div class="fig" id="vG1"><canvas id="cG1"></canvas></div>
+    <div class="fig" id="vG2"><canvas id="cG2"></canvas></div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');          // équivalent de :.3g, virgule décimale
+const fr = (x, d) => x.toFixed(d).replace('.', ',');                            // nombre fixe de décimales
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);                     // slider → valeur (linéaire)
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1; // Aléatoire reproductible (équivalent de np.random.default_rng(1))
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+// Slider : relie un <input range>, son label de valeur et une grandeur physique
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+// Canvas 2D net quelle que soit la densité de l'écran
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+// Graphique 2D standard (équivalent d'un axe matplotlib avec le style apps.mplstyle)
+// opt = {xlim, ylim, xticks, yticks, xlabel, ylabel, series:[{x, y, color, label, dash}], vlines:[{x, color, dash}], zero:true}
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke();
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+// Scène three.js standard : fond, caméra, lumières, contrôle orbital, redimensionnement
+function scene3D(container, {cam, target, fov = 34, fovNarrow = 58}) {
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0x171a1e);
+  container.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(fov, 2, 0.1, 100);
+  const C0 = new THREE.Vector3(...cam), T0 = new THREE.Vector3(...target);
+  camera.position.copy(C0); camera.lookAt(T0);
+  let controls = null;
+  if (THREE.OrbitControls) { controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.copy(T0); controls.enableDamping = true; }
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(-2, 4, 5); scene.add(dl);
+  const resize = () => { const w = container.clientWidth, h = container.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.fov = w / h < 1.4 ? fovNarrow : fov; camera.updateProjectionMatrix(); };
+  const reset = () => { camera.position.copy(C0); if (controls) controls.target.copy(T0); camera.lookAt(T0); };
+  return {renderer, scene, camera, controls, resize, reset, render(){ if (controls) controls.update(); renderer.render(scene, camera); }};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et physique de la simulation
+// =====================================================================================
+const C0 = 2.998e8;          // m/s, vitesse de la lumière dans le vide
+const V_C = 2.405;           // premier zéro de J0 : condition monomode V < 2,405
+const BITS = [1, 0, 1, 1, 0, 0, 1, 0, 1, 1, 1, 0, 1, 0, 0, 1];   // séquence binaire émise (NRZ)
+const FIBRES = {
+  'Monomode (2a = 8,2 µm, ON = 0,12)':        {d:8.2, ON:0.12, n1:1.468, lam:1550},
+  'Multimode (2a = 50 µm, ON = 0,22)':         {d:50,  ON:0.22, n1:1.460, lam:850},
+  'Multimode (2a = 200 µm, ON = 0,39)':        {d:200, ON:0.39, n1:1.457, lam:850},
+  'Multimode plastique (2a = 980 µm, ON = 0,50)': {d:980, ON:0.50, n1:1.492, lam:650}};
+const PERSO = 'Personnalisée';
+// Vue 3D (unités arbitraires) : rayon de la gaine = 1 ; les diamètres sont à l'échelle, pas la longueur
+const LF = 12, RB = 1.0, RC = 1.3, XGP = 1.5;
+const T_AX = 5;              // s, durée de traversée de l'animation pour le mode axial
+const AMP = 0.4;             // retard relatif maximal affiché dans l'animation (40 %)
+const NG_MAX = 400;          // nombre maximal de groupes de modes dans le calcul du signal
+const S = {t:0, running:false, n1:1.46};
+
+const fmtT = s => { for (const [f, u] of [[1e-3, 'ms'], [1e-6, 'µs'], [1e-9, 'ns'], [1e-12, 'ps']]) if (Math.abs(s) >= f) return `${fmt3(s / f)} ${u}`; return `${fmt3(s / 1e-15)} fs`; };
+const fmtN = x => Number(x.toPrecision(3)).toLocaleString('fr-FR');   // grands nombres : séparateur de milliers
+const fmtLam = nm => nm >= 10000 ? `${fmtN(nm / 1000)} µm` : `${fmtN(nm)} nm`;
+const fmtL = m => m >= 1000 ? `${fmt3(m / 1000)} km` : `${fmt3(m)} m`;
+const diamGaine = d => d < 110 ? 125 : d + Math.max(20, 0.04 * d);   // µm, diamètre extérieur de la gaine
+
+// Groupes de modes (modèle des rayons, fibre à saut d'indice) :
+// groupe k = 0…G−1, angle interne sin θk = (ON/n1)·k/(G−1), poids ∝ k+1 (plus de modes dans les groupes élevés),
+// retard relatif τk = Δt·(k/(G−1))² avec Δt = (L n1/c)(n1/n2 − 1).
+function calculGroupes() {
+  const G = Math.min(S.G, NG_MAX), grp = [];
+  let sw = 0;
+  for (let k = 0; k < G; k++) { const f = G > 1 ? k / (G - 1) : 0; grp.push({w:k + 1, d:S.dt * f * f}); sw += k + 1; }
+  for (const g of grp) g.w /= sw;
+  S.grp = grp; S.dMoy = grp.reduce((s, g) => s + g.w * g.d, 0);
+}
+
+// Signal émis (NRZ aux fronts adoucis), tabulé sur une grille fine puis interpolé
+function calculSignal() {
+  const T = 1 / S.B, NB = BITS.length, r = 0.03 * T, N = 4000, t0 = -T, t1 = (NB + 1) * T, h = (t1 - t0) / (N - 1);
+  const edge = x => 1 / (1 + Math.exp(-Math.max(-60, Math.min(60, x / r))));
+  const tab = new Float64Array(N);
+  for (let i = 0; i < N; i++) { const t = t0 + i * h; let v = 0; for (let k = 0; k < NB; k++) if (BITS[k]) v += edge(t - k * T) - edge(t - (k + 1) * T); tab[i] = v; }
+  const sIn = t => { const u = (t - t0) / h; if (u <= 0 || u >= N - 1) return 0; const i = Math.floor(u), f = u - i; return tab[i] * (1 - f) + tab[i + 1] * f; };
+  const sOut = t => { let v = 0; for (const g of S.grp) v += g.w * sIn(t - g.d); return v; };
+  // Unité de temps et fenêtre
+  const xa = -0.3 * T, xb = NB * T + S.dt + 0.3 * T, span = xb - xa;
+  const [u, nom] = [[1e-3, 'ms'], [1e-6, 'µs'], [1e-9, 'ns'], [1e-12, 'ps']].find(([f]) => span / f >= 1) || [1e-12, 'ps'];
+  const NP = 900, sig = {x:[], yi:[], yo:[], u, nom, xa:xa / u, xb:xb / u, ech:[]};
+  for (let i = 0; i < NP; i++) { const t = xa + i * span / (NP - 1); sig.x.push(t / u); sig.yi.push(sIn(t)); sig.yo.push(sOut(t)); }
+  let err = 0;
+  BITS.forEach((b, k) => { const t = (k + 0.5) * T + S.dMoy, v = sOut(t), ok = (v > 0.5) === !!b; if (!ok) err++; sig.ech.push({x:t / u, y:v, ok}); });
+  sig.err = err; S.sig = sig;
+}
+
+// =====================================================================================
+// [À ADAPTER] Scène 3D
+// =====================================================================================
+const V = scene3D($('v3d'), {cam:[2.0, 3.8, 15.5], target:[5.8, -0.3, 0], fovNarrow:40});
+const matT = (color, opacity) => new THREE.MeshStandardMaterial({color, transparent:true, opacity, side:THREE.DoubleSide, depthWrite:false, roughness:0.4});
+const axeX = geo => { geo.rotateZ(-Math.PI / 2); return geo; };
+const grpFibre = new THREE.Group(); V.scene.add(grpFibre);
+function vider(grp) { while (grp.children.length) { const o = grp.children.pop(); o.traverse(c => { if (c.geometry) c.geometry.dispose(); if (c.material) c.material.dispose(); }); } }
+function cercle(x, r, color) {
+  const pts = []; for (let i = 0; i <= 72; i++) { const a = 2 * Math.PI * i / 72; pts.push(new THREE.Vector3(x, r * Math.cos(a), r * Math.sin(a))); }
+  return new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({color}));
+}
+// Structure : cœur (rayon S.RA à l'échelle de la gaine), gaine, gaine de protection coupée sur la moitié avant
+function construireFibre() {
+  vider(grpFibre);
+  const RA = S.RA;
+  const coeur = new THREE.Mesh(axeX(new THREE.CylinderGeometry(RA, RA, LF, 64, 1, true)), matT(0x64b5f6, 0.22));
+  coeur.position.x = LF / 2; coeur.renderOrder = 2; grpFibre.add(coeur);
+  const gaine = new THREE.Mesh(axeX(new THREE.CylinderGeometry(RB, RB, LF, 64, 1, true)), matT(0xb0bec5, 0.12));
+  gaine.position.x = LF / 2; gaine.renderOrder = 3; grpFibre.add(gaine);
+  const matGP = new THREE.MeshStandardMaterial({color:0xa1887f, roughness:0.85, side:THREE.DoubleSide});
+  const gp = new THREE.Mesh(axeX(new THREE.CylinderGeometry(RC, RC, LF - XGP, 64, 1, true, Math.PI / 2, Math.PI)), matGP);
+  gp.position.x = (XGP + LF) / 2; grpFibre.add(gp);
+  for (const xf of [XGP, LF]) { const f = new THREE.Mesh(new THREE.RingGeometry(RB, RC, 48, 1, -Math.PI / 2, Math.PI), matGP.clone()); f.rotation.y = Math.PI / 2; f.position.x = xf; grpFibre.add(f); }
+  for (const xf of [0, LF]) {
+    const dc = new THREE.Mesh(new THREE.CircleGeometry(RA, 64), matT(0x64b5f6, 0.35)); dc.rotation.y = Math.PI / 2; dc.position.x = xf; grpFibre.add(dc);
+    const dg = new THREE.Mesh(new THREE.RingGeometry(RA, RB, 64), matT(0xb0bec5, 0.2)); dg.rotation.y = Math.PI / 2; dg.position.x = xf; grpFibre.add(dg);
+    grpFibre.add(cercle(xf, RA, 0x64b5f6)); grpFibre.add(cercle(xf, RB, 0xb0bec5));
+  }
+  const axe = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-1.5, 0, 0), new THREE.Vector3(LF + 1.5, 0, 0)]),
+    new THREE.LineDashedMaterial({color:0x9aa3ad, dashSize:0.15, gapSize:0.12, transparent:true, opacity:0.5}));
+  axe.computeLineDistances(); grpFibre.add(axe);
+}
+
+// Rayons des groupes de modes représentés (au plus 7), chacun dans son plan méridien
+const grpRayons = new THREE.Group(); V.scene.add(grpRayons);
+const geoPulse = new THREE.SphereGeometry(0.075, 16, 12), geoHalo = new THREE.SphereGeometry(0.17, 16, 12);
+const couleurGroupe = f => {   // bleu (mode axial) → jaune → rose (mode le plus incliné)
+  const c = [[0x64, 0xb5, 0xf6], [0xff, 0xd5, 0x4f], [0xf4, 0x8f, 0xb1]], s = f * 2, i = Math.min(1, Math.floor(s)), u = s - i;
+  return new THREE.Color(...c[i].map((v, j) => (v + u * (c[i + 1][j] - v)) / 255));
+};
+const triangle = u => { u -= Math.floor(u); return u < 0.25 ? 4 * u : u < 0.75 ? 2 - 4 * u : 4 * u - 4; };
+function construireRayons() {
+  vider(grpRayons); S.rayons = [];
+  const RA = S.RA;
+  if (S.mono) {   // mode fondamental : faisceau gaussien sur l'axe, de rayon w (souvent plus large que le cœur)
+    const wv = Math.min(S.w / (S.dG / 2), 0.98);
+    for (const [k, op] of [[1, 0.16], [0.5, 0.28]]) {
+      const m = new THREE.Mesh(axeX(new THREE.CylinderGeometry(wv * k, wv * k, LF, 48, 1, true)), new THREE.MeshBasicMaterial({color:0xffd54f, transparent:true, opacity:op, depthWrite:false, side:THREE.DoubleSide}));
+      m.position.x = LF / 2; m.renderOrder = 4; grpRayons.add(m);
+    }
+  }
+  const K = S.mono ? 1 : Math.min(S.G, 7), sMax = S.ON / S.n1;
+  for (let k = 0; k < K; k++) {
+    const f = K > 1 ? k / (K - 1) : 0, th = Math.asin(sMax * f), psi = k * Math.PI / K, col = couleurGroupe(f);
+    const P = th > 0 ? 4 * RA / Math.tan(th) : Infinity;
+    const to3D = (x, r) => new THREE.Vector3(x, r * Math.cos(psi), r * Math.sin(psi));
+    if (!S.mono) {
+      const pts = [to3D(0, 0)];
+      if (th > 0) for (let j = 0; (2 * j + 1) * P / 4 < LF; j++) pts.push(to3D((2 * j + 1) * P / 4, j % 2 ? -RA : RA));
+      pts.push(to3D(LF, th > 0 ? RA * triangle(LF / P) : 0));
+      const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({color:col, transparent:true, opacity:0.75}));
+      l.renderOrder = 5; grpRayons.add(l);
+    }
+    const p = new THREE.Group();
+    p.add(new THREE.Mesh(geoPulse, new THREE.MeshBasicMaterial({color:0xffffff})));
+    p.add(new THREE.Mesh(geoHalo, new THREE.MeshBasicMaterial({color:col, transparent:true, opacity:0.4, depthWrite:false})));
+    if (S.mono) p.scale.set(2.2, 1, 1);
+    p.renderOrder = 6; grpRayons.add(p);
+    S.rayons.push({th, P, to3D, p, lent:1 + S.kAmp * (1 / Math.cos(th) - 1)});
+  }
+  S.Tcycle = T_AX * (1 + AMP) + 1.5;
+}
+
+// Étiquettes HTML accrochées à des points 3D
+const etiquettes = [];
+function etiquette(texte, pos) { const el = document.createElement('div'); el.className = 'lbl3d'; el.innerHTML = texte; $('v3d').appendChild(el); etiquettes.push({el, pos}); }
+etiquette('Cœur', () => new THREE.Vector3(LF, Math.max(S.RA * 0.5, 0.06), 0));
+etiquette('Gaine', () => new THREE.Vector3(LF, -(S.RA + RB) / 2, 0));
+etiquette('Gaine de protection', () => new THREE.Vector3(LF, -(RB + RC) / 2 - 0.12, -0.3));
+function majEtiquettes() {
+  const w = $('v3d').clientWidth, h = $('v3d').clientHeight;
+  for (const e of etiquettes) {
+    const p = e.pos().project(V.camera), vis = p.z < 1 && Math.abs(p.x) < 1.05 && Math.abs(p.y) < 1.05;
+    e.el.style.display = vis ? '' : 'none';
+    if (vis) { e.el.style.left = `${(p.x + 1) / 2 * w}px`; e.el.style.top = `${(1 - p.y) / 2 * h}px`; }
+  }
+}
+
+// Section de sortie : mode gaussien (monomode) ou figure de tavelures (multimode, somme d'ondes planes aléatoires
+// dont la fréquence spatiale est limitée par l'ouverture numérique : grain ≈ λ / (2 ON))
+const NSEC = 220, offSec = document.createElement('canvas'); offSec.width = offSec.height = NSEC;
+const carteChaleur = v => { const c = [[23, 26, 30], [120, 40, 90], [244, 120, 60], [255, 236, 150]], s = Math.min(Math.max(v, 0), 1) * 3, i = Math.min(2, Math.floor(s)), u = s - i; return c[i].map((x, j) => x + u * (c[i + 1][j] - x)); };
+function calculSection() {
+  const a = S.d / 2, rG = S.dG / 2, lam = S.lam / 1000;
+  S.Rv = Math.min(Math.max(1.3 * a, S.mono ? 1.7 * S.w : 0, 8), rG * 1.05);
+  const g = offSec.getContext('2d'), img = g.createImageData(NSEC, NSEC), px = 2 * S.Rv / NSEC, I = new Float32Array(NSEC * NSEC);
+  let ondes = [];
+  if (!S.mono) { seed = 1; const km = 2 * Math.PI * S.ON / lam; for (let j = 0; j < 60; j++) { const kr = km * Math.sqrt(rnd()), ka = 2 * Math.PI * rnd(); ondes.push([kr * Math.cos(ka), kr * Math.sin(ka), 2 * Math.PI * rnd()]); } }
+  let imax = 1e-12;
+  for (let iy = 0; iy < NSEC; iy++) for (let ix = 0; ix < NSEC; ix++) {
+    const x = (ix + 0.5) * px - S.Rv, y = S.Rv - (iy + 0.5) * px, r = Math.hypot(x, y);
+    let v = 0;
+    if (S.mono) v = Math.exp(-2 * r * r / (S.w * S.w));
+    else if (r < a) { let re = 0, im = 0; for (const [kx, ky, ph] of ondes) { const q = kx * x + ky * y + ph; re += Math.cos(q); im += Math.sin(q); } v = re * re + im * im; }
+    I[iy * NSEC + ix] = v; if (v > imax) imax = v;
+  }
+  const norm = S.mono ? 1 : imax * 0.75;
+  for (let i = 0; i < NSEC * NSEC; i++) {
+    const ix = i % NSEC, iy = Math.floor(i / NSEC), r = Math.hypot((ix + 0.5) * px - S.Rv, S.Rv - (iy + 0.5) * px);
+    const fond = r < a ? [40, 60, 85] : r < rG ? [52, 57, 65] : [23, 26, 30], v = Math.min(I[i] / norm, 1), c = carteChaleur(v), m = Math.min(1, v * 3);
+    for (let j = 0; j < 3; j++) img.data[4 * i + j] = fond[j] * (1 - m) + c[j] * m;
+    img.data[4 * i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+}
+function drawSection() {
+  const [g, W, H] = fitCanvas($('cSec'));
+  g.clearRect(0, 0, W, H);
+  const top = 26, bas = 40, cote = Math.max(40, Math.min(W - 20, H - top - bas)), x0 = (W - cote) / 2, y0 = top + (H - top - bas - cote) / 2;
+  g.save(); g.beginPath(); g.arc(x0 + cote / 2, y0 + cote / 2, cote / 2, 0, 2 * Math.PI); g.clip();
+  g.imageSmoothingEnabled = true; g.drawImage(offSec, x0, y0, cote, cote); g.restore();
+  const sc = cote / (2 * S.Rv), cx = x0 + cote / 2, cy = y0 + cote / 2;
+  g.lineWidth = 1.5; g.setLineDash([5, 4]); g.strokeStyle = COL.bleu; g.beginPath(); g.arc(cx, cy, S.d / 2 * sc, 0, 2 * Math.PI); g.stroke(); g.setLineDash([]);
+  if (S.dG / 2 * sc < cote / 2 + 1) { g.strokeStyle = '#b0bec5'; g.beginPath(); g.arc(cx, cy, S.dG / 2 * sc, 0, 2 * Math.PI); g.stroke(); }
+  // Barre d'échelle
+  const brut = S.Rv / 2, p10 = 10 ** Math.floor(Math.log10(brut)), lb = [5, 2, 1].map(k => k * p10).find(v => v <= brut);
+  g.strokeStyle = COL.ink; g.lineWidth = 2; g.beginPath(); g.moveTo(x0, y0 + cote + 12); g.lineTo(x0 + lb * sc, y0 + cote + 12); g.stroke();
+  g.font = '13px "Source Sans 3", sans-serif'; g.fillStyle = COL.ink; g.textAlign = 'left'; g.fillText(`${fmt3(lb)} µm`, x0 + lb * sc + 6, y0 + cote + 16);
+  g.textAlign = 'right'; g.fillStyle = COL.bleu; g.fillText(`cœur 2a = ${fmt3(S.d)} µm`, x0 + cote, y0 + cote + 16);
+  g.textAlign = 'center'; g.fillStyle = S.mono ? COL.vert : COL.orange;
+  g.fillText(S.mono ? `1 mode : tache gaussienne, MFD ≈ ${fmt3(2 * S.w)} µm` : `≈ ${fmtN(S.M)} modes : tavelures (speckle)`, W / 2, H - 6);
+}
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+for (const k of [...Object.keys(FIBRES), PERSO]) $('selFibre').add(new Option(k, k));
+$('selFibre').value = Object.keys(FIBRES)[1];
+const perso = () => { $('selFibre').value = PERSO; updateParametres(); };
+const pD = slider('sD', 'vD', [2, 1000], {log:true, init:50, format:y => `${fmt3(y)} µm`, onChange:perso});
+const pON = slider('sON', 'vON', [0.05, 0.5], {init:0.22, format:y => fr(y, 3), onChange:perso});
+const pLam = slider('sLam', 'vLam', [400, 1700], {init:850, format:y => `${fr(y, 0)} nm`, onChange:perso});
+const pL = slider('sL', 'vL', [1, 50000], {log:true, init:1000, format:fmtL, onChange:updateParametres});
+const pB = slider('sB', 'vB', [1e6, 1e10], {log:true, init:1e7, format:y => siFormat(y, 'bit/s'), onChange:updateParametres});
+$('selFibre').addEventListener('change', () => { const f = FIBRES[$('selFibre').value]; if (f) { pD.set(f.d); pON.set(f.ON); pLam.set(f.lam); S.n1 = f.n1; } updateParametres(); });
+S.n1 = FIBRES[$('selFibre').value].n1;
+
+function updateParametres() {
+  S.d = pD.value; S.ON = pON.value; S.lam = pLam.value; S.L = pL.value; S.B = pB.value;
+  const a = S.d / 2, lam = S.lam / 1000;
+  S.V = 2 * Math.PI * a * S.ON / lam;                          // fréquence normalisée
+  S.mono = S.V < V_C;
+  S.n2 = Math.sqrt(S.n1 ** 2 - S.ON ** 2);
+  S.dt = S.mono ? 0 : S.L * S.n1 / C0 * (S.n1 / S.n2 - 1);     // élargissement modal (rayons extrêmes)
+  S.M = S.mono ? 1 : S.V * S.V / 2;                           // nombre de modes guidés
+  S.G = S.mono ? 1 : Math.max(2, Math.round(2 * S.V / Math.PI)); // nombre de groupes de modes
+  S.w = a * (0.65 + 1.619 * S.V ** -1.5 + 2.879 * S.V ** -6);  // rayon du mode fondamental (Marcuse)
+  S.lamC = 2 * Math.PI * a * S.ON / V_C * 1000;                // nm, longueur d'onde de coupure
+  S.dG = diamGaine(S.d); S.RA = S.d / S.dG * RB;
+  const thMax = Math.asin(S.ON / S.n1);
+  S.kAmp = AMP / (1 / Math.cos(thMax) - 1);
+  calculGroupes(); calculSignal(); calculSection();
+  construireFibre(); construireRayons();
+  const T = 1 / S.B;
+  $('l1').textContent = `Fréquence normalisée : V = 2πa·ON/λ = ${fmt3(S.V)}`;
+  $('l2').innerHTML = S.mono ? `<span class="ok">Fibre monomode (V < 2,405)</span>` : `<span class="mm">Fibre multimode (V ≥ 2,405)</span>`;
+  $('l3').textContent = S.mono ? 'Nombre de modes guidés : 1 (mode fondamental LP₀₁)' : `Nombre de modes guidés : M ≈ V²/2 ≈ ${fmtN(S.M)}`;
+  $('l4').textContent = `Longueur d'onde de coupure : λc = 2πa·ON/2,405 = ${fmtLam(S.lamC)}`;
+  $('l5').textContent = S.mono ? `Diamètre du mode : MFD ≈ ${fmt3(2 * S.w)} µm (cœur : ${fmt3(S.d)} µm)` : `Élargissement modal : Δt = (L n₁/c)(n₁/n₂ − 1) = ${fmtT(S.dt)}`;
+  $('l6').innerHTML = S.mono ? 'Dispersion modale : <span class="ok">aucune</span>' : `Débit maximal : D<sub>max</sub> ≈ 1/(2Δt) = ${siFormat(1 / (2 * S.dt), 'bit/s')}`;
+  $('l7').innerHTML = `Durée d'un bit : T = 1/D = ${fmtT(T)} &nbsp;|&nbsp; n₁ = ${fr(S.n1, 3)}, n₂ = ${fr(S.n2, 3)}`;
+  initPlot();
+}
+function initPlot() {
+  S.t = 0;
+  $('titre').innerHTML = S.mono
+    ? `<b>Fibre monomode</b> &nbsp;(un seul mode, guidé le long de l'axe)`
+    : `<b>Fibre multimode</b> &nbsp;(${Math.min(S.G, 7)} groupes de modes représentés, bleu : axial, rose : le plus incliné)`;
+  $('temps').textContent = S.mono ? 'Toute la lumière arrive en même temps' : `Retard maximal en sortie : Δt = ${fmtT(S.dt)} (amplifié dans l'animation)`;
+  drawState();
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+function drawState() {
+  for (const ry of S.rayons) {
+    const x = LF * (S.t / T_AX) / ry.lent;
+    ry.p.visible = x <= LF + 1e-9;
+    if (ry.p.visible) ry.p.position.copy(ry.to3D(x, ry.th > 0 ? S.RA * triangle(x / ry.P) : 0));
+  }
+  drawGraphes();
+}
+function drawGraphes() { drawSignal(); drawBandeau(); drawSection(); }
+
+function pas(span) { const b = span / 8, p = 10 ** Math.floor(Math.log10(b)); return [1, 2, 5, 10].map(k => k * p).find(v => v >= b); }
+function drawSignal() {
+  const sg = S.sig, st = pas(sg.xb - sg.xa), ticks = [];
+  for (let v = Math.ceil(sg.xa / st) * st; v <= sg.xb + 1e-9; v += st) ticks.push(Math.round(v / st) * st);
+  const r = plot2D($('cG1'), {xlim:[sg.xa, sg.xb], ylim:[-0.15, 1.35], xticks:ticks, yticks:[0, 0.5, 1],
+    xlabel:`Temps t (${sg.nom}), compté depuis l'arrivée du mode le plus rapide`, ylabel:'Puissance P/P₀',
+    series:[{x:sg.x, y:sg.yi, color:COL.bleu, label:'Signal émis'}, {x:sg.x, y:sg.yo, color:COL.rose, label:'Signal reçu'}]});
+  const {g, X, Y} = r;
+  g.strokeStyle = COL.jaune; g.lineWidth = 1; g.setLineDash([5, 4]); g.beginPath(); g.moveTo(X(sg.xa), Y(0.5)); g.lineTo(X(sg.xb), Y(0.5)); g.stroke(); g.setLineDash([]);
+  for (const e of sg.ech) { g.fillStyle = e.ok ? COL.vert : COL.rose; g.strokeStyle = '#171a1e'; g.beginPath(); g.arc(X(e.x), Y(e.y), 4.5, 0, 2 * Math.PI); g.fill(); g.stroke(); }
+  g.font = '13px "Source Sans 3", sans-serif'; g.textAlign = 'left';
+  g.fillStyle = sg.err ? COL.rose : COL.vert;
+  g.fillText(`${r.W > 560 ? 'Bits mal lus (seuil 0,5)' : 'Erreurs'} : ${sg.err} / ${BITS.length}`, X(sg.xa) + 8, 26);
+}
+
+// Bandeau : position de V sur une échelle logarithmique, zone monomode V < 2,405
+function drawBandeau() {
+  const [g, W, H] = fitCanvas($('cG2'));
+  g.clearRect(0, 0, W, H);
+  const ml = 16, mr = 16, y = 34, h = 16, V0 = 0.5, V1 = 5000, X = v => ml + Math.log10(Math.min(Math.max(v, V0), V1) / V0) / Math.log10(V1 / V0) * (W - ml - mr);
+  g.fillStyle = 'rgba(129,199,132,0.75)'; g.fillRect(X(V0), y, X(V_C) - X(V0), h);
+  g.fillStyle = 'rgba(255,183,77,0.6)'; g.fillRect(X(V_C), y, X(V1) - X(V_C), h);
+  g.font = '600 12px "Source Sans 3", sans-serif'; g.fillStyle = '#171a1e'; g.textAlign = 'center';
+  if (X(V_C) - X(V0) > 80) g.fillText('Monomode', (X(V0) + X(V_C)) / 2, y + 12);
+  g.fillText('Multimode', (X(V_C) + X(V1)) / 2, y + 12);
+  g.font = '13px "Source Sans 3", sans-serif';
+  g.fillStyle = COL.ink; g.textAlign = 'left'; g.fillText('Fréquence normalisée V (échelle logarithmique)', ml, 18);
+  g.textAlign = 'right'; g.fillStyle = S.mono ? COL.vert : COL.orange;
+  if (W > 560) g.fillText(S.mono ? 'Monomode : un seul mode guidé' : `Multimode : ≈ ${fmtN(S.M)} modes guidés`, W - mr, 18);
+  g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const v of [1, 10, 100, 1000]) g.fillText(fr(v, 0), X(v), y + h + 16);
+  g.fillStyle = COL.vert; g.fillText('2,405', X(V_C), y + h + 16);
+  const xm = X(S.V);
+  g.strokeStyle = COL.jaune; g.lineWidth = 2; g.beginPath(); g.moveTo(xm, y - 4); g.lineTo(xm, y + h + 3); g.stroke();
+  g.fillStyle = COL.jaune; g.beginPath(); g.moveTo(xm - 6, y - 10); g.lineTo(xm + 6, y - 10); g.lineTo(xm, y - 3); g.closePath(); g.fill();
+}
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+bStart.addEventListener('click', () => { S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', () => { S.running = false; bStart.classList.remove('on'); });
+$('bInit').addEventListener('click', initPlot);
+$('bCam').addEventListener('click', V.reset);
+
+const ro = new ResizeObserver(() => { V.resize(); drawGraphes(); });
+for (const id of ['v3d', 'vSec', 'vG1', 'vG2']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) { S.t += dt; if (S.t > S.Tcycle) S.t = 0; drawState(); }   // l'impulsion repart en boucle
+  V.render(); majEtiquettes();
+  requestAnimationFrame(loop);
+}
+updateParametres();
+V.resize();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

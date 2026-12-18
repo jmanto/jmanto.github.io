@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dynamique – Mouvement du centre de masse</title>
+<meta name="claude:search" content="Simulation web du mouvement du centre de masse de deux masses reliées par un ressort et lancées dans le champ de pesanteur, vue de côté en 2D. Masses, raideur, vitesse et angle de lancement, rotation initiale réglables ; les masses se déplacent à la souris. Le centre de masse G suit la parabole théorique et son accélération reste égale à g ; graphes de la position, de la vitesse et de l'accélération de G. Version web de Dynamique-Centre-Masse.pyw.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     Dynamique – Mouvement du centre de masse de deux masses reliées par un ressort
+     (système soumis à la pesanteur, mouvement dans un plan vertical).
+     Version web de Dynamique-Centre-Masse.pyw. Jean-Marie Antonietti, 2026, avec Claude ai
+     Variante du canevas : la scène est vue de côté dans un canvas 2D (pas de three.js),
+     comme Dynamique-Rampe.html ; une vue 3D n'apporte rien ici.
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+/* Rangée de plusieurs figures côte à côte : colonnes réglées par --cols ; .col empile des figures dans une colonne */
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+/* Notation vectorielle : flèche dessinée au-dessus de la lettre (le caractère combinant U+20D7 s'affiche mal selon les polices) */
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Règles propres à cette simulation ---------- */
+#cS{cursor:grab;touch-action:none}
+#cS.run{cursor:default}
+.chk{display:flex;gap:10px;align-items:center;min-height:44px;font-weight:600;cursor:pointer;margin:-2px 0 6px}
+.chk input{width:20px;height:20px;accent-color:var(--acc);margin:0;flex:none}
+.cap .leg{color:var(--mute)}
+@media(max-width:900px){#vS{min-height:320px}}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres (même ordre que dans l'app PyQt) ---------- -->
+  <aside class="box">
+    <h1>Mouvement du centre de masse</h1>
+    <div class="row">
+      <div class="lab"><label for="sM1">Masse m₁</label><span class="val" id="vM1"></span></div>
+      <input type="range" id="sM1" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sM2">Masse m₂</label><span class="val" id="vM2"></span></div>
+      <input type="range" id="sM2" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sK">Raideur k</label><span class="val" id="vK"></span></div>
+      <input type="range" id="sK" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sV0">Vitesse initiale de G</label><span class="val" id="vV0"></span></div>
+      <input type="range" id="sV0" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sAlpha">Angle de lancement</label><span class="val" id="vAlpha"></span></div>
+      <input type="range" id="sAlpha" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sOmega">Rotation initiale ω₀</label><span class="val" id="vOmega"></span></div>
+      <input type="range" id="sOmega" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sR">Vitesse d'animation</label><span class="val" id="vR"></span></div>
+      <input type="range" id="sR" min="0" max="200" step="1">
+    </div>
+    <label class="chk"><input type="checkbox" id="chkMasses">Afficher aussi m₁ et m₂ dans les graphes</label>
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <h2>Centre de masse G</h2>
+    <div class="calc"><p id="lM"></p><p id="lRG"></p><p id="lVG"></p><p id="lAG"></p></div>
+    <p class="hint">Avant le lancement, les masses peuvent être déplacées à la souris (ou au doigt). Dans les graphes, m₁ est en pointillés et m₂ en tirets.</p>
+  </aside>
+  <!-- ---------- Zone des résultats : système vu de côté (haut), évolution temporelle de G (bas) ---------- -->
+  <main class="box res" style="--rows:minmax(360px,1.25fr) minmax(240px,0.75fr);--rows-m:auto auto">
+    <div class="fig" id="vS"><canvas id="cS"></canvas>
+      <div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+    <div class="multi" style="--cols:1fr 1fr 1fr">
+      <div class="fig" id="vT1"><canvas id="cT1"></canvas></div>
+      <div class="fig" id="vT2"><canvas id="cT2"></canvas></div>
+      <div class="fig" id="vT3"><canvas id="cT3"></canvas></div>
+    </div>
+  </main>
+</div>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations (scene3D omis : pas de 3D ici)
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');          // équivalent de :.3g, virgule décimale
+const fr = (x, d) => x.toFixed(d).replace('.', ',');                            // nombre fixe de décimales
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+// Notation vectorielle en HTML (à insérer avec innerHTML) : vec('p', '₁') → p₁ surmonté d'une flèche.
+// Dans les canvas 2D (graphiques), écrire simplement « p₁ » : la flèche CSS n'y est pas disponible.
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);                     // slider → valeur (linéaire)
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1; // Aléatoire reproductible (équivalent de np.random.default_rng(1))
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+// Slider : relie un <input range>, son label de valeur et une grandeur physique
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+// Canvas 2D net quelle que soit la densité de l'écran
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+// Graphique 2D standard (équivalent d'un axe matplotlib avec le style apps.mplstyle)
+// opt = {xlim, ylim, xticks, yticks, xlabel, ylabel, series:[{x, y, color, label, dash}], vlines:[{x, color, dash}], zero:true}
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke();
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et physique de la simulation (mêmes constantes que le .pyw)
+// =====================================================================================
+const G_TERRE = 9.81;   // m/s², pesanteur (pc.g_terre)
+const L0 = 1.0;         // m, longueur au repos du ressort
+const ECHELLE_V = 4.0;  // longueur affichée du vecteur vitesse de G = v / ECHELLE_V (m)
+const ECHELLE_A = 10.0; // longueur affichée du vecteur accélération de G = a / ECHELLE_A (m)
+const XLIM = [-1, 12];  // m, domaine affiché
+const ZLIM = [-0.4, 7.5];
+const H_INT = 5e-4;     // s, pas d'intégration (RK4) ; ω = √(k/μ) ≤ 32 rad/s, donc ω·h ≤ 0,016
+// Couleurs des objets (custom_styles du .pyw) : m₁ bleu foncé, m₂ vert, G bleu, v vert, a et composantes z violet
+const C_M1 = '#448aff', C_M2 = COL.vert, C_G = COL.bleu, C_V = COL.vert, C_VIOLET = '#b39ddb';
+
+// Historique : t, puis (x, z, vx, vz, ax, az) pour G, m1 et m2
+const I_T = 0, I_G = 1, I_1 = 7, I_2 = 13;
+
+const S = {t:0, running:false, fini:false, y:[0, 0, 0, 0, 0, 0, 0, 0], hist:[], tVol:1,
+           p1:[0.0, 1.0], p2:[1.0, 1.6], m1:1, m2:0.5, k:20, v0:8, alpha:60, omega0:5, r1:0.18, r2:0.14};
+
+const rayon = m => 0.18 * Math.cbrt(m); // Rayon affiché d'une masse (proportionnel à m^(1/3))
+
+// Accélérations des deux masses (2e loi de Newton) pour l'état y = [x1, z1, x2, z2, vx1, vz1, vx2, vz2]
+function accelerations(y) {
+  const dx = y[2] - y[0], dz = y[3] - y[1], L = Math.hypot(dx, dz);
+  // Force exercée par le ressort sur m1 (opposée pour m2) : F = k (L − L0) u, u dirigé de m1 vers m2
+  const f = L > 1e-9 ? S.k * (L - L0) / L : 0, Fx = f * dx, Fz = f * dz;
+  return [[Fx / S.m1, Fz / S.m1 - G_TERRE], [-Fx / S.m2, -Fz / S.m2 - G_TERRE]];
+}
+function fun(y) {
+  const [a1, a2] = accelerations(y);
+  return [y[4], y[5], y[6], y[7], a1[0], a1[1], a2[0], a2[1]];
+}
+function rk4(y, h) {
+  const add = (u, k, c) => u.map((v, i) => v + c * k[i]);
+  const k1 = fun(y), k2 = fun(add(y, k1, h / 2)), k3 = fun(add(y, k2, h / 2)), k4 = fun(add(y, k3, h));
+  return y.map((v, i) => v + h / 6 * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]));
+}
+const auSol = y => y[1] < S.r1 || y[3] < S.r2; // Une des masses touche le sol
+
+// Avance de dt ; si une masse touche le sol, l'instant du contact est localisé par dichotomie
+// (équivalent de l'événement terminal de solve_ivp) et la simulation s'arrête
+function avance(dt) {
+  const n = Math.max(1, Math.ceil(dt / H_INT)), h = dt / n;
+  for (let i = 0; i < n; i++) {
+    const yn = rk4(S.y, h);
+    if (auSol(yn)) {
+      let a = 0, b = h;
+      for (let j = 0; j < 40; j++) { const m = (a + b) / 2; if (auSol(rk4(S.y, m))) b = m; else a = m; }
+      S.y = rk4(S.y, b); S.t += b; S.fini = true; return;
+    }
+    S.y = yn; S.t += h;
+  }
+}
+
+// Vitesses initiales : translation de G (v0, alpha) + rotation autour de G (omega0)
+function etatInitial() {
+  const M = S.m1 + S.m2;
+  const xG = (S.m1 * S.p1[0] + S.m2 * S.p2[0]) / M, zG = (S.m1 * S.p1[1] + S.m2 * S.p2[1]) / M;
+  const a = S.alpha * Math.PI / 180, vGx = S.v0 * Math.cos(a), vGz = S.v0 * Math.sin(a);
+  const vRot = p => [-S.omega0 * (p[1] - zG), S.omega0 * (p[0] - xG)]; // ω × r dans le plan (x, z)
+  const w1 = vRot(S.p1), w2 = vRot(S.p2);
+  return [...S.p1, ...S.p2, vGx + w1[0], vGz + w1[1], vGx + w2[0], vGz + w2[1]];
+}
+
+// Ligne d'historique : t, puis (x, z, vx, vz, ax, az) pour G, m1 et m2
+function grandeurs(t, y) {
+  const M = S.m1 + S.m2, [a1, a2] = accelerations(y);
+  const r1 = [y[0], y[1]], r2 = [y[2], y[3]], v1 = [y[4], y[5]], v2 = [y[6], y[7]];
+  const moy = (u, w) => [(S.m1 * u[0] + S.m2 * w[0]) / M, (S.m1 * u[1] + S.m2 * w[1]) / M];
+  return [t, ...moy(r1, r2), ...moy(v1, v2), ...moy(a1, a2), ...r1, ...v1, ...a1, ...r2, ...v2, ...a2];
+}
+
+// Ressort en zigzag (fonction spring du .pyw)
+function spring(start, end, nodes, width) {
+  const dx = end[0] - start[0], dz = end[1] - start[1], L = Math.hypot(dx, dz);
+  if (L === 0) return [start];
+  const ut = [dx / L, dz / L], un = [-ut[1], ut[0]];
+  const nd = Math.sqrt(Math.max(0, width ** 2 - L ** 2 / nodes ** 2)) / 2, pts = [start];
+  for (let i = 1; i <= nodes; i++) {
+    const s = L * (2 * i - 1) / (2 * nodes), c = nd * (i % 2 ? -1 : 1);
+    pts.push([start[0] + s * ut[0] + c * un[0], start[1] + s * ut[1] + c * un[1]]);
+  }
+  pts.push(end);
+  return pts;
+}
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+const pM1 = slider('sM1', 'vM1', [0.2, 2], {init:1.0, format:y => `${fr(y, 2)} kg`, onChange:updateParametres});
+const pM2 = slider('sM2', 'vM2', [0.2, 2], {init:0.5, format:y => `${fr(y, 2)} kg`, onChange:updateParametres});
+const pK = slider('sK', 'vK', [5, 100], {log:true, init:20, format:y => `${fr(y, 1)} N/m`, onChange:updateParametres});
+const pV0 = slider('sV0', 'vV0', [0, 10], {init:8, format:y => `${fr(y, 2)} m/s`, onChange:updateParametres});
+const pAlpha = slider('sAlpha', 'vAlpha', [0, 90], {init:60, format:y => `${fr(y, 1)} °`, onChange:updateParametres});
+const pOmega = slider('sOmega', 'vOmega', [-15, 15], {init:5, format:y => `${fr(y, 1)} rad/s`, onChange:updateParametres});
+const pR = slider('sR', 'vR', [0.1, 1], {init:0.3, format:y => `${Math.round(100 * y)} %`, onChange:() => {}});
+$('chkMasses').addEventListener('change', drawGraphes);
+
+function updateParametres() {
+  S.m1 = pM1.value; S.m2 = pM2.value; S.k = pK.value; S.v0 = pV0.value; S.alpha = pAlpha.value; S.omega0 = pOmega.value;
+  S.r1 = rayon(S.m1); S.r2 = rayon(S.m2);
+  // Les masses restent au-dessus du sol quand leur rayon change
+  S.p1[1] = Math.max(S.p1[1], S.r1 + 0.01); S.p2[1] = Math.max(S.p2[1], S.r2 + 0.01);
+  initPlot(); // L'animation repart de t = 0
+}
+
+function initPlot() {
+  S.t = 0; S.fini = false;
+  S.y = etatInitial();
+  S.hist = [grandeurs(0, S.y)];
+  const [, xG0, zG0, vxG0, vzG0] = S.hist[0];
+  // Durée de vol estimée de G (jusqu'à z_G = 0)
+  S.tVol = (vzG0 + Math.sqrt(vzG0 ** 2 + 2 * G_TERRE * Math.max(zG0, 0))) / G_TERRE;
+  S.para = Array.from({length:201}, (_, i) => { const t = i / 200 * S.tVol; return [xG0 + vxG0 * t, zG0 + vzG0 * t - 0.5 * G_TERRE * t * t]; });
+  $('lM').textContent = `Masse totale :  M = m₁ + m₂ = ${fr(S.m1 + S.m2, 2)} kg`;
+  $('titre').innerHTML = `<b>Deux masses reliées par un ressort</b> <span class="leg">&nbsp;(flèche verte : ${vec('v')}<sub>G</sub> ; flèche violette : ${vec('a')}<sub>G</sub>)</span>`;
+  drawState();
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+function niceTicks(a, b, n = 6) {
+  const pas0 = (b - a) / n, p = 10 ** Math.floor(Math.log10(pas0)), r = pas0 / p;
+  const s = (r < 1.5 ? 1 : r < 3.5 ? 2 : r < 7.5 ? 5 : 10) * p, out = [];
+  for (let t = Math.ceil(a / s) * s; t <= b + 1e-9; t += s) out.push(Math.round(t / s) * s);
+  return out.map(v => +v.toPrecision(6));
+}
+
+function fleche(g, x0, z0, x1, z1, color) {
+  const dx = x1 - x0, dz = z1 - z0, L = Math.hypot(dx, dz);
+  if (L < 2) return;
+  const ux = dx / L, uz = dz / L, tete = Math.min(11, 0.45 * L);
+  g.strokeStyle = g.fillStyle = color; g.lineWidth = 3;
+  g.beginPath(); g.moveTo(x0, z0); g.lineTo(x1 - ux * tete * 0.8, z1 - uz * tete * 0.8); g.stroke();
+  g.beginPath(); g.moveTo(x1, z1); g.lineTo(x1 - ux * tete - uz * tete * 0.5, z1 - uz * tete + ux * tete * 0.5);
+  g.lineTo(x1 - ux * tete + uz * tete * 0.5, z1 - uz * tete - ux * tete * 0.5); g.closePath(); g.fill();
+}
+
+let vue = null; // Transformation monde → écran du système (réutilisée par la souris)
+function drawSysteme() {
+  const cv = $('cS'), [g, W, H] = fitCanvas(cv);
+  const ml = 46, mr = 14, mt = $('titre').parentElement.offsetHeight + 14, mb = 36;
+  const [wx0, wx1] = XLIM, [wz0, wz1] = ZLIM;
+  // Échelle identique sur x et z (ax.set_aspect('equal')), figure centrée
+  const k = Math.min((W - ml - mr) / (wx1 - wx0), (H - mt - mb) / (wz1 - wz0));
+  const ox = ml + ((W - ml - mr) - k * (wx1 - wx0)) / 2, oz = mt + ((H - mt - mb) - k * (wz1 - wz0)) / 2;
+  const X = x => ox + (x - wx0) * k, Z = z => oz + (wz1 - z) * k;
+  vue = {xinv: px => wx0 + (px - ox) / k, zinv: pz => wz1 - (pz - oz) / k, k};
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+
+  // Graduations et grille légère
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of niceTicks(wx0, wx1, Math.max(4, Math.round((wx1 - wx0) * k / 70)))) {
+    g.beginPath(); g.moveTo(X(t), Z(wz1)); g.lineTo(X(t), Z(wz0)); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), Z(wz0) + 15);
+  }
+  g.fillText('Position x (m)', X((wx0 + wx1) / 2), Z(wz0) + 30);
+  g.textAlign = 'right';
+  for (const t of niceTicks(wz0, wz1, Math.max(3, Math.round((wz1 - wz0) * k / 55)))) {
+    g.beginPath(); g.moveTo(X(wx0), Z(t)); g.lineTo(X(wx1), Z(t)); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(wx0) - 6, Z(t) + 4);
+  }
+  g.save(); g.translate(13, (Z(wz0) + Z(wz1)) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText('Hauteur z (m)', 0, 0); g.restore();
+
+  g.save(); g.beginPath(); g.rect(X(wx0), Z(wz1), X(wx1) - X(wx0), Z(wz0) - Z(wz1)); g.clip();
+  // Sol
+  g.fillStyle = 'rgba(161,136,127,.35)'; g.fillRect(X(wx0), Z(0), X(wx1) - X(wx0), Z(wz0) - Z(0));
+  g.strokeStyle = '#fff'; g.beginPath(); g.moveTo(X(wx0), Z(0)); g.lineTo(X(wx1), Z(0)); g.stroke();
+
+  // Parabole théorique de G
+  g.strokeStyle = 'rgba(255,255,255,.5)'; g.setLineDash([6, 5]); g.beginPath();
+  S.para.forEach(([x, z], i) => i ? g.lineTo(X(x), Z(z)) : g.moveTo(X(x), Z(z))); g.stroke(); g.setLineDash([]);
+
+  // Traces de m1, m2 et de G
+  const trace = (ix, color, lw) => { g.strokeStyle = color; g.lineWidth = lw; g.beginPath();
+    S.hist.forEach((h, i) => i ? g.lineTo(X(h[ix]), Z(h[ix + 1])) : g.moveTo(X(h[ix]), Z(h[ix + 1]))); g.stroke(); };
+  g.globalAlpha = 0.5; trace(I_1, C_M1, 1); trace(I_2, C_M2, 1); g.globalAlpha = 1;
+  trace(I_G, C_G, 2);
+
+  // Ressort et masses
+  const r1 = [S.y[0], S.y[1]], r2 = [S.y[2], S.y[3]];
+  g.strokeStyle = '#fff'; g.lineWidth = 1; g.beginPath();
+  spring(r1, r2, 20, 0.2).forEach(([x, z], i) => i ? g.lineTo(X(x), Z(z)) : g.moveTo(X(x), Z(z))); g.stroke();
+  g.globalAlpha = 0.85;
+  for (const [p, r, c] of [[r1, S.r1, C_M1], [r2, S.r2, C_M2]]) { g.fillStyle = c; g.beginPath(); g.arc(X(p[0]), Z(p[1]), r * k, 0, 2 * Math.PI); g.fill(); }
+  g.globalAlpha = 1;
+
+  // Centre de masse G, vitesse et accélération
+  const h = S.hist[S.hist.length - 1], [xG, zG, vx, vz, ax, az] = h.slice(I_G, I_G + 6);
+  fleche(g, X(xG), Z(zG), X(xG + vx / ECHELLE_V), Z(zG + vz / ECHELLE_V), C_V);
+  fleche(g, X(xG), Z(zG), X(xG + ax / ECHELLE_A), Z(zG + az / ECHELLE_A), C_VIOLET);
+  const c = 7; g.lineCap = 'round';
+  g.strokeStyle = '#000'; g.lineWidth = 6; g.beginPath(); g.moveTo(X(xG) - c, Z(zG) - c); g.lineTo(X(xG) + c, Z(zG) + c); g.moveTo(X(xG) + c, Z(zG) - c); g.lineTo(X(xG) - c, Z(zG) + c); g.stroke();
+  g.strokeStyle = C_G; g.lineWidth = 3.5; g.stroke(); g.lineCap = 'butt';
+  g.fillStyle = COL.jaune; g.font = '600 15px "Source Sans 3", sans-serif'; g.textAlign = 'left'; g.fillText('G', X(xG) + 10, Z(zG) - 8);
+  g.restore();
+
+  // Légende en haut à droite, zone que les trajectoires n'atteignent presque jamais (lower right dans le .pyw)
+  g.font = '13px "Source Sans 3", sans-serif';
+  const items = [['Parabole de G (théorie)', 'rgba(255,255,255,.6)', [6, 5], 1.5], ['Trajectoire de G', C_G, [], 2]];
+  const lw = Math.max(...items.map(([t]) => g.measureText(t).width)) + 44, lx = X(wx1) - lw - 8, ly = Z(wz1) + 8;
+  g.fillStyle = 'rgba(23,26,30,.85)'; g.fillRect(lx, ly, lw, 18 * items.length + 8);
+  items.forEach(([t, c, d, w], i) => { const y = ly + 14 + 18 * i;
+    g.strokeStyle = c; g.lineWidth = w; g.setLineDash(d); g.beginPath(); g.moveTo(lx + 8, y - 4); g.lineTo(lx + 32, y - 4); g.stroke(); g.setLineDash([]);
+    g.fillStyle = COL.ink; g.textAlign = 'left'; g.fillText(t, lx + 38, y); });
+}
+
+function drawTemps() {
+  const avec = $('chkMasses').checked, tmax = Math.max(1.1 * S.tVol, 0.2);
+  const t = S.hist.map(h => h[I_T]), col = j => S.hist.map(h => h[j]);
+  const xticks = niceTicks(0, tmax, 6);
+  const noms = [['xG', 'zG'], ['vG,x', 'vG,z'], ['aG,x', 'aG,z']];
+  const ylab = ['Position de G (m)', 'Vitesse de G (m/s)', 'Accélération de G (m/s²)'];
+  ['cT1', 'cT2', 'cT3'].forEach((id, i) => {
+    const j = 2 * i; // Décalage : position (0), vitesse (2), accélération (4)
+    const series = [];
+    if (avec) // Masses en traits fins et transparents : m1 en pointillés, m2 en tirets
+      series.push({x:t, y:col(I_1 + j), color:'rgba(100,181,246,.45)', dash:[2, 4]}, {x:t, y:col(I_1 + j + 1), color:'rgba(179,157,219,.5)', dash:[2, 4]},
+                  {x:t, y:col(I_2 + j), color:'rgba(100,181,246,.45)', dash:[7, 5]}, {x:t, y:col(I_2 + j + 1), color:'rgba(179,157,219,.5)', dash:[7, 5]});
+    series.push({x:t, y:col(I_G + j), color:COL.bleu, label:noms[i][0]}, {x:t, y:col(I_G + j + 1), color:C_VIOLET, label:noms[i][1]});
+    // Échelle verticale adaptée aux courbes visibles
+    let ymin = 0, ymax = 0;
+    for (const s of series) for (const v of s.y) { if (v < ymin) ymin = v; if (v > ymax) ymax = v; }
+    if (i === 2) { ymin = Math.min(ymin, -1.2 * G_TERRE); ymax = Math.max(ymax, 0.3 * G_TERRE); } // Accélération : toujours montrer −g
+    const marge = Math.max(0.1 * (ymax - ymin), 0.5);
+    const ylim = [ymin - marge, ymax + marge];
+    plot2D($(id), {xlim:[0, tmax], ylim, xticks, yticks:niceTicks(ylim[0], ylim[1], 4), ylabel:ylab[i], xlabel:'Temps t (s)', series});
+  });
+}
+
+function drawState() {
+  const h = S.hist[S.hist.length - 1], [xG, zG, vx, vz, ax, az] = h.slice(I_G, I_G + 6);
+  const f2 = x => fr(Math.abs(x) < 0.005 ? 0 : x, 2); // Évite l'affichage « -0,00 »
+  $('lRG').innerHTML = `Position :  x<sub>G</sub> = ${f2(xG)} m,  z<sub>G</sub> = ${f2(zG)} m`;
+  $('lVG').innerHTML = `Vitesse :  v<sub>G,x</sub> = ${f2(vx)} m/s,  v<sub>G,z</sub> = ${f2(vz)} m/s`;
+  $('lAG').innerHTML = `Accélération :  a<sub>G,x</sub> = ${f2(ax)} m/s²,  a<sub>G,z</sub> = ${f2(az)} m/s²`;
+  $('temps').textContent = S.fini ? `t = ${fr(S.t, 2)} s  |  une masse a touché le sol` : `t = ${fr(S.t, 2)} s`;
+  drawGraphes();
+}
+function drawGraphes() { drawSysteme(); drawTemps(); }
+
+// Positions initiales des masses à la souris ou au doigt (seulement à l'arrêt)
+const cS = $('cS'); let drag = null;
+function pointMonde(e) { const r = cS.getBoundingClientRect(); return [vue.xinv(e.clientX - r.left), vue.zinv(e.clientY - r.top)]; }
+cS.addEventListener('pointerdown', e => {
+  if (S.running || !vue) return;
+  const p = pointMonde(e), d1 = Math.hypot(p[0] - S.p1[0], p[1] - S.p1[1]), d2 = Math.hypot(p[0] - S.p2[0], p[1] - S.p2[1]);
+  if (Math.min(d1, d2) < 0.6) { drag = d1 <= d2 ? 1 : 2; cS.setPointerCapture(e.pointerId); } // Sélection de la masse la plus proche
+});
+cS.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const [x, z] = pointMonde(e), r = drag === 1 ? S.r1 : S.r2, autre = drag === 1 ? S.p2 : S.p1;
+  const p = [Math.min(XLIM[1], Math.max(XLIM[0], x)), Math.min(ZLIM[1], Math.max(r + 0.01, z))];
+  if (Math.hypot(p[0] - autre[0], p[1] - autre[1]) < 0.2) return; // Évite de superposer les deux masses
+  if (drag === 1) S.p1 = p; else S.p2 = p;
+  initPlot();
+});
+for (const ev of ['pointerup', 'pointercancel']) cS.addEventListener(ev, () => { drag = null; });
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+function stopAnim() { S.running = false; bStart.classList.remove('on'); cS.classList.remove('run'); }
+bStart.addEventListener('click', () => { if (S.fini) initPlot(); S.running = true; bStart.classList.add('on'); cS.classList.add('run'); });
+$('bStop').addEventListener('click', stopAnim);
+$('bInit').addEventListener('click', initPlot);
+
+const ro = new ResizeObserver(() => drawGraphes());
+for (const id of ['vS', 'vT1', 'vT2', 'vT3']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running && !S.fini) {
+    avance(dt * pR.value);   // Facteur de vitesse d'animation (ralenti)
+    S.hist.push(grandeurs(S.t, S.y));
+    if (S.fini) stopAnim();  // Arrêt lorsqu'une des masses touche le sol
+    drawState();
+  }
+  requestAnimationFrame(loop);
+}
+updateParametres();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

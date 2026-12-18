@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rotation – Roulement</title>
+<meta name="claude:search" content="Simulation three.js du roulement d'une roue sur le sol : roulement sans glissement, patinage, dérapage et roue bloquée. Champ des vitesses, centre instantané de rotation, décomposition v = v_G + ω × GM, trace d'un point (cycloïde, trochoïdes raccourcie et allongée) et profil des vitesses sur le diamètre vertical.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     ROTATION – ROULEMENT (three.js) — Jean-Marie Antonietti, 2026
+     Construit sur claude/Canevas-Simulation.html, suite de Rotation-Cinematique-Disque.html.
+     Ne modifier que les sections marquées [À ADAPTER].
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+/* Rangée de plusieurs figures côte à côte : colonnes réglées par --cols ; .col empile des figures dans une colonne */
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+/* Notation vectorielle : flèche dessinée au-dessus de la lettre (le caractère combinant U+20D7 s'affiche mal selon les polices) */
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Règles propres à cette simulation ---------- */
+.chk{display:flex;align-items:center;gap:8px;margin:4px 0 8px;font-weight:600;cursor:pointer}
+.chk input{width:18px;height:18px;accent-color:var(--acc);margin:0}
+.cap.g{left:58px;right:auto;max-width:calc(100% - 230px)}
+.cap.g span{background:rgba(23,26,30,.85);padding:0 4px;border-radius:3px}
+.leg i{font-style:normal;font-weight:700}
+.alerte{color:var(--rose)}
+.ok{color:var(--vert)}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres ---------- -->
+  <aside class="box">
+    <h1>Roulement d'une roue</h1>
+    <div class="row">
+      <label for="selCas">Contact avec le sol</label>
+      <select id="selCas">
+        <option value="roule" selected>Roulement sans glissement (ωR = v)</option>
+        <option value="patine">Patinage (ωR &gt; v)</option>
+        <option value="derape">Dérapage (ωR &lt; v)</option>
+        <option value="bloque">Roue bloquée (ω = 0)</option>
+        <option value="libre">Personnalisé (v et ω indépendants)</option>
+      </select>
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sV">Vitesse du centre v_G</label><span class="val" id="vV"></span></div>
+      <input type="range" id="sV" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sW">Vitesse périphérique ωR</label><span class="val" id="vW"></span></div>
+      <input type="range" id="sW" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sR">Distance du point suivi au centre r</label><span class="val" id="vR"></span></div>
+      <input type="range" id="sR" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <label for="selRal">Vitesse de l'animation</label>
+      <select id="selRal">
+        <option value="1">Temps réel</option>
+        <option value="2" selected>Ralenti × 2</option>
+        <option value="5">Ralenti × 5</option>
+      </select>
+    </div>
+    <label class="chk"><input type="checkbox" id="cbChamp" checked>Champ des vitesses</label>
+    <label class="chk"><input type="checkbox" id="cbCIR" checked>Centre instantané de rotation I</label>
+    <label class="chk"><input type="checkbox" id="cbDec">Décomposition v = v_G + ω × r au point suivi</label>
+    <label class="chk"><input type="checkbox" id="cbTr" checked>Trace du point suivi</label>
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <button id="bCam">Vue initiale de la caméra</button>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p></div>
+    <p class="hint">Vitesse d'un point M de la roue : v_M = v_G + ω × GM (translation du centre + rotation autour du centre). À chaque instant, ce champ est celui d'une rotation pure autour du centre instantané de rotation I, où la vitesse est nulle ; chaque vitesse est perpendiculaire à IM et proportionnelle à IM.</p>
+    <p class="hint">Sans glissement, le point de contact a une vitesse nulle : I est au contact, le haut de la roue va deux fois plus vite que le centre, et un point de la jante décrit une cycloïde.</p>
+    <p class="hint">Vue 3D : glisser pour tourner, molette pour zoomer, clic droit pour déplacer.</p>
+  </aside>
+  <!-- ---------- Zone des résultats : vue 3D, puis deux graphiques ---------- -->
+  <main class="box res" style="--rows:minmax(300px,2fr) minmax(220px,1.5fr); --rows-m:300px auto">
+    <div class="fig" id="v3d"><div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+    <div class="multi" style="--cols:1.5fr 1fr">
+      <div class="fig" id="vG1"><canvas id="cG1"></canvas><div class="cap g"><span>Vitesse du point suivi</span></div></div>
+      <div class="fig" id="vG2"><canvas id="cG2"></canvas><div class="cap g"><span>Profil sur le diamètre vertical</span></div></div>
+    </div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');          // équivalent de :.3g, virgule décimale
+const fr = (x, d) => x.toFixed(d).replace('.', ',');                            // nombre fixe de décimales
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1;
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke(); g.setLineDash([]);
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+function scene3D(container, {cam, target, fov = 34, fovNarrow = 58}) {
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0x171a1e);
+  container.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(fov, 2, 0.1, 100);
+  const C0 = new THREE.Vector3(...cam), T0 = new THREE.Vector3(...target);
+  camera.position.copy(C0); camera.lookAt(T0);
+  let controls = null;
+  if (THREE.OrbitControls) { controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.copy(T0); controls.enableDamping = true; }
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(-2, 4, 5); scene.add(dl);
+  const resize = () => { const w = container.clientWidth, h = container.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.fov = w / h < 1.4 ? fovNarrow : fov; camera.updateProjectionMatrix(); };
+  const reset = () => { camera.position.copy(C0); if (controls) controls.target.copy(T0); camera.lookAt(T0); };
+  return {renderer, scene, camera, controls, resize, reset, render(){ if (controls) controls.update(); renderer.render(scene, camera); }};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et cinématique
+// Centre G : x_G = x₀ + v t, y_G = R. ω > 0 : rotation horaire (sens du roulement vers la droite).
+// Point M à l'angle β (sens trigonométrique depuis l'horizontale) : β(t) = β₀ − ω t.
+// Champ des vitesses (par rapport à G) : v_M = (v + ω y, −ω x)  →  nul en I : x = 0, y = −v/ω.
+// =====================================================================================
+const R = 0.5;                // m, rayon de la roue
+const X_MIN = -2.9, X_MAX = 2.9;
+const K_V = 0.22;             // s, échelle des flèches de vitesse (longueur = K_V × vitesse)
+const T_FEN = 10;
+const N_TR = 3000;
+const VIOLET = '#b388ff';
+const S = {t:0, running:false, x:0, beta:-Math.PI / 2, ral:2, hist:{t:[], vn:[], vx:[], vy:[]}};
+const P = {};
+const vitesse = (rx, ry) => [P.v + P.w * ry, -P.w * rx];   // vitesse d'un point de position relative (rx, ry)
+
+// =====================================================================================
+// [À ADAPTER] Scène 3D (x vers la droite, y vers le haut ; sol en y = 0, roue dans le plan z = 0)
+// =====================================================================================
+const V = scene3D($('v3d'), {cam:[0.3, 1.1, 6.4], target:[0, 0.45, 0]});
+function etiquette(txt, color, h = 0.13) {
+  const cv = document.createElement('canvas'), g0 = cv.getContext('2d'); g0.font = '600 44px "Source Sans 3", sans-serif';
+  const w = Math.max(64, Math.ceil(g0.measureText(txt).width) + 16); cv.width = w; cv.height = 64;
+  const g = cv.getContext('2d'); g.font = '600 44px "Source Sans 3", sans-serif'; g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(txt, w / 2, 34);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(cv), depthTest:false, transparent:true}));
+  sp.scale.set(h * w / 64, h, 1); sp.renderOrder = 10; return sp;
+}
+function fleche(color, txt = '', r = 0.012) {
+  const grp = new THREE.Group(), mat = new THREE.MeshStandardMaterial({color, roughness:0.45});
+  const tige = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 1, 10), mat), tete = new THREE.Mesh(new THREE.ConeGeometry(2.7 * r, 1, 14), mat);
+  grp.add(tige, tete);
+  const lab = txt ? etiquette(txt, color) : null; if (lab) grp.add(lab);
+  const Yv = new THREE.Vector3(0, 1, 0);
+  grp.set = (x, y, z, dx, dy, show = true) => {
+    const len = Math.hypot(dx, dy); grp.visible = show && len > 0.01; if (!grp.visible) return;
+    const hl = Math.min(0.3 * len, 0.09);
+    tige.scale.y = Math.max(len - hl, 1e-4); tige.position.y = (len - hl) / 2;
+    tete.scale.y = hl; tete.position.y = len - hl / 2; if (lab) lab.position.y = len + 0.09;
+    grp.position.set(x, y, z); grp.quaternion.setFromUnitVectors(Yv, new THREE.Vector3(dx / len, dy / len, 0));
+  };
+  return grp;
+}
+function ligneVar(color, n, dash = false, opacity = 1) {
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * n), 3));
+  const mat = dash ? new THREE.LineDashedMaterial({color, dashSize:0.05, gapSize:0.04, transparent:true, opacity}) : new THREE.LineBasicMaterial({color, transparent:true, opacity});
+  const l = new THREE.LineSegments(geo, mat); l.frustumCulled = false;
+  l.maj = pts => { const a = geo.attributes.position.array; a.fill(0); pts.forEach((p, i) => a.set(p, 3 * i)); geo.attributes.position.needsUpdate = true; if (dash) l.computeLineDistances(); };
+  return l;
+}
+// Sol avec graduations tous les 50 cm
+{
+  const sol = new THREE.Mesh(new THREE.BoxGeometry(X_MAX - X_MIN + 1.6, 0.08, 1.2), new THREE.MeshStandardMaterial({color:0x4e5560, roughness:0.9, transparent:true, opacity:0.55, depthWrite:false}));
+  sol.position.set(0, -0.04, 0); V.scene.add(sol);
+  const pts = []; for (let x = -4; x <= 4.001; x += 0.5) pts.push(new THREE.Vector3(x, 0.001, 0.6), new THREE.Vector3(x, 0.001, Math.abs(x % 1) < 1e-6 ? 0.35 : 0.48));
+  V.scene.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({color:0x8a94a0})));
+}
+// Roue : pneu, jante, rayons, moyeu ; tourne dans le groupe « rotor »
+const roue = new THREE.Group(), rotor = new THREE.Group(); roue.add(rotor); V.scene.add(roue);
+{
+  rotor.add(new THREE.Mesh(new THREE.TorusGeometry(R - 0.035, 0.035, 14, 80), new THREE.MeshStandardMaterial({color:0x2b2f36, roughness:0.9})));
+  rotor.add(new THREE.Mesh(new THREE.TorusGeometry(R - 0.08, 0.012, 8, 80), new THREE.MeshStandardMaterial({color:0xcfd8dc, roughness:0.4, metalness:0.3})));
+  const pts = []; for (let k = 0; k < 16; k++) { const a = Math.PI * k / 8; pts.push(new THREE.Vector3(0.04 * Math.cos(a), 0.04 * Math.sin(a), 0), new THREE.Vector3((R - 0.08) * Math.cos(a), (R - 0.08) * Math.sin(a), 0)); }
+  rotor.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({color:0xb0bec5})));
+  const moyeu = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.12, 20), new THREE.MeshStandardMaterial({color:0xa1887f})); moyeu.rotation.x = Math.PI / 2; rotor.add(moyeu);
+}
+// Point suivi (avec un bras qui le relie au centre, utile si r > R : boudin d'une roue de train)
+const pointM = new THREE.Mesh(new THREE.SphereGeometry(0.035, 18, 12), new THREE.MeshStandardMaterial({color:0xffd54f})); V.scene.add(pointM);
+const bras = ligneVar(0xffd54f, 2, false, 0.8); V.scene.add(bras);
+const traceGeo = new THREE.BufferGeometry(); traceGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * N_TR), 3));
+const trace = new THREE.Line(traceGeo, new THREE.LineBasicMaterial({color:0xffd54f})); trace.frustumCulled = false; V.scene.add(trace);
+let nTr = 0;
+function ajouterTrace(p) {
+  const a = traceGeo.attributes.position.array;
+  if (nTr === N_TR) { a.copyWithin(0, 3); nTr--; }
+  a.set(p, 3 * nTr); nTr++; traceGeo.setDrawRange(0, nTr); traceGeo.attributes.position.needsUpdate = true;
+}
+// Champ des vitesses : 12 points de la jante, 4 sur le diamètre vertical, le centre
+const PTS_CHAMP = [...Array.from({length:12}, (_, k) => [R * Math.cos(k * Math.PI / 6), R * Math.sin(k * Math.PI / 6)]), [0, R / 2], [0, -R / 2], [0, 0]];
+const flChamp = PTS_CHAMP.map(() => { const f = fleche(COL.bleu, '', 0.008); V.scene.add(f); return f; });
+const flM = fleche(COL.rose, 'v_M', 0.014), flG = fleche(COL.vert, 'v_G', 0.012), flRot = fleche(COL.orange, 'ω×GM', 0.012), flGl = fleche(COL.orange, 'v glissement', 0.012);
+V.scene.add(flM, flG, flRot, flGl);
+// Centre instantané de rotation : marqueur, segment IM, cercle de rayon IM
+const marqI = new THREE.Mesh(new THREE.SphereGeometry(0.04, 16, 12), new THREE.MeshStandardMaterial({color:0xb388ff})); V.scene.add(marqI);
+const labI = etiquette('I', VIOLET, 0.15); V.scene.add(labI);
+const segIM = ligneVar(0xb388ff, 2, true, 0.9); V.scene.add(segIM);
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+const fmtV = y => `${fr(y, 2)} m/s`;
+const pV = slider('sV', 'vV', [-3, 3], {init:1.5, format:fmtV, onChange:() => { if (P.cas === 'roule') pW.set(pV.value); else casLibre(); updateParametres(); }});
+const pW = slider('sW', 'vW', [-4, 4], {init:1.5, format:y => `${fr(y, 2)} m/s (ω = ${fr(y / R, 2)} rad/s)`, onChange:() => { if (P.cas === 'roule') pV.set(pW.value); else casLibre(); updateParametres(); }});
+const pR = slider('sR', 'vR', [0, 1.3 * R], {init:R, format:y => `${fr(y, 2)} m (r/R = ${fr(y / R, 2)})`, onChange:updateParametres});
+const CAS = {roule:[1.5, 1.5], patine:[0.5, 2.5], derape:[2, 0.8], bloque:[2, 0]};
+function casLibre() { if (P.cas !== 'libre' && P.cas !== 'roule') { P.cas = 'libre'; $('selCas').value = 'libre'; } }
+$('selCas').addEventListener('change', () => { P.cas = $('selCas').value; const c = CAS[P.cas]; if (c) { pV.set(c[0]); pW.set(c[1]); } updateParametres(); });
+$('selRal').addEventListener('change', () => { S.ral = +$('selRal').value; });
+for (const id of ['cbChamp', 'cbCIR', 'cbDec']) $(id).addEventListener('change', drawState);
+$('cbTr').addEventListener('change', () => { trace.visible = $('cbTr').checked; });
+P.cas = 'roule';
+
+function updateParametres() {
+  P.v = pV.value; P.w = pW.value / R; P.r = pR.value;
+  const vg = P.v - P.w * R, eps = 1e-3;
+  const etat = Math.abs(vg) < eps ? '<span class="ok">roulement sans glissement</span>' : Math.abs(P.w) < eps ? '<span class="alerte">roue bloquée : glissement pur</span>'
+    : Math.sign(vg) !== Math.sign(P.v) || Math.abs(P.v) < eps ? '<span class="alerte">patinage : le contact glisse vers l\'arrière</span>' : '<span class="alerte">dérapage : le contact glisse vers l\'avant</span>';
+  $('l1').innerHTML = `Vitesse de glissement au contact : v − ωR = ${fr(vg, 2)} m/s → ${etat}`;
+  $('l2').innerHTML = Math.abs(P.w) < eps ? `Centre instantané de rotation : à l'infini (translation pure, toutes les vitesses égales)` :
+    `Centre instantané de rotation : sous le centre, à la hauteur h_I = R − v/ω = ${fr(R - P.v / P.w, 2)} m` + (Math.abs(vg) < eps ? ' (au contact)' : '');
+  $('l3').textContent = `Vitesses sur le diamètre vertical : haut v + ωR = ${fr(P.v + P.w * R, 2)} m/s, centre ${fr(P.v, 2)} m/s, contact v − ωR = ${fr(vg, 2)} m/s`;
+  // Trajectoire : trochoïde ; elle se comporte comme une roue de rayon ρ = v/ω qui roulerait sans glisser
+  const rho = Math.abs(P.w) < eps ? Infinity : P.v / P.w;
+  let traj;
+  if (!isFinite(rho)) traj = 'droite (translation)';
+  else if (Math.abs(P.v) < eps) traj = 'cercle (rotation sur place)';
+  else if (P.r < 1e-3) traj = 'droite (le centre)';
+  else traj = Math.abs(P.r - Math.abs(rho)) < 0.01 ? 'cycloïde (points de rebroussement)' : P.r < Math.abs(rho) ? 'trochoïde raccourcie (ondulée)' : 'trochoïde allongée (avec boucles : le point recule)';
+  $('l4').textContent = `Trajectoire du point suivi : ${traj}` + (isFinite(rho) && Math.abs(P.v) > eps ? ` ; distance parcourue par tour : 2π v/ω = ${fr(2 * Math.PI * Math.abs(rho), 2)} m` : '');
+  initPlot();
+}
+function initPlot() {
+  S.t = 0; S.x = P.v >= 0 ? X_MIN + 0.6 : X_MAX - 0.6; S.beta = -Math.PI / 2; nTr = 0; S.hist = {t:[], vn:[], vx:[], vy:[]};
+  $('titre').innerHTML = `<b>Roulement</b> &nbsp;<span class="leg">(<i style="color:${COL.bleu}">champ des vitesses</i>, <i style="color:${COL.rose}">v_M</i> au point suivi, <i style="color:${VIOLET}">I</i> centre instantané de rotation)</span>`;
+  drawState();
+}
+function avancer(dt) {
+  S.t += dt; S.x += P.v * dt; S.beta -= P.w * dt;
+  if (S.x > X_MAX - 0.6 || S.x < X_MIN + 0.6) { S.x = P.v >= 0 ? X_MIN + 0.6 : X_MAX - 0.6; nTr = 0; }   // la roue repart de l'autre bord
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+function drawState() {
+  const xG = S.x, yG = R, b = S.beta, z = 0.08;
+  roue.position.set(xG, yG, 0); rotor.rotation.z = b + Math.PI / 2;
+  const rx = P.r * Math.cos(b), ry = P.r * Math.sin(b), M = [xG + rx, yG + ry];
+  pointM.position.set(M[0], M[1], z); bras.maj([[xG, yG, z], [M[0], M[1], z]]);
+  ajouterTrace([M[0], M[1], 0.02]);
+  // Champ des vitesses (les points tournent avec la roue)
+  const vc = $('cbChamp').checked, cb = Math.cos(b + Math.PI / 2), sb = Math.sin(b + Math.PI / 2);
+  PTS_CHAMP.forEach(([px, py], i) => { const qx = px * cb - py * sb, qy = px * sb + py * cb, [vx, vy] = vitesse(qx, qy); flChamp[i].set(xG + qx, yG + qy, z, K_V * vx, K_V * vy, vc); });
+  const [vmx, vmy] = vitesse(rx, ry);
+  flM.set(M[0], M[1], z + 0.02, K_V * vmx, K_V * vmy);
+  // Décomposition au point suivi : v_G (translation) puis ω × GM (rotation autour de G), bout à bout
+  const dec = $('cbDec').checked;
+  flG.set(M[0], M[1], z + 0.04, K_V * P.v, 0, dec);
+  flRot.set(M[0] + K_V * P.v, M[1], z + 0.04, K_V * P.w * ry, -K_V * P.w * rx, dec);
+  // Vitesse de glissement au point de contact
+  const vg = P.v - P.w * R; flGl.set(xG, 0.01, z, K_V * vg, 0, Math.abs(vg) > 1e-3);
+  // Centre instantané de rotation
+  const cir = $('cbCIR').checked && Math.abs(P.w) > 1e-3, yI = yG - P.v / P.w;
+  marqI.visible = labI.visible = segIM.visible = cir && Math.abs(yI) < 6;
+  if (marqI.visible) { marqI.position.set(xG, yI, z); labI.position.set(xG - 0.14, yI - 0.1, z + 0.05); segIM.maj([[xG, yI, z], [M[0], M[1], z]]); }
+  const vn = Math.hypot(vmx, vmy);
+  $('temps').textContent = `t = ${fr(S.t, 2)} s  |  x_G = ${fr(xG, 2)} m  |  v_M = ${fr(vn, 2)} m/s` + (P.r > 1e-3 && marqI.visible ? `  |  IM = ${fr(Math.hypot(rx, ry - (yI - yG)), 2)} m, v_M/IM = ${fr(vn / Math.max(1e-9, Math.hypot(rx, ry - (yI - yG))), 2)} rad/s` : '');
+  S.hist.t.push(S.t); S.hist.vn.push(vn); S.hist.vx.push(vmx); S.hist.vy.push(vmy);
+  while (S.hist.t.length && S.hist.t[0] < S.t - T_FEN) { S.hist.t.shift(); S.hist.vn.shift(); S.hist.vx.shift(); S.hist.vy.shift(); }
+  drawGraphes();
+}
+function drawGraphes() {
+  const h = S.hist, t0 = Math.max(0, S.t - T_FEN), xt = Array.from({length:11}, (_, i) => Math.ceil(t0) + i).filter(t => t <= t0 + T_FEN);
+  const vm = Math.max(1, Math.abs(P.v) + Math.abs(P.w) * Math.max(P.r, R)), st = vm > 5 ? 2 : 1, ym = Math.ceil(vm / st) * st;
+  const yt = Array.from({length:Math.round(2 * ym / st) + 1}, (_, i) => -ym + i * st);
+  plot2D($('cG1'), {xlim:[t0, t0 + T_FEN], ylim:[-ym, ym], xticks:xt, yticks:yt, xlabel:'Temps t (s)', ylabel:'Vitesse (m/s)',
+    series:[{x:h.t, y:h.vn, color:COL.rose, label:'|v_M|'}, {x:h.t, y:h.vx, color:COL.bleu, label:'v_Mx'}, {x:h.t, y:h.vy, color:COL.orange, label:'v_My'},
+      {x:[t0, t0 + T_FEN], y:[P.v, P.v], color:COL.vert, dash:[6, 4], label:'v_G'}]});
+  // Profil v_x(h) le long du diamètre vertical (droite qui s'annule en I)
+  const hs = [], vs = []; for (let i = 0; i <= 40; i++) { const hh = -0.2 + i * (2 * R + 0.4) / 40; hs.push(hh); vs.push(P.v + P.w * (hh - R)); }
+  const vx = Math.max(1, Math.abs(P.v) + Math.abs(P.w) * (R + 0.2)), sx = vx > 5 ? 2 : 1, xm = Math.ceil(vx / sx) * sx;
+  const p = plot2D($('cG2'), {xlim:[-xm, xm], ylim:[-0.2, 2 * R + 0.2], xticks:Array.from({length:Math.round(2 * xm / sx) + 1}, (_, i) => -xm + i * sx),
+    yticks:[0, 0.5, 1], xlabel:'Vitesse horizontale v_x (m/s)', ylabel:'Hauteur (m)', zero:false, vlines:[{x:0, color:'rgba(255,255,255,.5)', dash:[]}],
+    series:[{x:vs, y:hs, color:COL.bleu}, {x:[-xm, xm], y:[0, 0], color:COL.brun}, {x:[-xm, xm], y:[2 * R, 2 * R], color:COL.grid, dash:[4, 4]}]});
+  const g = p.g;
+  for (const [hh, c] of [[0, COL.orange], [R, COL.vert], [2 * R, COL.bleu]]) { g.fillStyle = c; g.beginPath(); g.arc(p.X(P.v + P.w * (hh - R)), p.Y(hh), 4.5, 0, 2 * Math.PI); g.fill(); }
+  if (Math.abs(P.w) > 1e-3) { const hI = R - P.v / P.w; if (hI > -0.2 && hI < 2 * R + 0.2) { g.fillStyle = VIOLET; g.beginPath(); g.arc(p.X(0), p.Y(hI), 5.5, 0, 2 * Math.PI); g.fill(); g.font = '600 13px "Source Sans 3", sans-serif'; g.textAlign = 'left'; g.fillText('I', p.X(0) + 8, p.Y(hI) + 4); } }
+}
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+const stop = () => { S.running = false; bStart.classList.remove('on'); };
+bStart.addEventListener('click', () => { S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', stop);
+$('bInit').addEventListener('click', initPlot);
+$('bCam').addEventListener('click', V.reset);
+
+const ro = new ResizeObserver(() => { V.resize(); drawGraphes(); });
+for (const id of ['v3d', 'vG1', 'vG2']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) { avancer(dt / S.ral); drawState(); }
+  V.render();
+  requestAnimationFrame(loop);
+}
+updateParametres();
+V.resize();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

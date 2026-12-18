@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fluides – Loi de Bernoulli</title>
+<meta name="claude:search" content="Simulation three.js de la loi de Bernoulli et de l'équation de continuité dans une conduite à trois sections de diamètres et d'altitudes réglables : particules traceuses, tranches de volume égal, tubes piézométriques, ligne de charge totale, effet Venturi, diagramme des charges et énergies volumiques.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     CANEVAS DES SIMULATIONS WEB (three.js) — Jean-Marie Antonietti, 2026
+     Simulation : loi de Bernoulli et équation de continuité dans une conduite.
+     Ne modifier que les sections marquées [À ADAPTER].
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Règles propres à cette simulation ---------- */
+.calc p.alerte{color:var(--orange)}
+.calc p.alerte:empty{display:none}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres ---------- -->
+  <aside class="box">
+    <h1>Loi de Bernoulli dans une conduite</h1>
+    <div class="row">
+      <label for="selConf">Configuration</label>
+      <select id="selConf">
+        <option value="combinee">Conduite combinée (section et altitude)</option>
+        <option value="venturi">Tube de Venturi (horizontal)</option>
+        <option value="montee">Conduite montante à section constante</option>
+        <option value="elargissement">Élargissement progressif</option>
+        <option value="perso">Personnalisée</option>
+      </select>
+    </div>
+    <div class="row">
+      <label for="selFluide">Fluide</label>
+      <select id="selFluide">
+        <option value="eau">Eau</option>
+        <option value="mer">Eau de mer</option>
+        <option value="huile">Huile légère</option>
+        <option value="mercure">Mercure</option>
+      </select>
+    </div>
+    <div class="row">
+      <label for="selCouleur">Couleur des particules</label>
+      <select id="selCouleur">
+        <option value="tranches">Tranches de volume égal</option>
+        <option value="vitesse">Vitesse</option>
+        <option value="pression">Pression</option>
+      </select>
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sQ">Débit volumique Q</label><span class="val" id="vQ"></span></div>
+      <input type="range" id="sQ" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sP">Pression relative à l'entrée p₁</label><span class="val" id="vP"></span></div>
+      <input type="range" id="sP" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sD1">Diamètre d₁</label><span class="val" id="vD1"></span></div>
+      <input type="range" id="sD1" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sD2">Diamètre d₂</label><span class="val" id="vD2"></span></div>
+      <input type="range" id="sD2" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sD3">Diamètre d₃</label><span class="val" id="vD3"></span></div>
+      <input type="range" id="sD3" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sZ2">Altitude z₂</label><span class="val" id="vZ2"></span></div>
+      <input type="range" id="sZ2" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sZ3">Altitude z₃</label><span class="val" id="vZ3"></span></div>
+      <input type="range" id="sZ3" min="0" max="200" step="1">
+    </div>
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <button id="bCam">Vue initiale de la caméra</button>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p><p id="l5"></p><p id="l6" class="alerte"></p></div>
+    <p class="hint">Vue 3D : glisser pour tourner, molette pour zoomer, clic droit pour déplacer.<br>
+      Fluide parfait (sans frottement). Les altitudes z sont mesurées depuis l'axe de la section 1 ; les pressions sont relatives (p = 0 à la pression atmosphérique).</p>
+  </aside>
+  <!-- ---------- Zone des résultats : vue 3D, puis rangée de graphiques ---------- -->
+  <main class="box res" style="--rows:minmax(300px,3fr) minmax(220px,1.7fr); --rows-m:320px auto">
+    <div class="fig" id="v3d"><div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+    <div class="multi" style="--cols:1.5fr 1fr 1fr">
+      <div class="fig" id="vG1"><canvas id="cG1"></canvas></div>
+      <div class="col">
+        <div class="fig" id="vG2"><canvas id="cG2"></canvas></div>
+        <div class="fig" id="vG3"><canvas id="cG3"></canvas></div>
+      </div>
+      <div class="fig" id="vG4"><canvas id="cG4"></canvas></div>
+    </div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');          // équivalent de :.3g, virgule décimale
+const fr = (x, d) => x.toFixed(d).replace('.', ',');                            // nombre fixe de décimales
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);                     // slider → valeur (linéaire)
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1; // Aléatoire reproductible (équivalent de np.random.default_rng(1))
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke();
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+function scene3D(container, {cam, target, fov = 34, fovNarrow = 58}) {
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0x171a1e);
+  container.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(fov, 2, 0.1, 100);
+  const C0 = new THREE.Vector3(...cam), T0 = new THREE.Vector3(...target);
+  camera.position.copy(C0); camera.lookAt(T0);
+  let controls = null;
+  if (THREE.OrbitControls) { controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.copy(T0); controls.enableDamping = true; }
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(-2, 4, 5); scene.add(dl);
+  const resize = () => { const w = container.clientWidth, h = container.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.fov = w / h < 1.4 ? fovNarrow : fov; camera.updateProjectionMatrix(); };
+  const reset = () => { camera.position.copy(C0); if (controls) controls.target.copy(T0); camera.lookAt(T0); };
+  return {renderer, scene, camera, controls, resize, reset, render(){ if (controls) controls.update(); renderer.render(scene, camera); }};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et physique de la simulation
+// =====================================================================================
+const G = 9.81;                         // m/s², accélération de la pesanteur
+const P_ATM = 101325;                   // Pa, pression atmosphérique
+const XS = [0, 2, 4, 6, 8, 10];         // m, limites : section 1 | transition | section 2 | transition | section 3
+const XST = [1, 5, 9];                  // m, abscisses des tubes piézométriques (milieu de chaque section)
+const L_TOT = XS[5];
+const Y_MAX = 12, Y_MIN = -3;           // m, limites d'affichage 3D (les graphiques montrent les vraies valeurs)
+const FLUIDES = {
+  eau:     {rho:1000,  mu:1.0e-3,  pv:2340},   // masse volumique (kg/m³), viscosité (Pa·s), pression de vapeur (Pa)
+  mer:     {rho:1025,  mu:1.08e-3, pv:2300},
+  huile:   {rho:880,   mu:0.03,    pv:100},
+  mercure: {rho:13546, mu:1.53e-3, pv:0.2}
+};
+const CONFIGS = {
+  combinee:      {Q:0.20, p1:40e3, d1:0.40, d2:0.25, d3:0.40, z2:0,   z3:2},
+  venturi:       {Q:0.20, p1:30e3, d1:0.40, d2:0.20, d3:0.40, z2:0,   z3:0},
+  montee:        {Q:0.20, p1:50e3, d1:0.30, d2:0.30, d3:0.30, z2:1.2, z3:2.5},
+  elargissement: {Q:0.15, p1:20e3, d1:0.20, d2:0.35, d3:0.60, z2:0,   z3:0}
+};
+const S = {t:0, f:0, running:false};
+
+const smooth = u => u <= 0 ? 0 : u >= 1 ? 1 : (1 - Math.cos(Math.PI * u)) / 2;
+const dsmooth = u => u <= 0 || u >= 1 ? 0 : Math.PI * Math.sin(Math.PI * u) / 2;
+// Géométrie de la conduite à l'abscisse x : altitude de l'axe y, pente dy/dx, rayon r (transitions en cosinus)
+function geo(x) {
+  x = Math.min(Math.max(x, 0), L_TOT);
+  const {r1, r2, r3, z2, z3} = S;
+  if (x < XS[1]) return {y:0, dy:0, r:r1};
+  if (x < XS[2]) { const L = XS[2] - XS[1], u = (x - XS[1]) / L, s = smooth(u); return {y:z2 * s, dy:z2 * dsmooth(u) / L, r:r1 + (r2 - r1) * s}; }
+  if (x < XS[3]) return {y:z2, dy:0, r:r2};
+  if (x < XS[4]) { const L = XS[4] - XS[3], u = (x - XS[3]) / L, s = smooth(u); return {y:z2 + (z3 - z2) * s, dy:(z3 - z2) * dsmooth(u) / L, r:r2 + (r3 - r2) * s}; }
+  return {y:z3, dy:0, r:r3};
+}
+const vitesse = r => S.Q / (Math.PI * r * r);                                              // continuité : v = Q/A
+const pression = (y, r) => S.p1 - S.rho * G * y + 0.5 * S.rho * (S.v1 ** 2 - vitesse(r) ** 2); // Bernoulli (z₁ = 0)
+
+// Table du volume cumulé le long de la conduite : sert à déplacer les particules à débit constant
+const NT = 2000, cumV = new Float64Array(NT + 1);
+function tableVolume() {
+  const dx = L_TOT / NT; cumV[0] = 0;
+  for (let i = 1; i <= NT; i++) { const g = geo((i - 0.5) * dx); cumV[i] = cumV[i - 1] + Math.PI * g.r * g.r * Math.hypot(1, g.dy) * dx; }
+  S.Vtot = cumV[NT];
+}
+function xDeVolume(V) {
+  let lo = 0, hi = NT;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (cumV[m] <= V) lo = m; else hi = m; }
+  return (lo + (V - cumV[lo]) / (cumV[hi] - cumV[lo] || 1)) * L_TOT / NT;
+}
+
+// Palette coolwarm (bleu → gris → rouge) pour u ∈ [0, 1]
+function coolwarm(u) {
+  const a = [0.23, 0.30, 0.75], b = [0.87, 0.87, 0.87], c = [0.71, 0.02, 0.15];
+  u = Math.min(Math.max(u, 0), 1);
+  const [p, q, w] = u < 0.5 ? [a, b, 2 * u] : [b, c, 2 * u - 1];
+  return [p[0] + (q[0] - p[0]) * w, p[1] + (q[1] - p[1]) * w, p[2] + (q[2] - p[2]) * w];
+}
+// Écriture scientifique : 6,3·10⁵
+const SUP = {'-':'⁻', 0:'⁰', 1:'¹', 2:'²', 3:'³', 4:'⁴', 5:'⁵', 6:'⁶', 7:'⁷', 8:'⁸', 9:'⁹'};
+function sci(x) { const e = Math.floor(Math.log10(Math.abs(x))); if (e >= -2 && e < 4) return fmt3(x); return `${fr(x / 10 ** e, 1)}·10${String(e).split('').map(c => SUP[c]).join('')}`; }
+function niceTicks(a, b, n = 5) {
+  if (b - a < 1e-9) { a -= 0.5; b += 0.5; }
+  const raw = (b - a) / n, e = 10 ** Math.floor(Math.log10(raw)), m = raw / e;
+  const st = Math.max((m < 1.5 ? 1 : m < 3 ? 2 : m < 7 ? 5 : 10) * e, 0.1);
+  const lo = Math.floor(a / st) * st, hi = Math.ceil(b / st) * st, ticks = [];
+  for (let t = lo; t <= hi + st / 2; t += st) ticks.push(+t.toFixed(6));
+  return {lo, hi, ticks};
+}
+
+// =====================================================================================
+// [À ADAPTER] Scène 3D
+// =====================================================================================
+const V = scene3D($('v3d'), {cam:[5.5, 3.2, 12.2], target:[5, 2.0, 0]});
+const grille = new THREE.GridHelper(16, 32, 0x3a414b, 0x262b31); grille.position.set(5, -0.9, 0); V.scene.add(grille);
+
+// Conduite : surface tubulaire de rayon variable, anneaux perpendiculaires à l'axe
+const NSX = 241, NTH = 40;
+const tubeGeo = new THREE.BufferGeometry();
+tubeGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(NSX * NTH * 3), 3));
+{ const idx = [];
+  for (let i = 0; i < NSX - 1; i++) for (let j = 0; j < NTH; j++) {
+    const a = i * NTH + j, b = i * NTH + (j + 1) % NTH, c = a + NTH, d = b + NTH; idx.push(a, c, b, b, c, d); }
+  tubeGeo.setIndex(idx); }
+const tube = new THREE.Mesh(tubeGeo, new THREE.MeshStandardMaterial({color:0x9fb3c8, roughness:0.3, metalness:0.1, transparent:true, opacity:0.16, side:THREE.DoubleSide, depthWrite:false}));
+tube.renderOrder = 2; V.scene.add(tube);
+function ligne(n, mat) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * n), 3)); const l = new THREE.Line(g, mat); V.scene.add(l); return l; }
+const matBord = new THREE.LineBasicMaterial({color:0x9fb3c8, transparent:true, opacity:0.75});
+const bordHaut = ligne(NSX, matBord), bordBas = ligne(NSX, matBord);
+const ligneCharge = ligne(2, new THREE.LineDashedMaterial({color:0xffd54f, dashSize:0.25, gapSize:0.15}));
+const lignePiezo = ligne(NSX, new THREE.LineBasicMaterial({color:0xf48fb1}));
+
+// Tubes piézométriques (verre + colonne de liquide), niveau, hauteur cinétique v²/2g, étiquettes 1-2-3
+const matVerre = new THREE.MeshStandardMaterial({color:0xcfe3f5, transparent:true, opacity:0.22, depthWrite:false, side:THREE.DoubleSide});
+const matLiq = new THREE.MeshStandardMaterial({color:0x64b5f6, roughness:0.4, transparent:true, opacity:0.85});
+const matNiv = new THREE.MeshBasicMaterial({color:0xf48fb1});
+const matCin = new THREE.MeshStandardMaterial({color:0xffb74d, roughness:0.5});
+function etiquette(txt) {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d');
+  g.fillStyle = '#ffd54f'; g.font = 'bold 44px "Source Sans 3", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, 32, 34);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(cv), depthTest:false})); sp.scale.set(0.45, 0.45, 1); V.scene.add(sp); return sp;
+}
+const PZ = XST.map((x, i) => {
+  const verre = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 1, 20, 1, true), matVerre); verre.renderOrder = 3;
+  const liq = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 1, 20), matLiq);
+  const niv = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.025, 24), matNiv);
+  const cin = new THREE.Mesh(new THREE.BoxGeometry(0.07, 1, 0.07), matCin);
+  for (const o of [verre, liq, niv]) { o.position.x = x; V.scene.add(o); }
+  cin.position.set(x + 0.22, 0, 0); V.scene.add(cin);
+  return {verre, liq, niv, cin, lab:etiquette(String(i + 1))};
+});
+
+// Particules traceuses, réparties uniformément dans le volume
+const NP = 6000;
+const phase = new Float32Array(NP), rad = new Float32Array(NP), ang = new Float32Array(NP);
+for (let i = 0; i < NP; i++) { phase[i] = rnd(); rad[i] = 0.9 * Math.sqrt(rnd()); ang[i] = 2 * Math.PI * rnd(); }
+const partGeo = new THREE.BufferGeometry();
+partGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * NP), 3));
+partGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(3 * NP), 3));
+const disque = (() => { const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d');
+  g.fillStyle = '#fff'; g.beginPath(); g.arc(32, 32, 30, 0, 2 * Math.PI); g.fill(); return new THREE.CanvasTexture(cv); })();
+const particules = new THREE.Points(partGeo, new THREE.PointsMaterial({size:0.055, vertexColors:true, map:disque, alphaTest:0.5}));
+V.scene.add(particules);
+
+const clampY = y => Math.min(Math.max(y, Y_MIN), Y_MAX);
+function majConduite() {
+  const p = tubeGeo.attributes.position.array, bh = bordHaut.geometry.attributes.position.array, bb = bordBas.geometry.attributes.position.array,
+        pz = lignePiezo.geometry.attributes.position.array;
+  let k = 0;
+  for (let i = 0; i < NSX; i++) {
+    const x = L_TOT * i / (NSX - 1), g = geo(x), n = Math.hypot(1, g.dy), nx = -g.dy / n, ny = 1 / n;
+    for (let j = 0; j < NTH; j++) { const a = 2 * Math.PI * j / NTH, c = Math.cos(a) * g.r; p[k++] = x + nx * c; p[k++] = g.y + ny * c; p[k++] = Math.sin(a) * g.r; }
+    bh[3*i] = x + nx * g.r; bh[3*i+1] = g.y + ny * g.r; bh[3*i+2] = 0;
+    bb[3*i] = x - nx * g.r; bb[3*i+1] = g.y - ny * g.r; bb[3*i+2] = 0;
+    pz[3*i] = x; pz[3*i+1] = clampY(g.y + pression(g.y, g.r) / (S.rho * G)); pz[3*i+2] = 0;
+  }
+  for (const o of [tubeGeo, bordHaut.geometry, bordBas.geometry, lignePiezo.geometry]) { o.attributes.position.needsUpdate = true; o.computeBoundingSphere(); }
+  tubeGeo.computeVertexNormals();
+  const Hc = clampY(S.H), lc = ligneCharge.geometry.attributes.position.array;
+  lc.set([-0.4, Hc, 0, L_TOT + 0.4, Hc, 0]); ligneCharge.geometry.attributes.position.needsUpdate = true; ligneCharge.computeLineDistances();
+  const haut = Math.min(S.H + 0.5, Y_MAX);
+  PZ.forEach((o, i) => {
+    const g = geo(XST[i]), base = g.y + g.r, niveau = g.y + pression(g.y, g.r) / (S.rho * G), top = Math.max(haut, base + 0.4);
+    o.verre.scale.y = top - base; o.verre.position.y = (base + top) / 2;
+    const hl = Math.min(niveau, top) - base;
+    o.liq.visible = hl > 0.005; if (o.liq.visible) { o.liq.scale.y = hl; o.liq.position.y = base + hl / 2; }
+    o.niv.position.y = clampY(niveau);
+    const yc = clampY(niveau), hc = Math.max(clampY(S.H) - yc, 0.001);
+    o.cin.scale.y = hc; o.cin.position.y = yc + hc / 2;
+    o.lab.position.set(XST[i], g.y - g.r - 0.4, 0);
+  });
+}
+
+function majParticules() {
+  const pos = partGeo.attributes.position.array, col = partGeo.attributes.color.array, NB = 14, mode = $('selCouleur').value;
+  const C1 = [0.39, 0.71, 0.96], C2 = [0.90, 0.91, 0.93];
+  for (let i = 0; i < NP; i++) {
+    const f = (phase[i] + S.f) % 1, x = xDeVolume(f * S.Vtot), g = geo(x), n = Math.hypot(1, g.dy);
+    const rr = rad[i] * g.r, c = Math.cos(ang[i]) * rr;
+    pos[3*i] = x - g.dy / n * c; pos[3*i+1] = g.y + c / n; pos[3*i+2] = Math.sin(ang[i]) * rr;
+    let rgb;
+    if (mode === 'tranches') rgb = Math.floor(f * NB) % 2 ? C1 : C2;
+    else if (mode === 'vitesse') rgb = coolwarm(S.vmax > S.vmin ? (vitesse(g.r) - S.vmin) / (S.vmax - S.vmin) : 0.5);
+    else rgb = coolwarm(S.pmax > S.pmin ? (pression(g.y, g.r) - S.pmin) / (S.pmax - S.pmin) : 0.5);
+    col[3*i] = rgb[0]; col[3*i+1] = rgb[1]; col[3*i+2] = rgb[2];
+  }
+  partGeo.attributes.position.needsUpdate = true; partGeo.attributes.color.needsUpdate = true;
+}
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+const versPerso = () => { $('selConf').value = 'perso'; updateParametres(); };
+const fmtM = y => `${fr(y, 2)} m`;
+const pQ  = slider('sQ',  'vQ',  [0.01, 0.5], {log:true, init:0.2, format:y => `${fmt3(y * 1000)} L/s`, onChange:versPerso});
+const pP  = slider('sP',  'vP',  [0, 80e3],   {init:40e3, format:y => `${fmt3(y / 1000)} kPa`, onChange:versPerso});
+const pD1 = slider('sD1', 'vD1', [0.15, 0.6], {init:0.4, format:fmtM, onChange:versPerso});
+const pD2 = slider('sD2', 'vD2', [0.15, 0.6], {init:0.25, format:fmtM, onChange:versPerso});
+const pD3 = slider('sD3', 'vD3', [0.15, 0.6], {init:0.4, format:fmtM, onChange:versPerso});
+const pZ2 = slider('sZ2', 'vZ2', [0, 2.5],    {init:0, format:fmtM, onChange:versPerso});
+const pZ3 = slider('sZ3', 'vZ3', [0, 2.5],    {init:2, format:fmtM, onChange:versPerso});
+
+$('selConf').addEventListener('change', () => {
+  const c = CONFIGS[$('selConf').value]; if (!c) return;
+  pQ.set(c.Q); pP.set(c.p1); pD1.set(c.d1); pD2.set(c.d2); pD3.set(c.d3); pZ2.set(c.z2); pZ3.set(c.z3);
+  updateParametres();
+});
+$('selFluide').addEventListener('change', updateParametres);
+$('selCouleur').addEventListener('change', () => { majTitre(); majParticules(); });
+
+function updateParametres() {
+  const fl = FLUIDES[$('selFluide').value];
+  Object.assign(S, {rho:fl.rho, mu:fl.mu, pv:fl.pv, Q:pQ.value, p1:pP.value, r1:pD1.value / 2, r2:pD2.value / 2, r3:pD3.value / 2, z2:pZ2.value, z3:pZ3.value});
+  S.v1 = vitesse(S.r1);
+  S.H = S.p1 / (S.rho * G) + S.v1 ** 2 / (2 * G);       // charge totale (z₁ = 0)
+  tableVolume();
+  // Profils le long de la conduite (graphiques et échelles de couleur)
+  const gr = S.gr = {x:[], z:[], piezo:[], H:[], v:[], p:[]};
+  for (let i = 0; i <= 400; i++) {
+    const x = L_TOT * i / 400, g = geo(x), p = pression(g.y, g.r);
+    gr.x.push(x); gr.z.push(g.y); gr.piezo.push(g.y + p / (S.rho * G)); gr.H.push(S.H); gr.v.push(vitesse(g.r)); gr.p.push(p / 1000);
+  }
+  S.vmin = Math.min(...gr.v); S.vmax = Math.max(...gr.v);
+  S.pmin = Math.min(...gr.p) * 1000; S.pmax = Math.max(...gr.p) * 1000;
+  S.st = XST.map(x => { const g = geo(x); return {z:g.y, d:2 * g.r, v:vitesse(g.r), p:pression(g.y, g.r)}; });
+  const [a, b, c] = S.st;
+  $('l1').textContent = `Débit Q = A·v = ${fmt3(S.Q * 1000)} L/s, identique dans les trois sections`;
+  $('l2').textContent = `Vitesses : v₁ = ${fmt3(a.v)} · v₂ = ${fmt3(b.v)} · v₃ = ${fmt3(c.v)} m/s`;
+  $('l3').textContent = `Pressions : p₁ = ${fmt3(a.p / 1000)} · p₂ = ${fmt3(b.p / 1000)} · p₃ = ${fmt3(c.p / 1000)} kPa`;
+  $('l4').textContent = `Charge totale : H = z + p/ρg + v²/2g = ${fmt3(S.H)} m`;
+  const Re = S.rho * a.v * a.d / S.mu;
+  $('l5').textContent = `Reynolds : Re₁ = ρv₁d₁/μ = ${sci(Re)} (${Re < 2300 ? 'laminaire' : Re < 4000 ? 'transition' : 'turbulent'})`;
+  if (S.pmin + P_ATM < S.pv) $('l6').textContent = `Cavitation : la pression absolue descend sous la pression de vapeur du liquide (${fmt3(S.pv / 1000)} kPa). Le liquide se vaporise : le modèle n'est plus valable.`;
+  else if (S.pmin < 0) $('l6').textContent = `Dépression : la pression est inférieure à la pression atmosphérique (p < 0). Un tube piézométrique ouvert aspirerait de l'air.`;
+  else $('l6').textContent = '';
+  majConduite();
+  initPlot();
+  drawGraphes();
+}
+function majTitre() {
+  const m = $('selCouleur').value;
+  const coul = m === 'tranches' ? 'bandes : volumes égaux' : m === 'vitesse' ? 'bleu : lent, rouge : rapide' : 'bleu : basse pression, rouge : haute pression';
+  $('titre').innerHTML = `<b>Écoulement dans la conduite</b> &nbsp;(${coul} ; jaune : charge totale H ; rose : ligne piézométrique ; orange : v²/2g)`;
+}
+function initPlot() {
+  S.t = 0;
+  majTitre();
+  drawState();
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+function drawState() {
+  S.f = (S.Q * S.t / S.Vtot) % 1;     // fraction du volume de la conduite déjà écoulée
+  majParticules();
+  $('temps').textContent = `t = ${fr(S.t, 2)} s  |  volume écoulé V = Q·t = ${fr(S.Q * S.t, 2)} m³`;
+}
+function drawGraphes() {
+  if (!S.gr) return;
+  const gr = S.gr, xt = Array.from({length:11}, (_, i) => i), vl = XST.map(x => ({x}));
+  // 1) Charges le long de la conduite
+  const h = niceTicks(Math.min(0, ...gr.piezo), S.H + 0.15 * Math.max(S.H, 1), 5);
+  plot2D($('cG1'), {xlim:[0, L_TOT], ylim:[h.lo, h.hi], xticks:xt, yticks:h.ticks, xlabel:'Position le long de la conduite x (m)', ylabel:'Hauteur (m)', vlines:vl,
+    series:[{x:gr.x, y:gr.H, color:COL.jaune, label:'Charge totale H', dash:[6, 4]},
+            {x:gr.x, y:gr.piezo, color:COL.rose, label:'z + p/ρg'},
+            {x:gr.x, y:gr.z, color:COL.vert, label:'Altitude z'}]});
+  // 2) Vitesse
+  const tv = niceTicks(0, S.vmax * 1.25, 3);
+  plot2D($('cG2'), {xlim:[0, L_TOT], ylim:[tv.lo, tv.hi], xticks:xt, yticks:tv.ticks, xlabel:'x (m)', ylabel:'v (m/s)', vlines:vl,
+    series:[{x:gr.x, y:gr.v, color:COL.bleu, label:'Vitesse v'}]});
+  // 3) Pression relative, avec le seuil de cavitation s'il est proche
+  const seuil = (S.pv - P_ATM) / 1000, pmin = S.pmin / 1000, pmax = S.pmax / 1000, serP = [{x:gr.x, y:gr.p, color:COL.rose, label:'Pression p'}];
+  let lo = Math.min(0, pmin), hi = Math.max(0, pmax);
+  if (pmin < seuil + 25) { serP.push({x:[0, L_TOT], y:[seuil, seuil], color:COL.orange, dash:[5, 4], label:'Cavitation'}); lo = Math.min(lo, seuil - 5); }
+  const tp = niceTicks(lo, hi + 0.3 * (hi - lo), 3);
+  plot2D($('cG3'), {xlim:[0, L_TOT], ylim:[tp.lo, tp.hi], xticks:xt, yticks:tp.ticks, xlabel:'x (m)', ylabel:'p (kPa)', vlines:vl, series:serP});
+  // 4) Énergies volumiques empilées dans chaque section : ρgz + p + ½ρv² = constante
+  const E = S.st.map(s => [S.rho * G * s.z / 1000, s.p / 1000, 0.5 * S.rho * s.v ** 2 / 1000]);
+  const tot = S.rho * G * S.H / 1000;
+  // Empilement : ρgz puis p (si p ≥ 0) puis ½ρv². Une pression négative est dessinée en retrait, vers le bas depuis le sommet de la pile.
+  let emin = 0, emax = tot; for (const e of E) { emin = Math.min(emin, e[0] + e[2] + Math.min(e[1], 0)); emax = Math.max(emax, e[0] + Math.max(e[1], 0) + e[2]); }
+  const te = niceTicks(emin, emax * 1.6, 4);
+  const cols = [COL.vert, COL.rose, COL.orange];
+  const {g, X, Y} = plot2D($('cG4'), {xlim:[0.4, 3.6], ylim:[te.lo, te.hi], xticks:[1, 2, 3], yticks:te.ticks, xlabel:'Section', ylabel:'Énergie volumique (kPa)',
+    series:[{x:[0.4, 3.6], y:[tot, tot], color:COL.jaune, dash:[6, 4]},
+            {x:[], y:[], color:COL.vert, label:'ρgz'}, {x:[], y:[], color:COL.rose, label:'p'}, {x:[], y:[], color:COL.orange, label:'½ρv²'}]});
+  const barre = (xc, dw, ya, yb, c) => { g.fillStyle = c; g.fillRect(X(xc - dw), Math.min(Y(ya), Y(yb)), X(xc + dw) - X(xc - dw), Math.abs(Y(yb) - Y(ya))); };
+  g.globalAlpha = 0.85;
+  E.forEach((e, k) => {
+    const xc = k + 1, [ez, ep, ec] = e;
+    if (ep >= 0) { barre(xc, 0.22, 0, ez, cols[0]); barre(xc, 0.22, ez, ez + ep, cols[1]); barre(xc, 0.22, ez + ep, ez + ep + ec, cols[2]); }
+    else {
+      barre(xc, 0.22, 0, ez, cols[0]); barre(xc, 0.22, ez, ez + ec, cols[2]);
+      barre(xc, 0.12, ez + ec, ez + ec + ep, cols[1]);
+      g.save(); g.globalAlpha = 1; g.fillStyle = COL.ink; g.textAlign = 'left'; g.font = '12px "Source Sans 3", sans-serif';
+      g.fillText('p < 0', X(xc + 0.16), Y(ez + ec + ep / 2) + 4); g.restore();
+    }
+  });
+  g.globalAlpha = 1;
+}
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+bStart.addEventListener('click', () => { S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', () => { S.running = false; bStart.classList.remove('on'); });
+$('bInit').addEventListener('click', initPlot);
+$('bCam').addEventListener('click', V.reset);
+
+const ro = new ResizeObserver(() => { V.resize(); drawGraphes(); });
+for (const id of ['v3d', 'vG1', 'vG2', 'vG3', 'vG4']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) { S.t += dt; drawState(); }
+  V.render();
+  requestAnimationFrame(loop);
+}
+updateParametres();
+V.resize();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

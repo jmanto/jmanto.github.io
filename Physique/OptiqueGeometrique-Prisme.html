@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Optique géométrique – Prisme et déviation minimale</title>
+<meta name="claude:search" content="Simulation de la déviation d'un rayon par un prisme : angles i, r, r′, i′ et déviation D = i + i′ − A, réflexion totale à la sortie, courbe D(i) tracée en direct avec son minimum. Mode travaux pratiques : on relève des mesures comme au goniomètre et on en déduit l'indice par n = sin((A + Dm)/2)/sin(A/2) ; lumière blanche et dispersion par la loi de Cauchy.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     SIMULATION WEB — Prisme et déviation minimale
+     Construite à partir de claude/Canevas-Simulation.html (sans vue 3D). Seules les sections [À ADAPTER] diffèrent.
+     Loi de Cauchy et couleurs reprises de OptiqueGeometrique-Dispersion (n_vs_wl et wl2rgb de defs_optique).
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+/* Rangée de plusieurs figures côte à côte : colonnes réglées par --cols ; .col empile des figures dans une colonne */
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+/* Notation vectorielle : flèche dessinée au-dessus de la lettre (le caractère combinant U+20D7 s'affiche mal selon les polices) */
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Styles propres à cette simulation ---------- */
+.chk{display:flex;align-items:center;gap:8px;margin:2px 0 8px;font-weight:600;cursor:pointer}
+.chk input{width:18px;height:18px;accent-color:var(--acc);margin:0}
+.row.off{opacity:.45}
+.ok{color:var(--vert)} .ko{color:var(--rose)}
+.duo{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:0 0 6px}
+.duo button{margin:0;font-size:14px;min-height:38px}
+#cS{touch-action:none;cursor:crosshair}
+@media(max-width:900px){.multi .fig{min-height:290px}}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres (même ordre que dans les apps PyQt) ---------- -->
+  <aside class="box">
+    <h1>Prisme et déviation minimale</h1>
+    <div class="row">
+      <label for="selVerre">Verre du prisme</label>
+      <select id="selVerre"></select>
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sA">Angle au sommet A</label><span class="val" id="vA"></span></div>
+      <input type="range" id="sA" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sI">Angle d'incidence i</label><span class="val" id="vI"></span></div>
+      <input type="range" id="sI" min="0" max="200" step="1">
+    </div>
+    <div class="row" id="rowWl">
+      <div class="lab"><label for="sWl">Longueur d'onde λ</label><span class="val" id="vWl"></span></div>
+      <input type="range" id="sWl" min="0" max="200" step="1">
+    </div>
+    <label class="chk"><input type="checkbox" id="cBlanc"> Lumière blanche</label>
+    <label class="chk"><input type="checkbox" id="cMin"> Se placer au minimum de déviation</label>
+    <button id="bStart">Démarrer : balayage de i (tracé en direct)</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <h2>Travaux pratiques</h2>
+    <div class="duo"><button id="bMes">Relever (i, D)</button><button id="bEff">Effacer les mesures</button></div>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p><p id="l5"></p><p id="l6"></p></div>
+    <p class="hint">Schéma : cliquer ou glisser à gauche du prisme pour orienter le rayon incident. Les mesures sont lues comme au goniomètre, à 0,1° près.</p>
+  </aside>
+  <!-- ---------- [COMMUN] Zone des résultats : schéma, puis courbe D(i) et relevé de TP ---------- -->
+  <main class="box res" style="--rows: minmax(270px,1.5fr) minmax(270px,1.4fr); --rows-m: 320px auto">
+    <div class="fig" id="vS"><div class="cap"><span id="titreS"></span><span class="val" id="temps"></span></div><canvas id="cS"></canvas></div>
+    <div class="multi" style="--cols:1.6fr 1fr">
+      <div class="fig" id="vG"><div class="cap"><span id="titreG"></span></div><canvas id="cG"></canvas></div>
+      <div class="fig" id="vT"><div class="cap"><span id="titreT"></span></div><canvas id="cT"></canvas></div>
+    </div>
+  </main>
+</div>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');          // équivalent de :.3g, virgule décimale
+const fr = (x, d) => x.toFixed(d).replace('.', ',');                            // nombre fixe de décimales
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+// Notation vectorielle en HTML (à insérer avec innerHTML) : vec('p', '₁') → p₁ surmonté d'une flèche.
+// Dans les canvas 2D (graphiques), écrire simplement « p₁ » : la flèche CSS n'y est pas disponible.
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);                     // slider → valeur (linéaire)
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1; // Aléatoire reproductible (équivalent de np.random.default_rng(1))
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+// Slider : relie un <input range>, son label de valeur et une grandeur physique
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+// Canvas 2D net quelle que soit la densité de l'écran
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+// Graphique 2D standard (équivalent d'un axe matplotlib avec le style apps.mplstyle)
+// opt = {xlim, ylim, xticks, yticks, xlabel, ylabel, series:[{x, y, color, label, dash}], vlines:[{x, color, dash}], zero:true}
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke();
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+// Scène three.js standard : fond, caméra, lumières, contrôle orbital, redimensionnement
+function scene3D(container, {cam, target, fov = 34, fovNarrow = 58}) {
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0x171a1e);
+  container.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(fov, 2, 0.1, 100);
+  const C0 = new THREE.Vector3(...cam), T0 = new THREE.Vector3(...target);
+  camera.position.copy(C0); camera.lookAt(T0);
+  let controls = null;
+  if (THREE.OrbitControls) { controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.copy(T0); controls.enableDamping = true; }
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(-2, 4, 5); scene.add(dl);
+  const resize = () => { const w = container.clientWidth, h = container.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.fov = w / h < 1.4 ? fovNarrow : fov; camera.updateProjectionMatrix(); };
+  const reset = () => { camera.position.copy(C0); if (controls) controls.target.copy(T0); camera.lookAt(T0); };
+  return {renderer, scene, camera, controls, resize, reset, render(){ if (controls) controls.update(); renderer.render(scene, camera); }};
+}
+
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et physique de la simulation
+// =====================================================================================
+const DEG = Math.PI / 180;
+const LC = 656.3, LD = 589.3, LF = 486.1;   // nm, raies de Fraunhofer
+const VERRES = {'Crown BK7':[1.5168, 64.17], 'Flint F2':[1.6200, 36.37], 'Flint lourd SF11':[1.7847, 25.68], 'Verre de la version Python':[1.600, 38.0], 'Eau (prisme creux)':[1.3330, 55.7]};
+const WL_BLANC = [400, 440, 480, 520, 560, 600, 640, 680];
+const V_BAL = 12;                           // °/s, vitesse du balayage de i
+const S = {running:false, dir:1, trace:[], mesures:[]};
+
+// Loi de Cauchy n(λ) = A + B/λ² à partir de nd et du nombre d'Abbe (n_vs_wl dans defs_optique)
+function cauchy([nd, vd]) { const B = (nd - 1) / (vd * (1 / LF ** 2 - 1 / LC ** 2)); return [nd - B / LD ** 2, B]; }
+const indice = wl => S.ab[0] + S.ab[1] / wl ** 2;
+
+// Marche d'un rayon dans le prisme (angles en radians) : renvoie r, r′, i′, D, ou la réflexion totale
+function prisme(i, n, A) {
+  const r = Math.asin(Math.sin(i) / n), rp = A - r, s = n * Math.sin(rp);
+  if (Math.abs(s) > 1) return {r, rp, rt:true};
+  const ip = Math.asin(s); return {r, rp, ip, D:i + ip - A};
+}
+// Minimum de déviation et incidence limite d'émergence
+const minimum = (n, A) => { const s = n * Math.sin(A / 2); if (s > 1) return null; const im = Math.asin(s); return {im, Dm:2 * im - A}; };
+function iLimite(n, A) { const rp = Math.asin(1 / n), r = A - rp; if (r <= -Math.asin(1 / n)) return null; const s = n * Math.sin(r); return s <= 0 ? 0 : s >= 1 ? null : Math.asin(s); }
+
+// Couleur d'une longueur d'onde (wl2rgb dans defs_optique)
+function wl2rgb(wl) {
+  let r = 0, g = 0, b = 0;
+  if (wl >= 380 && wl < 440) { r = -(wl - 440) / 60; b = 1; }
+  else if (wl < 490) { g = (wl - 440) / 50; b = 1; }
+  else if (wl < 510) { g = 1; b = -(wl - 510) / 20; }
+  else if (wl < 580) { r = (wl - 510) / 70; g = 1; }
+  else if (wl < 645) { r = 1; g = -(wl - 645) / 65; }
+  else if (wl < 781) { r = 1; }
+  const f = wl < 380 || wl >= 781 ? 0 : wl < 420 ? 0.3 + 0.7 * (wl - 380) / 40 : wl < 701 ? 1 : 0.3 + 0.7 * (780 - wl) / 80;
+  return [r, g, b].map(c => c ? Math.round(255 * (c * f) ** 0.8) / 255 : 0);
+}
+const css = (c, a = 1) => `rgba(${c.map(v => Math.round(255 * v)).join(',')},${a})`;
+const coulRayon = () => S.blanc ? '#ffffff' : css(wl2rgb(S.wl));
+
+function calculer() {
+  S.ab = cauchy(VERRES[$('selVerre').value]); S.A = pA.value * DEG; S.wl = pWl.value; S.blanc = $('cBlanc').checked;
+  S.n = indice(S.wl); S.min = minimum(S.n, S.A); S.i0 = iLimite(S.n, S.A);
+  if ($('cMin').checked && S.min) pI.set(S.min.im / DEG);
+  S.i = pI.value * DEG; S.res = prisme(S.i, S.n, S.A);
+}
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+for (const k in VERRES) $('selVerre').add(new Option(`${k} (nd = ${fr(VERRES[k][0], 4)})`, k));
+$('selVerre').value = 'Verre de la version Python';
+const pA = slider('sA', 'vA', [20, 80], {init:60, format:y => `${fr(y, 1)}°`, onChange:() => { S.trace = []; S.mesures = []; updateParametres(); }});
+const pI = slider('sI', 'vI', [0, 90], {init:50, format:y => `${fr(y, 1)}°`, onChange:() => { $('cMin').checked = false; updateParametres(); }});
+const pWl = slider('sWl', 'vWl', [400, 700], {init:589, format:y => `${fr(y, 0)} nm`, onChange:() => { S.trace = []; updateParametres(); }});
+$('selVerre').addEventListener('change', () => { S.trace = []; S.mesures = []; updateParametres(); });
+for (const id of ['cBlanc', 'cMin']) $(id).addEventListener('change', updateParametres);
+$('bMes').addEventListener('click', () => {   // lecture au goniomètre : arrondi au dixième de degré, petite erreur de lecture
+  if (S.res.rt) return;
+  const err = () => (rnd() - 0.5) * 0.1;
+  S.mesures.push([Math.round((S.i / DEG + err()) * 10) / 10, Math.round((S.res.D / DEG + err()) * 10) / 10]);
+  S.mesures.sort((a, b) => a[0] - b[0]); updateParametres();
+});
+$('bEff').addEventListener('click', () => { S.mesures = []; updateParametres(); });
+
+const deg = (a, d = 2) => `${fr(a / DEG, d)}°`;
+function updateParametres() {
+  calculer();
+  const {res, n, A} = S;
+  $('l1').textContent = `Indice du verre pour λ = ${fr(S.wl, 0)} nm : n = ${fr(n, 4)}`;
+  $('l2').textContent = `Entrée : sin i = n sin r → r = ${deg(res.r)}`;
+  $('l3').innerHTML = res.rt ? `<span class="ko">Sortie : r′ = A − r = ${deg(res.rp)} dépasse l'angle limite ${deg(Math.asin(1 / n))} : réflexion totale</span>`
+    : `Sortie : r′ = A − r = ${deg(res.rp)} ; n sin r′ = sin i′ → i′ = ${deg(res.ip)}`;
+  $('l4').textContent = res.rt ? 'Pas de rayon émergent' : `Déviation : D = i + i′ − A = ${deg(res.D)}`;
+  $('l5').textContent = S.min ? `Minimum : i = i′ = ${deg(S.min.im)}, Dm = ${deg(S.min.Dm)} ; n = sin((A + Dm)/2) / sin(A/2)` : 'Aucun rayon ne traverse le prisme (A > 2 × angle limite)';
+  $('l6').textContent = S.i0 === null ? '' : S.i0 > 0 ? `Émergence seulement si i ≥ ${deg(S.i0)}` : 'Tous les rayons émergent, quel que soit i';
+  initPlot();
+}
+function initPlot() {
+  $('titreS').innerHTML = `<b>Prisme</b> &nbsp;(A = ${fr(S.A / DEG, 1)}°)`;
+  $('titreG').innerHTML = '<b>Déviation D en fonction de l\'incidence i</b>';
+  $('titreT').innerHTML = '<b>Relevé de TP</b>';
+  drawState();
+}
+
+// Schéma : orienter le rayon incident à la souris
+function pointeur(ev) {
+  const c = S.carte; if (!c) return;
+  const b = $('cS').getBoundingClientRect(), dx = c.P1[0] - (ev.clientX - b.left), dy = c.P1[1] - (ev.clientY - b.top);   // vecteur pointeur → point d'incidence (pixels, y vers le bas)
+  if (dx <= 0) return;
+  const dir = Math.atan2(-dy, dx), nIn = -S.A / 2;   // directions dans le repère mathématique ; normale rentrante de la face d'entrée
+  let i = (dir - nIn) / DEG; i = Math.max(0, Math.min(90, i));
+  $('cMin').checked = false; pI.set(i); updateParametres();
+}
+$('cS').addEventListener('pointerdown', ev => { S.drag = true; $('cS').setPointerCapture(ev.pointerId); pointeur(ev); });
+$('cS').addEventListener('pointermove', ev => { if (S.drag) pointeur(ev); });
+for (const t of ['pointerup', 'pointercancel']) $('cS').addEventListener(t, () => { S.drag = false; });
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+function drawState() {
+  $('temps').textContent = S.res.rt ? 'réflexion totale' : `D = ${deg(S.res.D, 1)}`;
+  drawGraphes();
+}
+function drawGraphes() { drawSchema(); drawCourbe(); drawTP(); }
+
+// Outils vectoriels (repère mathématique, y vers le haut)
+const rot = (v, a) => [v[0] * Math.cos(a) - v[1] * Math.sin(a), v[0] * Math.sin(a) + v[1] * Math.cos(a)];
+function refracter(d, nrm, n1, n2) { const eta = n1 / n2, ci = -(d[0] * nrm[0] + d[1] * nrm[1]), k = 1 - eta * eta * (1 - ci * ci); if (k < 0) return null; const a = eta * ci - Math.sqrt(k); return [eta * d[0] + a * nrm[0], eta * d[1] + a * nrm[1]]; }
+function inter(P, d, Q, e) { const den = d[0] * e[1] - d[1] * e[0]; if (Math.abs(den) < 1e-12) return null; const t = ((Q[0] - P[0]) * e[1] - (Q[1] - P[1]) * e[0]) / den, u = ((Q[0] - P[0]) * d[1] - (Q[1] - P[1]) * d[0]) / den; return {t, u}; }
+
+function drawSchema() {
+  const [g, W, H] = fitCanvas($('cS'));
+  g.clearRect(0, 0, W, H);
+  const A = S.A, L = 1, sc = Math.min(W / (W < 600 ? 3.3 : 4.2), (H - 40) / 1.35), cx = W / 2, cyA = 34 + 0.08 * sc;
+  const X = x => cx + x * sc, Y = y => cyA - y * sc, h2 = A / 2;
+  // Sommet en (0, 0), faces de longueur L descendant de part et d'autre
+  const B1 = [-L * Math.sin(h2), -L * Math.cos(h2)], B2 = [L * Math.sin(h2), -L * Math.cos(h2)];
+  g.fillStyle = 'rgba(100,181,246,0.18)'; g.strokeStyle = COL.bleu; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(X(0), Y(0)); g.lineTo(X(B1[0]), Y(B1[1])); g.lineTo(X(B2[0]), Y(B2[1])); g.closePath(); g.fill(); g.stroke();
+  // Point d'incidence sur la face d'entrée, normales
+  const P1 = [0.45 * B1[0], 0.45 * B1[1]], n1 = [-Math.cos(h2), Math.sin(h2)], n2 = [Math.cos(h2), Math.sin(h2)];
+  S.carte = {P1:[X(P1[0]), Y(P1[1])]};
+  const tirets = (P, v, l) => { g.setLineDash([4, 4]); g.strokeStyle = 'rgba(232,234,237,0.55)'; g.lineWidth = 1; g.beginPath(); g.moveTo(X(P[0] - v[0] * l), Y(P[1] - v[1] * l)); g.lineTo(X(P[0] + v[0] * l), Y(P[1] + v[1] * l)); g.stroke(); g.setLineDash([]); };
+  tirets(P1, n1, 0.45);
+  const dIn = rot([-n1[0], -n1[1]], S.i), Lin = 1.25;
+  // Tracé pour chaque couleur
+  const wls = S.blanc ? WL_BLANC : [S.wl];
+  let P2ref = null, d2ref = null;
+  g.globalCompositeOperation = S.blanc ? 'lighter' : 'source-over';
+  for (const wl of wls) {
+    const n = indice(wl), col = S.blanc ? css(wl2rgb(wl), 0.85) : css(wl2rgb(wl));
+    const d1 = refracter(dIn, n1, 1, n); if (!d1) continue;
+    const k = inter(P1, d1, [0, 0], B2); if (!k) continue;
+    let P2, sortie = true;
+    if (k.u >= 0 && k.u <= 1) P2 = [P1[0] + k.t * d1[0], P1[1] + k.t * d1[1]];
+    else { const kb = inter(P1, d1, B1, [B2[0] - B1[0], 0]); P2 = [P1[0] + kb.t * d1[0], P1[1] + kb.t * d1[1]]; sortie = false; }
+    g.strokeStyle = col; g.lineWidth = 2; g.beginPath(); g.moveTo(X(P1[0]), Y(P1[1])); g.lineTo(X(P2[0]), Y(P2[1])); g.stroke();
+    if (!sortie) continue;
+    const d2 = refracter(d1, [-n2[0], -n2[1]], n, 1);
+    if (!d2) {   // réflexion totale : on montre le rayon réfléchi
+      const k2 = 2 * (d1[0] * n2[0] + d1[1] * n2[1]), dr = [d1[0] - k2 * n2[0], d1[1] - k2 * n2[1]];
+      g.setLineDash([5, 4]); g.beginPath(); g.moveTo(X(P2[0]), Y(P2[1])); g.lineTo(X(P2[0] + 0.5 * dr[0]), Y(P2[1] + 0.5 * dr[1])); g.stroke(); g.setLineDash([]); continue;
+    }
+    g.beginPath(); g.moveTo(X(P2[0]), Y(P2[1])); g.lineTo(X(P2[0] + 1.6 * d2[0]), Y(P2[1] + 1.6 * d2[1])); g.stroke();
+    if (wl === wls[Math.floor(wls.length / 2)] || wls.length === 1) { P2ref = P2; d2ref = d2; }
+  }
+  g.globalCompositeOperation = 'source-over';
+  // Rayon incident
+  g.strokeStyle = coulRayon(); g.lineWidth = 2.5; g.beginPath(); g.moveTo(X(P1[0] - Lin * dIn[0]), Y(P1[1] - Lin * dIn[1])); g.lineTo(X(P1[0]), Y(P1[1])); g.stroke();
+  const am = [P1[0] - 0.6 * Lin * dIn[0], P1[1] - 0.6 * Lin * dIn[1]], ang = Math.atan2(-dIn[1], dIn[0]);
+  g.fillStyle = coulRayon(); g.beginPath(); g.moveTo(X(am[0]) + 8 * Math.cos(ang), Y(am[1]) + 8 * Math.sin(ang)); g.lineTo(X(am[0]) + 8 * Math.cos(ang + 2.5), Y(am[1]) + 8 * Math.sin(ang + 2.5)); g.lineTo(X(am[0]) + 8 * Math.cos(ang - 2.5), Y(am[1]) + 8 * Math.sin(ang - 2.5)); g.closePath(); g.fill();
+  // Angles et déviation
+  g.font = '15px "Source Sans 3", sans-serif'; g.lineWidth = 1.5;
+  const arc = (P, a0, a1, rad, txt, col) => {   // a0, a1 : directions (repère mathématique)
+    while (a1 - a0 > Math.PI) a1 -= 2 * Math.PI; while (a1 - a0 < -Math.PI) a1 += 2 * Math.PI;   // arc le plus court
+    if (Math.abs(a1 - a0) < 0.4 * DEG) return;
+    g.strokeStyle = g.fillStyle = col; g.beginPath(); g.arc(X(P[0]), Y(P[1]), rad, -Math.max(a0, a1), -Math.min(a0, a1)); g.stroke();
+    const m = (a0 + a1) / 2; g.textAlign = 'center'; g.fillText(txt, X(P[0]) + (rad + 13) * Math.cos(m), Y(P[1]) - (rad + 13) * Math.sin(m) + 5);
+  };
+  const aN1 = Math.atan2(n1[1], n1[0]), aIn = Math.atan2(-dIn[1], -dIn[0]);
+  arc(P1, aN1, aIn, 0.22 * sc, 'i', COL.jaune);
+  if (!S.res.rt && P2ref) {
+    tirets(P2ref, n2, 0.4);
+    const aN2 = Math.atan2(n2[1], n2[0]), aOut = Math.atan2(d2ref[1], d2ref[0]);
+    arc(P2ref, aN2, aOut, 0.22 * sc, 'i′', COL.jaune);
+    // Déviation : angle entre le prolongement du rayon incident et le rayon émergent
+    const I = inter(P1, dIn, P2ref, d2ref);
+    if (I) {
+      const Q = [P1[0] + I.t * dIn[0], P1[1] + I.t * dIn[1]];
+      g.setLineDash([3, 4]); g.strokeStyle = 'rgba(232,234,237,0.45)'; g.beginPath(); g.moveTo(X(P1[0]), Y(P1[1])); g.lineTo(X(Q[0] + 0.9 * dIn[0]), Y(Q[1] + 0.9 * dIn[1])); g.stroke(); g.setLineDash([]);
+      arc(Q, Math.atan2(d2ref[1], d2ref[0]), Math.atan2(dIn[1], dIn[0]), 0.55 * sc, 'D', COL.rose);
+    }
+  }
+  g.font = '13px "Source Sans 3", sans-serif'; g.fillStyle = COL.ink; g.textAlign = 'center'; g.fillText('A', X(0), Y(0) - 8);
+  g.fillStyle = COL.mute; g.textAlign = 'left'; g.fillText(S.blanc ? 'Lumière blanche : chaque couleur est déviée différemment (le violet le plus)' : `λ = ${fr(S.wl, 0)} nm`, 8, H - 8);
+}
+
+// Courbe D(i) : théorie en trait léger, tracé en direct, mesures, minimum
+function drawCourbe() {
+  const wls = S.blanc ? [400, 550, 700] : [S.wl], series = [];
+  let lo = 90, hi = 0;
+  for (const wl of wls) {
+    const n = indice(wl), xs = [], ys = [];
+    for (let k = 0; k <= 360; k++) { const i = k / 4 * DEG, r = prisme(i, n, S.A); if (r.rt) continue; xs.push(i / DEG); ys.push(r.D / DEG); lo = Math.min(lo, r.D / DEG); hi = Math.max(hi, r.D / DEG); }
+    series.push({x:xs, y:ys, color:css(wl2rgb(wl), S.blanc ? 0.9 : 0.35), label:S.blanc ? `${wl} nm` : 'théorie'});
+  }
+  if (!isFinite(lo) || hi <= lo) { lo = 0; hi = 90; }
+  const pas = hi - lo > 40 ? 10 : 5, y0 = Math.floor((lo - 2) / pas) * pas, y1 = Math.ceil((hi + 2) / pas) * pas, yt = [];
+  for (let t = y0; t <= y1; t += pas) yt.push(t);
+  if (S.trace.length > 1) series.push({x:S.trace.map(p => p[0]), y:S.trace.map(p => p[1]), color:COL.jaune, label:'tracé en direct'});
+  const vl = [];
+  if (S.min) vl.push({x:S.min.im / DEG, color:COL.vert});
+  if (S.i0 > 0) vl.push({x:S.i0 / DEG, color:COL.rose});
+  const {g, X, Y} = plot2D($('cG'), {xlim:[0, 90], ylim:[y0, y1], xticks:[0, 10, 20, 30, 40, 50, 60, 70, 80, 90], yticks:yt,
+    xlabel:'Angle d\'incidence i (°)', ylabel:'D (°)', zero:false, series, vlines:vl});
+  g.font = '12px "Source Sans 3", sans-serif';
+  if (S.min) { g.strokeStyle = COL.vert; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(X(0), Y(S.min.Dm / DEG)); g.lineTo(X(90), Y(S.min.Dm / DEG)); g.stroke(); g.setLineDash([]);
+    g.fillStyle = COL.vert; g.textAlign = 'left'; g.fillText(`Dm = ${fr(S.min.Dm / DEG, 2)}°`, X(0) + 4, Y(S.min.Dm / DEG) + 14); }
+  if (S.i0 > 0) { g.fillStyle = COL.rose; g.textAlign = 'right'; g.fillText('pas d\'émergence', X(S.i0 / DEG) - 4, Y(y1) + 32); }
+  for (const [i, D] of S.mesures) { g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(X(i) - 4, Y(D) - 4); g.lineTo(X(i) + 4, Y(D) + 4); g.moveTo(X(i) - 4, Y(D) + 4); g.lineTo(X(i) + 4, Y(D) - 4); g.stroke(); }
+  if (!S.res.rt) { g.fillStyle = coulRayon(); g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath(); g.arc(X(S.i / DEG), Y(S.res.D / DEG), 5.5, 0, 2 * Math.PI); g.fill(); g.stroke(); }
+}
+
+// Relevé de TP : tableau des mesures et indice déduit du minimum mesuré
+function drawTP() {
+  const [g, W, H] = fitCanvas($('cT'));
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.textAlign = 'left';
+  const m = S.mesures, x1 = 16, x2 = Math.min(110, W / 3), y0 = 46, lh = 19, nMax = Math.max(1, Math.floor((H - y0 - 110) / lh));
+  g.fillStyle = COL.mute; g.fillText('i (°)', x1, y0); g.fillText('D (°)', x2, y0);
+  g.strokeStyle = COL.grid; g.beginPath(); g.moveTo(x1, y0 + 6); g.lineTo(W - 16, y0 + 6); g.stroke();
+  if (!m.length) { g.fillStyle = COL.mute; g.fillText('Aucune mesure : régler i puis « Relever (i, D) ».', x1, y0 + 26); }
+  const kMin = m.length ? m.reduce((b, p, k) => p[1] < m[b][1] ? k : b, 0) : -1;
+  m.slice(-nMax).forEach((p, j) => {
+    const k = m.length - Math.min(m.length, nMax) + j;
+    g.fillStyle = k === kMin ? COL.vert : COL.ink; g.fillText(fr(p[0], 1), x1, y0 + 24 + j * lh); g.fillText(fr(p[1], 1), x2, y0 + 24 + j * lh);
+  });
+  if (m.length >= 3) {
+    const Dm = m[kMin][1] * DEG, nMes = Math.sin((S.A + Dm) / 2) / Math.sin(S.A / 2), ecart = Math.abs(nMes - S.n);
+    const yb = H - 70;
+    g.fillStyle = COL.ink; g.font = '600 14px "Source Sans 3", sans-serif'; g.fillText(`Dm mesuré = ${fr(m[kMin][1], 1)}°`, x1, yb);
+    g.fillText(`n = sin((A + Dm)/2) / sin(A/2) = ${fr(nMes, 4)}`, x1, yb + 22);
+    g.font = '13px "Source Sans 3", sans-serif'; g.fillStyle = ecart < 0.002 ? COL.vert : COL.orange;
+    g.fillText(`valeur exacte ${fr(S.n, 4)} (écart ${fr(ecart, 4)})`, x1, yb + 44);
+  } else if (m.length) { g.fillStyle = COL.mute; g.fillText('Relever au moins 3 points autour du minimum.', x1, H - 26); }
+}
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+bStart.addEventListener('click', () => { S.running = true; bStart.classList.add('on'); $('cMin').checked = false; });
+$('bStop').addEventListener('click', () => { S.running = false; bStart.classList.remove('on'); });
+$('bInit').addEventListener('click', () => {
+  S.running = false; bStart.classList.remove('on'); $('selVerre').value = 'Verre de la version Python'; pA.set(60); pI.set(50); pWl.set(589);
+  $('cBlanc').checked = $('cMin').checked = false; S.trace = []; S.mesures = []; S.dir = 1; updateParametres();
+});
+
+const ro = new ResizeObserver(() => drawGraphes());
+for (const id of ['vS', 'vG', 'vT']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) {   // balayage aller-retour de i ; la courbe se trace pendant l'aller
+    let i = pI.value + S.dir * V_BAL * dt;
+    if (i >= 90) { i = 90; S.dir = -1; } else if (i <= 0) { i = 0; S.dir = 1; S.trace = []; }
+    pI.set(i); updateParametres();
+    if (S.dir > 0 && !S.res.rt) { S.trace.push([S.i / DEG, S.res.D / DEG]); drawCourbe(); }
+  }
+  requestAnimationFrame(loop);
+}
+updateParametres();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

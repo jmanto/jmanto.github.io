@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Optique géométrique – Aberration sphérique</title>
+<meta name="claude:search" content="Simulation three.js de l'aberration sphérique : un faisceau de rayons parallèles tombe sur un miroir sphérique, un miroir parabolique ou une lentille plan-convexe, avec un tracé exact par la loi de la réflexion ou de Snell-Descartes, sans approximation paraxiale. On voit la caustique, l'aberration longitudinale et le cercle de moindre confusion ; un diaphragme règle la hauteur du faisceau, un écran mobile montre la tache lumineuse.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     SIMULATION WEB (three.js) — Aberration sphérique
+     Construite à partir de claude/Canevas-Simulation.html. Seules les sections [À ADAPTER] diffèrent.
+     Tracé exact (réflexion, Snell-Descartes vectoriel), aucune approximation paraxiale.
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+/* Rangée de plusieurs figures côte à côte : colonnes réglées par --cols ; .col empile des figures dans une colonne */
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+/* Notation vectorielle : flèche dessinée au-dessus de la lettre (le caractère combinant U+20D7 s'affiche mal selon les polices) */
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Styles propres à cette simulation ---------- */
+.chk{display:flex;align-items:center;gap:8px;margin:2px 0 8px;font-weight:600;cursor:pointer}
+.chk input{width:18px;height:18px;accent-color:var(--acc);margin:0}
+.row.off{opacity:.45}
+.ok{color:var(--vert)} .ko{color:var(--rose)}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:12px}
+.seg button{margin:0;font-size:15px}
+@media(max-width:900px){.multi .fig{min-height:300px}}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres (même ordre que dans les apps PyQt) ---------- -->
+  <aside class="box">
+    <h1>Aberration sphérique</h1>
+    <div class="row"><label>Élément optique</label></div>
+    <div class="seg" id="segEl">
+      <button data-el="MS">Miroir sphérique</button><button data-el="MP">Miroir parabolique</button>
+      <button data-el="LC">Lentille, face bombée vers la lumière</button><button data-el="LP">Lentille, face plane vers la lumière</button>
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sH">Hauteur du faisceau (diaphragme) h</label><span class="val" id="vH"></span></div>
+      <input type="range" id="sH" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sNr">Nombre de rayons</label><span class="val" id="vNr"></span></div>
+      <input type="range" id="sNr" min="0" max="200" step="1">
+    </div>
+    <div class="row" id="rowN">
+      <div class="lab"><label for="sN">Indice du verre n</label><span class="val" id="vN"></span></div>
+      <input type="range" id="sN" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sE">Position de l'écran z</label><span class="val" id="vE"></span></div>
+      <input type="range" id="sE" min="0" max="200" step="1">
+    </div>
+    <label class="chk"><input type="checkbox" id="cAuto" checked> Écran sur le cercle de moindre confusion</label>
+    <label class="chk"><input type="checkbox" id="cCaus" checked> Caustique</label>
+    <label class="chk"><input type="checkbox" id="cComp" checked> Comparer sphère et parabole</label>
+    <button id="bStart">Démarrer : le diaphragme s'ouvre et se ferme</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <button id="bCam">Vue initiale de la caméra</button>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p><p id="l5"></p><p id="l6"></p></div>
+    <p class="hint">Rayon de courbure R = 10 cm. Couleur des rayons : du bleu (près de l'axe) au rose (bord du faisceau). z est compté depuis le foyer paraxial F′, dans le sens de propagation de la lumière.</p>
+    <p class="hint">Vue 3D : glisser pour tourner, molette pour zoomer, clic droit pour déplacer.</p>
+  </aside>
+  <!-- ---------- [COMMUN] Zone des résultats : deux rangées de figures et un graphique ---------- -->
+  <main class="box res" style="--rows: minmax(320px,2.3fr) minmax(230px,1.7fr) 160px; --rows-m: auto auto 190px">
+    <div class="multi" style="--cols:1fr 1.5fr">
+      <div class="fig" id="v3d"><div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+      <div class="fig" id="vC"><div class="cap"><span id="titreC"></span></div><canvas id="cC"></canvas></div>
+    </div>
+    <div class="multi" style="--cols:1.5fr 1fr">
+      <div class="fig" id="vZ"><div class="cap"><span id="titreZ"></span></div><canvas id="cZ"></canvas></div>
+      <div class="fig" id="vT"><div class="cap"><span id="titreT"></span></div><canvas id="cT"></canvas></div>
+    </div>
+    <div class="fig" id="vG"><canvas id="cG"></canvas></div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');          // équivalent de :.3g, virgule décimale
+const fr = (x, d) => x.toFixed(d).replace('.', ',');                            // nombre fixe de décimales
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+// Notation vectorielle en HTML (à insérer avec innerHTML) : vec('p', '₁') → p₁ surmonté d'une flèche.
+// Dans les canvas 2D (graphiques), écrire simplement « p₁ » : la flèche CSS n'y est pas disponible.
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);                     // slider → valeur (linéaire)
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1; // Aléatoire reproductible (équivalent de np.random.default_rng(1))
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+// Slider : relie un <input range>, son label de valeur et une grandeur physique
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+// Canvas 2D net quelle que soit la densité de l'écran
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+// Graphique 2D standard (équivalent d'un axe matplotlib avec le style apps.mplstyle)
+// opt = {xlim, ylim, xticks, yticks, xlabel, ylabel, series:[{x, y, color, label, dash}], vlines:[{x, color, dash}], zero:true}
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke();
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+// Scène three.js standard : fond, caméra, lumières, contrôle orbital, redimensionnement
+function scene3D(container, {cam, target, fov = 34, fovNarrow = 58}) {
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0x171a1e);
+  container.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(fov, 2, 0.1, 100);
+  const C0 = new THREE.Vector3(...cam), T0 = new THREE.Vector3(...target);
+  camera.position.copy(C0); camera.lookAt(T0);
+  let controls = null;
+  if (THREE.OrbitControls) { controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.copy(T0); controls.enableDamping = true; }
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(-2, 4, 5); scene.add(dl);
+  const resize = () => { const w = container.clientWidth, h = container.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.fov = w / h < 1.4 ? fovNarrow : fov; camera.updateProjectionMatrix(); };
+  const reset = () => { camera.position.copy(C0); if (controls) controls.target.copy(T0); camera.lookAt(T0); };
+  return {renderer, scene, camera, controls, resize, reset, render(){ if (controls) controls.update(); renderer.render(scene, camera); }};
+}
+
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et physique de la simulation
+// =====================================================================================
+// Distances en cm. Axe optique = x, la lumière incidente arrive de la gauche (x < 0) parallèlement à l'axe.
+const R = 10;                     // cm, rayon de courbure du miroir et de la face bombée de la lentille
+const A_MIR = 8, A_LEN = 7.5;     // cm, demi-ouverture maximale (miroir, lentille)
+const T_LEN = 3.8;                // cm, épaisseur de la lentille sur l'axe
+const N_INIT = 1.5, H_INIT = 0.75, NR_INIT = 41;   // indice, hauteur du faisceau (fraction de l'ouverture max), nombre de rayons
+const V_DIA = 0.22;               // fraction de l'ouverture par seconde (animation du diaphragme)
+const NOMS = {MS:'Miroir sphérique', MP:'Miroir parabolique', LC:'Lentille plan-convexe, face bombée vers la lumière', LP:'Lentille plan-convexe, face plane vers la lumière'};
+const S = {el:'MS', running:false, dir:1};
+
+// Réflexion et réfraction vectorielles ; nrm est unitaire et tourné vers le milieu d'incidence
+const reflechir = (d, nrm) => { const k = 2 * (d[0] * nrm[0] + d[1] * nrm[1]); return [d[0] - k * nrm[0], d[1] - k * nrm[1]]; };
+function refracter(d, nrm, n1, n2) {
+  const eta = n1 / n2, ci = -(d[0] * nrm[0] + d[1] * nrm[1]), k = 1 - eta * eta * (1 - ci * ci);
+  if (k < 0) return null;                                       // réflexion totale
+  const a = eta * ci - Math.sqrt(k); return [eta * d[0] + a * nrm[0], eta * d[1] + a * nrm[1]];
+}
+const unit = v => { const l = Math.hypot(v[0], v[1]); return [v[0] / l, v[1] / l]; };
+
+// Tracé exact d'un rayon incident à la hauteur h : points successifs, point P et direction d après le dernier dioptre
+function tracer(h) {
+  const d0 = [1, 0];
+  if (S.el === 'MS') {   // calotte sphérique concave, sommet en x = 0, centre en x = −R
+    const P = [-R + Math.sqrt(R * R - h * h), h], nrm = unit([-R - P[0], -P[1]]);
+    return {pts:[P], P, d:reflechir(d0, nrm)};
+  }
+  if (S.el === 'MP') {   // paraboloïde x = −y²/(2R), même rayon de courbure au sommet, foyer en x = −R/2
+    const P = [-h * h / (2 * R), h], nrm = unit([-1, -h / R]);
+    return {pts:[P], P, d:reflechir(d0, nrm)};
+  }
+  const n = S.n;
+  if (S.el === 'LC') {   // face sphérique (centre en x = +R) puis face plane en x = T_LEN
+    const P1 = [R - Math.sqrt(R * R - h * h), h], d1 = refracter(d0, unit([P1[0] - R, P1[1]]), 1, n);
+    const s = (T_LEN - P1[0]) / d1[0], P2 = [T_LEN, P1[1] + s * d1[1]], d2 = refracter(d1, [-1, 0], n, 1);
+    return d2 ? {pts:[P1, P2], P:P2, d:d2} : {pts:[P1, P2], P:P2, d:null, rt:true};
+  }
+  // LP : face plane en x = 0 (incidence normale, pas de déviation), puis face sphérique de sommet x = T_LEN, centre x = T_LEN − R
+  const P1 = [0, h], C = T_LEN - R, P2 = [C + Math.sqrt(R * R - h * h), h], d2 = refracter(d0, unit([C - P2[0], -h]), n, 1);
+  return d2 ? {pts:[P1, P2], P:P2, d:d2} : {pts:[P1, P2], P:P2, d:null, rt:true};
+}
+// Abscisse où le rayon émergent coupe l'axe
+const croisement = t => t.P[0] - t.P[1] * t.d[0] / t.d[1];
+// Hauteur du rayon émergent dans le plan d'abscisse x
+const hauteurEn = (t, x) => t.P[1] + (x - t.P[0]) * t.d[1] / t.d[0];
+// Conversion z (compté depuis F′ dans le sens de propagation) ↔ x
+const xDeZ = z => S.xF + S.sg * z, zDeX = x => (x - S.xF) * S.sg;
+
+function calculer() {
+  S.miroir = S.el[0] === 'M'; S.sg = S.miroir ? -1 : 1; S.A = S.miroir ? A_MIR : A_LEN;
+  S.n = pN.value; S.h = pH.value * S.A; S.nr = Math.round(pNr.value);
+  S.xF = croisement(tracer(1e-4));                              // foyer paraxial F′
+  S.f = S.miroir ? R / 2 : R / (S.n - 1);                       // distance focale (échelle des figures)
+  S.x0 = S.miroir ? -14 : -6;                                   // départ des rayons incidents
+  S.x1 = S.miroir ? -14 : S.xF + 0.3 * S.f;                     // fin des rayons émergents
+  // Échantillon fin de hauteurs (0 < h ≤ hmax) pour les mesures de la tache
+  S.ech = []; S.nRT = 0;
+  for (let k = 1; k <= 240; k++) { const t = tracer(S.h * k / 240); if (t.d) { t.h = S.h * k / 240; S.ech.push(t); } else S.nRT++; }
+  const marg = S.ech[S.ech.length - 1];
+  S.hMarg = marg ? marg.h : 0; S.zM = marg ? zDeX(croisement(marg)) : 0;
+  // Mesures de la tache sur un écran placé en z : rayon maximal et rayon quadratique moyen (pondération ∝ h, pupille circulaire)
+  S.rayons = z => { const x = xDeZ(z); let mx = 0, s2 = 0, sw = 0; for (const t of S.ech) { const y = hauteurEn(t, x); mx = Math.max(mx, Math.abs(y)); s2 += t.h * y * y; sw += t.h; } return [mx, Math.sqrt(s2 / (sw || 1))]; };
+  const LA = Math.abs(S.zM);
+  S.zlo = Math.min(S.zM, 0) - 0.15 * LA - 0.006 * S.f; S.zhi = 0.3 * LA + 0.006 * S.f;
+  // Cercle de moindre confusion : minimum du rayon maximal de la tache
+  let zb = 0, rb = Infinity;
+  for (let k = 0; k <= 300; k++) { const z = S.zlo + (S.zhi - S.zlo) * k / 300, r = S.rayons(z)[0]; if (r < rb) { rb = r; zb = z; } }
+  let a = zb - (S.zhi - S.zlo) / 300, b = zb + (S.zhi - S.zlo) / 300;
+  for (let k = 0; k < 40; k++) { const m1 = a + (b - a) / 3, m2 = b - (b - a) / 3; if (S.rayons(m1)[0] < S.rayons(m2)[0]) b = m2; else a = m1; }
+  S.zLC = (a + b) / 2; S.rLC = S.rayons(S.zLC)[0];
+  // Caustique : enveloppe des rayons émergents (intersection de deux rayons voisins)
+  S.caus = [];
+  for (let k = 1; k < 400; k++) {
+    const t1 = tracer(S.h * k / 400), t2 = tracer(S.h * (k + 1) / 400);
+    if (!t1.d || !t2.d) continue;
+    const den = t1.d[0] * t2.d[1] - t1.d[1] * t2.d[0]; if (Math.abs(den) < 1e-14) continue;
+    const s = ((t2.P[0] - t1.P[0]) * t2.d[1] - (t2.P[1] - t1.P[1]) * t2.d[0]) / den;
+    S.caus.push([t1.P[0] + s * t1.d[0], t1.P[1] + s * t1.d[1]]);
+  }
+  // Rayons dessinés (symétriques par rapport à l'axe)
+  S.trace = [];
+  for (let k = 0; k < S.nr; k++) { const h = S.nr > 1 ? S.h * (2 * k / (S.nr - 1) - 1) : 0; const t = tracer(h); t.h = h; S.trace.push(t); }
+}
+
+// Couleur selon la hauteur relative dans l'ouverture : bleu (axe) → jaune → rose (bord)
+function couleurH(u) {
+  const st = [[100, 181, 246], [255, 213, 79], [244, 143, 177]], a = Math.min(1, Math.abs(u)) * 2, i = Math.min(1, Math.floor(a)), f = a - i;
+  return st[i].map((c, q) => Math.round(c + f * (st[i + 1][q] - c)));
+}
+const cssH = (u, al = 1) => `rgba(${couleurH(u).join(',')},${al})`;
+
+// =====================================================================================
+// [À ADAPTER] Scène 3D : élément optique, faisceau en volume, diaphragme, écran et tache
+// =====================================================================================
+const V = scene3D($('v3d'), {cam:[-7.5, 5.5, 15.5], target:[0, 0, 0]});
+const G = new THREE.Group(); V.scene.add(G);
+const matMiroir = new THREE.MeshStandardMaterial({color:0xe3e9ec, metalness:0.2, roughness:0.35, emissive:0x2a3238, side:THREE.DoubleSide});
+const matVerre = new THREE.MeshStandardMaterial({color:0x64b5f6, transparent:true, opacity:0.3, roughness:0.15, side:THREE.DoubleSide, depthWrite:false});
+const element = new THREE.Mesh(new THREE.BufferGeometry(), matMiroir); element.renderOrder = 2; G.add(element);
+const diaph = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({color:0xa1887f, roughness:0.8, side:THREE.DoubleSide}));
+G.add(diaph);
+const ecran = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({color:0xe8eaed, transparent:true, opacity:0.08, side:THREE.DoubleSide, depthWrite:false}));
+ecran.rotation.y = Math.PI / 2; G.add(ecran);
+const geoRay = new THREE.BufferGeometry(), rayons3D = new THREE.LineSegments(geoRay, new THREE.LineBasicMaterial({vertexColors:true, transparent:true, opacity:0.75}));
+rayons3D.renderOrder = 4; G.add(rayons3D);
+const geoTache = new THREE.BufferGeometry(), tache3D = new THREE.Points(geoTache, new THREE.PointsMaterial({size:3, sizeAttenuation:false, vertexColors:true}));
+tache3D.renderOrder = 5; G.add(tache3D);
+const axe3D = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({color:0x9aa3ad, dashSize:0.3, gapSize:0.25, transparent:true, opacity:0.6}));
+G.add(axe3D);
+
+function geoElement() {
+  const A = S.A, rev = pts => new THREE.LatheGeometry(pts.map(([r, x]) => new THREE.Vector2(r, x)), 72).rotateZ(-Math.PI / 2);
+  const prof = [];
+  if (S.el === 'MS') return new THREE.SphereGeometry(R, 72, 24, 0, 2 * Math.PI, 0, Math.asin(A / R)).rotateZ(-Math.PI / 2).translate(-R, 0, 0);
+  if (S.el === 'MP') { for (let k = 0; k <= 40; k++) { const r = A * k / 40; prof.push([r, -r * r / (2 * R)]); } return rev(prof); }
+  if (S.el === 'LC') { for (let k = 0; k <= 30; k++) { const r = A * k / 30; prof.push([r, R - Math.sqrt(R * R - r * r)]); } prof.push([A, T_LEN], [0, T_LEN]); return rev(prof); }
+  prof.push([0, 0], [A, 0]); for (let k = 30; k >= 0; k--) { const r = A * k / 30; prof.push([r, T_LEN - R + Math.sqrt(R * R - r * r)]); } return rev(prof);
+}
+
+// Points de la pupille (répartition uniforme sur le disque) : hauteur h et azimut φ
+function pupille(nAnn = 22) { const p = []; for (let j = 1; j <= nAnn; j++) { const h = S.h * Math.sqrt((j - 0.5) / nAnn), m = 6 * j; for (let k = 0; k < m; k++) p.push([h, 2 * Math.PI * (k + 0.5 * (j % 2)) / m]); } return p; }
+
+function majScene3D() {
+  const xa = Math.min(S.x0, S.x1), xb = Math.max(S.miroir ? 1.5 : S.x1, S.x0), sc = 10 / (xb - xa);
+  G.scale.setScalar(sc); G.position.x = -sc * (xa + xb) / 2;
+  element.geometry.dispose(); element.geometry = geoElement(); element.material = S.miroir ? matMiroir : matVerre;
+  const xd = S.x0 + 1;
+  diaph.geometry.dispose(); diaph.geometry = new THREE.RingGeometry(Math.max(S.h, 0.02), S.A + 1.5, 64).rotateY(Math.PI / 2).translate(xd, 0, 0);
+  axe3D.geometry.dispose(); axe3D.geometry = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(xa, 0, 0), new THREE.Vector3(xb, 0, 0)]); axe3D.computeLineDistances();
+  // Faisceau : 12 demi-plans méridiens × des hauteurs positives
+  const pos = [], col = [], nh = Math.min(14, Math.max(3, Math.round(S.nr / 4))), naz = 12, xE = xDeZ(S.z);
+  const seg = (a, b, c) => { pos.push(...a, ...b); col.push(...c, ...c); };
+  for (let j = 1; j <= nh; j++) {
+    const h = S.h * j / nh, t = tracer(h), c = couleurH(h / S.A).map(v => v / 255);
+    for (let k = 0; k < naz; k++) {
+      const ph = 2 * Math.PI * k / naz, cy = Math.cos(ph), cz = Math.sin(ph), q = (x, y) => [x, y * cy, y * cz];
+      let prev = [S.x0, h]; seg(q(...prev), q(...t.pts[0]), [0.55, 0.58, 0.62]); prev = t.pts[0];
+      for (const p of t.pts.slice(1)) { seg(q(...prev), q(...p), c); prev = p; }
+      if (t.d) { const xEnd = xDeZ(Math.max(S.z, S.zhi) + 0.12 * S.f); seg(q(...prev), q(xEnd, hauteurEn(t, xEnd)), c); }
+    }
+  }
+  geoRay.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geoRay.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  // Écran et tache lumineuse
+  const side = 2 * Math.max(1.2, Math.min(S.A, 4 * Math.max(S.rLC, S.rayons(S.z)[0]) + 0.5));
+  ecran.scale.set(side, side, 1); ecran.position.x = xE;
+  const pt = [], pc = [];
+  for (const [h, ph] of pupille(16)) { const t = tracer(h); if (!t.d) continue; const y = hauteurEn(t, xE); pt.push(xE, y * Math.cos(ph), y * Math.sin(ph)); pc.push(...couleurH(h / S.A).map(v => v / 255)); }
+  geoTache.setAttribute('position', new THREE.Float32BufferAttribute(pt, 3)); geoTache.setAttribute('color', new THREE.Float32BufferAttribute(pc, 3));
+}
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+const pH = slider('sH', 'vH', [0.02, 1], {init:H_INIT, format:y => `${fr(y * (S.A || A_MIR), 2)} cm`, onChange:updateParametres});
+const pNr = slider('sNr', 'vNr', [5, 201], {init:NR_INIT, format:y => String(Math.round(y)), onChange:updateParametres});
+const pN = slider('sN', 'vN', [1.4, 1.9], {init:N_INIT, format:y => fr(y, 3), onChange:updateParametres});
+const pE = slider('sE', 'vE', [-0.7, 0.25], {init:0, format:y => `${fr(Math.abs(y) < 1e-7 ? 0 : 10 * y * (S.f || 5), 2)} mm`, onChange:() => { $('cAuto').checked = false; updateParametres(); }});
+for (const b of document.querySelectorAll('#segEl button')) b.addEventListener('click', () => { S.el = b.dataset.el; updateParametres(); });
+for (const id of ['cAuto', 'cCaus', 'cComp']) $(id).addEventListener('change', updateParametres);
+
+const mm = (x, d = 2) => `${fr(Math.abs(x) < 1e-6 ? 0 : 10 * x, d)} mm`;
+function updateParametres() {
+  calculer();
+  for (const b of document.querySelectorAll('#segEl button')) b.classList.toggle('on', b.dataset.el === S.el);
+  $('rowN').classList.toggle('off', S.miroir); $('sN').disabled = S.miroir;
+  pH.set(pH.value); pE.set(pE.value);                                    // rafraîchit l'affichage (unités dépendant de l'élément)
+  if ($('cAuto').checked) pE.set(S.zLC / S.f);
+  S.z = pE.value * S.f;
+  const [rE, qE] = S.rayons(S.z), D = 2 * S.h;
+  $('l1').textContent = `Foyer paraxial F′ : ${S.miroir ? `f = R/2 = ${fr(S.f, 1)} cm du sommet` : `f = R/(n − 1) = ${fr(S.f, 2)} cm (F′ à ${fr(S.xF - T_LEN, 2)} cm de la face de sortie)`}`;
+  $('l2').textContent = Math.abs(S.zM) < 1e-6 ? `Rayons du bord (h = ${fr(S.hMarg, 2)} cm) : ils passent aussi par F′, pas d'aberration longitudinale` : `Rayons du bord (h = ${fr(S.hMarg, 2)} cm) : ils coupent l'axe à ${mm(Math.abs(S.zM))} ${S.zM < 0 ? 'avant' : 'après'} F′ (aberration longitudinale)`;
+  $('l3').textContent = `Cercle de moindre confusion : z = ${mm(S.zLC)}, diamètre ${mm(2 * S.rLC, 3)}`;
+  $('l4').textContent = `Tache sur l'écran (z = ${mm(S.z)}) : diamètre ${mm(2 * rE, 3)} (rayon quadratique moyen ${mm(qE, 3)})`;
+  const th = Math.asin(Math.min(1, S.hMarg / R));
+  $('l5').textContent = `Ouverture N = f/D = ${fr(S.f / D, 2)} ; angle d'incidence du rayon de bord ${fr(th * 180 / Math.PI, 1)}°, sin θ ≈ θ à ${fr(100 * (th - Math.sin(th)) / (th || 1), 1)} % près`;
+  $('l6').innerHTML = S.el === 'MP' ? '<span class="ok">Parabole : tous les rayons parallèles à l\'axe passent exactement par F′</span>'
+    : S.nRT ? '<span class="ko">Rayons du bord en réflexion totale dans la lentille (h > R/n) : carrés roses</span>'
+    : S.el === 'MS' ? 'Sphère : plus le rayon est loin de l\'axe, plus il coupe l\'axe près du miroir' : 'Lentille : comparer les deux orientations à ouverture égale';
+  majScene3D();
+  initPlot();
+}
+function initPlot() {
+  $('titre').innerHTML = `<b>${NOMS[S.el]}</b>`;
+  $('titreC').innerHTML = `<b>Coupe méridienne</b> &nbsp;(tracé exact)`;
+  $('titreZ').innerHTML = `<b>Zone focale agrandie</b> &nbsp;(échelle verticale dilatée)`;
+  $('titreT').innerHTML = `<b>Tache sur l'écran</b>`;
+  drawState();
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+function drawState() {
+  $('temps').textContent = `h = ${fr(S.h, 2)} cm`;
+  drawGraphes();
+}
+function drawGraphes() { drawCoupe(); drawZoom(); drawTache(); drawCourbe(); }
+
+// Graduations lisibles (nombres décimaux en virgule)
+function pasJoli(span, n = 6) { const p = 10 ** Math.floor(Math.log10(span / n)); for (const m of [1, 2, 5, 10]) if (span / (m * p) <= n) return m * p; return 10 * p; }
+const decs = pas => Math.max(0, -Math.floor(Math.log10(pas) + 1e-9));
+
+// Coupe méridienne complète, échelle égale en x et y
+function drawCoupe() {
+  const [g, W, H] = fitCanvas($('cC'));
+  g.clearRect(0, 0, W, H);
+  const xa = Math.min(S.x0, S.x1) - 0.5, xb = Math.max(S.miroir ? 1.8 : S.x1, S.x0) + 0.3, ym = S.A + 1.8;
+  const sc = Math.min((W - 16) / (xb - xa), (H - 40) / (2 * ym)), X = x => 8 + (x - xa) * sc + ((W - 16) - (xb - xa) * sc) / 2, cy = 26 + (H - 26) / 2, Y = y => cy - y * sc;
+  g.save(); g.beginPath(); g.rect(0, 24, W, H - 24); g.clip();
+  g.setLineDash([6, 5]); g.strokeStyle = 'rgba(154,163,173,0.5)'; g.lineWidth = 1; g.beginPath(); g.moveTo(0, cy); g.lineTo(W, cy); g.stroke(); g.setLineDash([]);
+  // Élément optique
+  const courbe = (fx, A, col, w, dash = []) => { g.strokeStyle = col; g.lineWidth = w; g.setLineDash(dash); g.beginPath(); for (let k = 0; k <= 80; k++) { const y = -A + 2 * A * k / 80; k ? g.lineTo(X(fx(y)), Y(y)) : g.moveTo(X(fx(y)), Y(y)); } g.stroke(); g.setLineDash([]); };
+  const fS = y => -R + Math.sqrt(R * R - y * y), fP = y => -y * y / (2 * R);
+  if (S.miroir) {
+    courbe(S.el === 'MS' ? fS : fP, S.A, '#e3e9ec', 3);
+    if ($('cComp').checked) courbe(S.el === 'MS' ? fP : fS, S.A, 'rgba(255,183,77,0.8)', 1.5, [5, 4]);
+  } else {
+    const f1 = S.el === 'LC' ? (y => R - Math.sqrt(R * R - y * y)) : (() => 0), f2 = S.el === 'LC' ? (() => T_LEN) : (y => T_LEN - R + Math.sqrt(R * R - y * y));
+    g.fillStyle = 'rgba(100,181,246,0.18)'; g.strokeStyle = 'rgba(100,181,246,0.9)'; g.lineWidth = 1.5; g.beginPath();
+    for (let k = 0; k <= 60; k++) { const y = -S.A + 2 * S.A * k / 60; k ? g.lineTo(X(f1(y)), Y(y)) : g.moveTo(X(f1(y)), Y(y)); }
+    for (let k = 60; k >= 0; k--) { const y = -S.A + 2 * S.A * k / 60; g.lineTo(X(f2(y)), Y(y)); }
+    g.closePath(); g.fill(); g.stroke();
+  }
+  // Diaphragme
+  const xd = S.x0 + 1; g.fillStyle = COL.brun;
+  g.fillRect(X(xd) - 3, Y(S.A + 1.5), 6, Y(S.h) - Y(S.A + 1.5)); g.fillRect(X(xd) - 3, Y(-S.h), 6, Y(-S.A - 1.5) - Y(-S.h));
+  // Rayons
+  const al = Math.max(0.25, Math.min(0.9, 30 / S.nr));
+  for (const t of S.trace) {
+    g.lineWidth = 1.2; g.strokeStyle = `rgba(232,234,237,${0.5 * al})`; g.beginPath(); g.moveTo(X(xd), Y(t.h)); g.lineTo(X(t.pts[0][0]), Y(t.pts[0][1])); g.stroke();
+    g.strokeStyle = cssH(t.h / S.A, al); g.beginPath(); g.moveTo(X(t.pts[0][0]), Y(t.pts[0][1]));
+    for (const p of t.pts.slice(1)) g.lineTo(X(p[0]), Y(p[1]));
+    if (t.d) { const s = (S.x1 - t.P[0]) / t.d[0]; g.lineTo(X(t.P[0] + s * t.d[0]), Y(t.P[1] + s * t.d[1])); }
+    g.stroke();
+    if (t.rt) { g.fillStyle = COL.rose; g.fillRect(X(t.P[0]) - 3, Y(t.P[1]) - 3, 6, 6); }
+  }
+  // Foyer paraxial et écran
+  g.fillStyle = COL.jaune; g.beginPath(); g.arc(X(S.xF), cy, 4, 0, 2 * Math.PI); g.fill();
+  g.font = '13px "Source Sans 3", sans-serif'; g.textAlign = 'center'; g.fillText('F′', X(S.xF), cy + 18);
+  const xE = xDeZ(S.z); g.strokeStyle = 'rgba(232,234,237,0.7)'; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(X(xE), Y(S.A * 0.6)); g.lineTo(X(xE), Y(-S.A * 0.6)); g.stroke(); g.setLineDash([]);
+  g.restore();
+  g.font = '13px "Source Sans 3", sans-serif'; g.textAlign = 'left'; g.fillStyle = COL.mute;
+  g.fillText(S.miroir && $('cComp').checked ? `Tirets orange : ${S.el === 'MS' ? 'parabole' : 'sphère'} de même rayon au sommet` : 'Pointillés blancs : écran', 8, H - 8);
+}
+
+// Zone focale : z horizontal (sens de propagation vers la droite), échelle verticale dilatée
+function drawZoom() {
+  const [g, W, H] = fitCanvas($('cZ'));
+  g.clearRect(0, 0, W, H);
+  const ml = 14, mr = 14, mt = 30, mb = 40, z0 = S.zlo, z1 = S.zhi, yr = Math.max(2.6 * S.rLC, 0.003 * S.f);
+  const X = z => ml + (z - z0) / (z1 - z0) * (W - ml - mr), cy = mt + (H - mt - mb) / 2, sy = (H - mt - mb) / 2 / yr, Y = y => cy - y * sy;
+  g.save(); g.beginPath(); g.rect(0, mt - 6, W, H - mt - mb + 12); g.clip();
+  g.strokeStyle = 'rgba(154,163,173,0.5)'; g.setLineDash([6, 5]); g.beginPath(); g.moveTo(0, cy); g.lineTo(W, cy); g.stroke(); g.setLineDash([]);
+  // Rayons (échantillon fin pour faire apparaître la caustique)
+  const nz = Math.max(81, S.nr), al = Math.min(0.6, 40 / nz);
+  for (let k = 0; k < nz; k++) {
+    const h = S.h * (2 * k / (nz - 1) - 1), t = tracer(h); if (!t.d) continue;
+    g.strokeStyle = cssH(h / S.A, al); g.lineWidth = 1; g.beginPath();
+    g.moveTo(X(z0), Y(hauteurEn(t, xDeZ(z0)))); g.lineTo(X(z1), Y(hauteurEn(t, xDeZ(z1)))); g.stroke();
+  }
+  if ($('cCaus').checked && S.el !== 'MP') {   // caustique (et son symétrique)
+    g.strokeStyle = 'rgba(255,255,255,0.95)'; g.lineWidth = 2;
+    for (const sgn of [1, -1]) { g.beginPath(); S.caus.forEach(([x, y], k) => { const p = [X(zDeX(x)), Y(sgn * y)]; k ? g.lineTo(...p) : g.moveTo(...p); }); g.stroke(); }
+  }
+  // Cercle de moindre confusion, foyers paraxial et marginal, écran
+  g.strokeStyle = COL.vert; g.lineWidth = 3; g.beginPath(); g.moveTo(X(S.zLC), Y(S.rLC)); g.lineTo(X(S.zLC), Y(-S.rLC)); g.stroke();
+  g.strokeStyle = 'rgba(232,234,237,0.8)'; g.lineWidth = 1; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(X(S.z), mt - 6); g.lineTo(X(S.z), H - mb + 6); g.stroke(); g.setLineDash([]);
+  g.fillStyle = COL.jaune; g.beginPath(); g.arc(X(0), cy, 4.5, 0, 2 * Math.PI); g.fill();
+  if (S.el !== 'MP') { g.fillStyle = COL.rose; g.beginPath(); g.arc(X(S.zM), cy, 4.5, 0, 2 * Math.PI); g.fill(); }
+  g.restore();
+  // Légendes et aberration longitudinale
+  g.font = '13px "Source Sans 3", sans-serif'; g.textAlign = 'center';
+  g.fillStyle = COL.jaune; g.fillText('F′ paraxial', X(0), H - mb + 18);
+  if (S.el !== 'MP' && Math.abs(X(0) - X(S.zM)) > 90) { g.fillStyle = COL.rose; g.fillText('foyer des rayons du bord', Math.max(80, X(S.zM)), H - mb + 18); }
+  g.fillStyle = COL.vert; g.fillText('cercle de moindre confusion', Math.min(W - 90, Math.max(90, X(S.zLC))), mt + 6);
+  g.fillStyle = COL.mute; g.textAlign = 'left';
+  g.fillText(`→ sens de la lumière ; largeur ${mm(z1 - z0, 1)}, hauteur ${mm(2 * yr, 2)}`, ml, H - 6);
+}
+
+// Tache sur l'écran (pupille échantillonnée uniformément)
+function drawTache() {
+  const [g, W, H] = fitCanvas($('cT'));
+  g.clearRect(0, 0, W, H);
+  const xE = xDeZ(S.z), [rE] = S.rayons(S.z), rv = Math.max(rE, S.rLC, 0.002 * S.f) * 1.12, cx = W / 2, cy = 26 + (H - 50) / 2, sc = Math.min(W / 2 - 14, (H - 56) / 2) / rv;
+  g.strokeStyle = 'rgba(154,163,173,0.35)'; g.lineWidth = 1; g.beginPath(); g.moveTo(cx - rv * sc, cy); g.lineTo(cx + rv * sc, cy); g.moveTo(cx, cy - rv * sc); g.lineTo(cx, cy + rv * sc); g.stroke();
+  g.globalCompositeOperation = 'lighter';
+  for (const [h, ph] of pupille(28)) { const t = tracer(h); if (!t.d) continue; const y = hauteurEn(t, xE); g.fillStyle = cssH(h / S.A, 0.55); g.fillRect(cx + y * Math.cos(ph) * sc - 1, cy - y * Math.sin(ph) * sc - 1, 2, 2); }
+  g.globalCompositeOperation = 'source-over';
+  g.strokeStyle = COL.vert; g.setLineDash([5, 4]); g.lineWidth = 1.5; g.beginPath(); g.arc(cx, cy, S.rLC * sc, 0, 2 * Math.PI); g.stroke(); g.setLineDash([]);
+  // Barre d'échelle
+  const pas = pasJoli(2 * rv * 10, 3) / 10, lb = pas * sc;
+  g.strokeStyle = g.fillStyle = COL.ink; g.lineWidth = 2; g.beginPath(); g.moveTo(14, H - 22); g.lineTo(14 + lb, H - 22); g.stroke();
+  g.font = '13px "Source Sans 3", sans-serif'; g.textAlign = 'left'; g.fillText(mm(pas, decs(pas * 10)), 18 + lb, H - 18);
+  g.fillStyle = COL.vert; g.textAlign = 'right'; g.fillText('cercle de moindre confusion', W - 10, H - 18);
+  g.fillStyle = COL.mute; g.textAlign = 'right'; g.fillText(`z = ${mm(S.z)}`, W - 10, 40);
+}
+
+// Rayon de la tache en fonction de la position de l'écran
+function drawCourbe() {
+  const N = 200, zs = [], rm = [], rq = [];
+  for (let k = 0; k <= N; k++) { const z = S.zlo + (S.zhi - S.zlo) * k / N, [a, b] = S.rayons(z); zs.push(10 * z); rm.push(10 * a); rq.push(10 * b); }
+  const ymax = Math.max(...rm) * 1.08 || 1;
+  const {g, X, Y, W, H} = plot2D($('cG'), {xlim:[10 * S.zlo, 10 * S.zhi], ylim:[0, ymax], xticks:[], yticks:[], zero:false,
+    xlabel:'Position de l\'écran z (mm, depuis F′ paraxial)', ylabel:'Rayon (mm)',
+    vlines:[{x:10 * S.z, color:'rgba(232,234,237,0.8)'}, {x:10 * S.zLC, color:COL.vert}],
+    series:[{x:zs, y:rm, color:COL.orange, label:'Rayon de la tache'}, {x:zs, y:rq, color:COL.bleu, label:'Rayon moyen (RMS)'}]});
+  // Graduations
+  g.font = '13px "Source Sans 3", sans-serif'; g.fillStyle = COL.mute; g.strokeStyle = COL.grid; g.lineWidth = 1;
+  const px = pasJoli(10 * (S.zhi - S.zlo), Math.max(3, Math.floor(W / 110))), dx = decs(px);
+  g.textAlign = 'center';
+  for (let t = Math.ceil(10 * S.zlo / px) * px; t <= 10 * S.zhi; t += px) { g.beginPath(); g.moveTo(X(t), 12); g.lineTo(X(t), H - 34); g.stroke(); g.fillText(fr(t, dx), X(t), H - 19); }
+  const py = pasJoli(ymax, 3), dy = decs(py); g.textAlign = 'right';
+  for (let t = 0; t <= ymax; t += py) g.fillText(fr(t, dy), 48, Y(t) + 4);
+  g.fillStyle = COL.vert; g.beginPath(); g.arc(X(10 * S.zLC), Y(10 * S.rLC), 5, 0, 2 * Math.PI); g.fill();
+}
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+bStart.addEventListener('click', () => { S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', () => { S.running = false; bStart.classList.remove('on'); });
+$('bInit').addEventListener('click', () => { pH.set(H_INIT); pNr.set(NR_INIT); pN.set(N_INIT); $('cAuto').checked = true; S.dir = -1; updateParametres(); });
+$('bCam').addEventListener('click', V.reset);
+
+const ro = new ResizeObserver(() => { V.resize(); drawGraphes(); });
+for (const id of ['v3d', 'vC', 'vZ', 'vT', 'vG']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) {   // le diaphragme s'ouvre jusqu'à l'ouverture maximale puis se referme
+    let u = pH.value + S.dir * V_DIA * dt;
+    if (u >= 1) { u = 1; S.dir = -1; } else if (u <= 0.05) { u = 0.05; S.dir = 1; }
+    pH.set(u); updateParametres();
+  }
+  V.render();
+  requestAnimationFrame(loop);
+}
+updateParametres();
+V.resize();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

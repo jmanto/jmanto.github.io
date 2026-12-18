@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Choc entre deux particules en deux dimensions</title>
+<meta name="claude:search" content="Simulation three.js d'un choc unique entre deux particules en deux dimensions, avec paramètre d'impact, masses, vitesses initiales et coefficient de restitution réglables. Montre la conservation de la quantité de mouvement (construction p1 + p2), l'énergie cinétique en barres, le centre de masse et les angles de déviation.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     CHOC ENTRE DEUX PARTICULES EN DEUX DIMENSIONS — Jean-Marie Antonietti, 2026
+     Version web de Dynamique-Collision-2D.pyw, construite sur Canevas-Simulation.html.
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+/* Rangée de plusieurs figures côte à côte : colonnes réglées par --cols ; .col empile des figures dans une colonne */
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+/* Notation vectorielle : flèche dessinée au-dessus de la lettre (le caractère combinant U+20D7 s'affiche mal selon les polices) */
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Styles propres à cette simulation ---------- */
+.type{color:var(--mute);font-size:13px;margin:-8px 0 12px}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres (même ordre que dans l'app PyQt) ---------- -->
+  <aside class="box">
+    <h1>Choc en deux dimensions</h1>
+    <div class="row">
+      <div class="lab"><label for="sM1">Masse m₁ (gauche)</label><span class="val" id="vM1"></span></div>
+      <input type="range" id="sM1" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sV1">Vitesse initiale v₁</label><span class="val" id="vV1"></span></div>
+      <input type="range" id="sV1" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sM2">Masse m₂ (droite)</label><span class="val" id="vM2"></span></div>
+      <input type="range" id="sM2" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sV2">Vitesse initiale v₂</label><span class="val" id="vV2"></span></div>
+      <input type="range" id="sV2" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sB">Paramètre d'impact b</label><span class="val" id="vB"></span></div>
+      <input type="range" id="sB" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sE">Coefficient de restitution e</label><span class="val" id="vE"></span></div>
+      <input type="range" id="sE" min="0" max="200" step="1">
+    </div>
+    <p class="type" id="typeChoc"></p>
+    <div class="row">
+      <div class="lab"><label for="sR">Vitesse d'animation</label><span class="val" id="vR"></span></div>
+      <input type="range" id="sR" min="0" max="200" step="1">
+    </div>
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <button id="bCam">Vue initiale de la caméra</button>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p><p id="l5"></p></div>
+    <p class="hint" id="info"></p>
+    <p class="hint">Vue 3D : glisser pour tourner, molette pour zoomer, clic droit pour déplacer.</p>
+  </aside>
+  <!-- ---------- Zone des résultats : vue 3D, puis construction de p, énergies et graphes temporels ---------- -->
+  <main class="box res" style="--rows: minmax(320px,3fr) minmax(240px,1.7fr); --rows-m: 300px auto">
+    <div class="fig" id="v3d"><div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+    <div class="multi" style="--cols:1fr 1fr 1.5fr">
+      <div class="fig" id="vP"><canvas id="cP"></canvas></div>
+      <div class="fig" id="vE"><canvas id="cE"></canvas></div>
+      <div class="col">
+        <div class="fig" id="vT1"><canvas id="cT1"></canvas></div>
+        <div class="fig" id="vT2"><canvas id="cT2"></canvas></div>
+      </div>
+    </div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');          // équivalent de :.3g, virgule décimale
+const fr = (x, d) => x.toFixed(d).replace('.', ',');                            // nombre fixe de décimales
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+// Notation vectorielle en HTML (à insérer avec innerHTML) : vec('p', '₁') → p₁ surmonté d'une flèche.
+// Dans les canvas 2D (graphiques), écrire simplement « p₁ » : la flèche CSS n'y est pas disponible.
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);                     // slider → valeur (linéaire)
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1; // Aléatoire reproductible (équivalent de np.random.default_rng(1))
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+// Slider : relie un <input range>, son label de valeur et une grandeur physique
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+// Canvas 2D net quelle que soit la densité de l'écran
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+// Graphique 2D standard (équivalent d'un axe matplotlib avec le style apps.mplstyle)
+// opt = {xlim, ylim, xticks, yticks, xlabel, ylabel, series:[{x, y, color, label, dash}], vlines:[{x, color, dash}], zero:true}
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke();
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+// Scène three.js standard : fond, caméra, lumières, contrôle orbital, redimensionnement
+function scene3D(container, {cam, target, fov = 34, fovNarrow = 58}) {
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0x171a1e);
+  container.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(fov, 2, 0.1, 100);
+  const C0 = new THREE.Vector3(...cam), T0 = new THREE.Vector3(...target);
+  camera.position.copy(C0); camera.lookAt(T0);
+  let controls = null;
+  if (THREE.OrbitControls) { controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.copy(T0); controls.enableDamping = true; }
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(-2, 4, 5); scene.add(dl);
+  const resize = () => { const w = container.clientWidth, h = container.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.fov = w / h < 1.4 ? fovNarrow : fov; camera.updateProjectionMatrix(); };
+  const reset = () => { camera.position.copy(C0); if (controls) controls.target.copy(T0); camera.lookAt(T0); };
+  return {renderer, scene, camera, controls, resize, reset, render(){ if (controls) controls.update(); renderer.render(scene, camera); }};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et physique de la simulation (mêmes constantes que le .pyw)
+// =====================================================================================
+const XLIM = [-6, 6];   // m, zone de la simulation ; elle s'arrête lorsqu'une particule en sort
+const YLIM = [-3.5, 3.5];
+const MARGE = 0.6;      // m, distance entre le bord et les particules au départ
+const ECHELLE_P = 0.4;  // Longueur affichée (m) par kg·m/s pour les vecteurs quantité de mouvement dans la vue 3D
+const N_TRACE = 3000;   // Nombre maximal de points par trajectoire
+
+const S = {t:0, running:false, fini:false, m:[1, 1], r:[0.3, 0.3], v1:2, v2:0, b:0.3, e:1,
+           pos:[[0, 0], [0, 0]], vel:[[0, 0], [0, 0]], chocFait:false, tChoc:null, posChoc:null,
+           p0:null, P0:null, Ec0:0, hist:{t:[], px:[], py:[], ec:[]}, tChocPrevu:0, tmax:2, Lp:1};
+
+const f2 = x => fr(Math.abs(x) < 0.005 ? 0 : x, 2); // Évite l'affichage « -0,00 »
+
+// Positions de départ : le choc a lieu au centre de l'écran (centre de masse en x = 0 au contact),
+// la particule la plus éloignée partant à une distance MARGE du bord.
+function conditionsInitiales() {
+  const R = S.r[0] + S.r[1], M = S.m[0] + S.m[1];
+  const s = S.b < R ? Math.sqrt(R * R - S.b * S.b) : R; // Écart horizontal des centres au contact
+  const x1c = -S.m[1] * s / M, x2c = x1c + s, xc = [x1c, x2c], v = [S.v1, S.v2];
+  let tc = Infinity;
+  for (let i = 0; i < 2; i++) if (v[i] > 0) tc = Math.min(tc, (XLIM[1] - MARGE - S.r[i] - Math.abs(xc[i])) / v[i]);
+  if (!isFinite(tc)) tc = 0;
+  S.tChocPrevu = tc;
+  S.pos = [[x1c - S.v1 * tc, S.b], [x2c + S.v2 * tc, 0]];
+  S.vel = [[S.v1, 0], [-S.v2, 0]];
+}
+
+// Quantités de mouvement individuelles et totale, énergies cinétiques
+function quantites() {
+  const p = S.vel.map((v, i) => [S.m[i] * v[0], S.m[i] * v[1]]);
+  const P = [p[0][0] + p[1][0], p[0][1] + p[1][1]];
+  const Ec = S.vel.map((v, i) => 0.5 * S.m[i] * (v[0] ** 2 + v[1] ** 2));
+  return {p, P, Ec, Et:Ec[0] + Ec[1]};
+}
+
+// Instant (relatif) du contact s'il a lieu avant dtMax : |dr + dv t| = r1 + r2, avec rapprochement
+function instantChoc(dtMax) {
+  if (S.chocFait) return null;
+  const dr = [S.pos[1][0] - S.pos[0][0], S.pos[1][1] - S.pos[0][1]];
+  const dv = [S.vel[1][0] - S.vel[0][0], S.vel[1][1] - S.vel[0][1]];
+  const b = dr[0] * dv[0] + dr[1] * dv[1];
+  if (b >= 0) return null;
+  const a = dv[0] ** 2 + dv[1] ** 2, R = S.r[0] + S.r[1];
+  const c = dr[0] ** 2 + dr[1] ** 2 - R * R, disc = b * b - a * c;
+  if (disc < 0) return null;
+  const t = c > 0 ? Math.max((-b - Math.sqrt(disc)) / a, 0) : 0;
+  return t <= dtMax ? t : null;
+}
+
+// Choc selon la ligne des centres, avec coefficient de restitution e
+function choc() {
+  let n = [S.pos[1][0] - S.pos[0][0], S.pos[1][1] - S.pos[0][1]];
+  const d = Math.hypot(...n); n = [n[0] / d, n[1] / d];
+  const vRel = (S.vel[0][0] - S.vel[1][0]) * n[0] + (S.vel[0][1] - S.vel[1][1]) * n[1]; // Vitesse d'approche
+  if (vRel > 0) {
+    const J = (1 + S.e) * vRel / (1 / S.m[0] + 1 / S.m[1]); // Norme de la percussion
+    for (let k = 0; k < 2; k++) { S.vel[0][k] -= J / S.m[0] * n[k]; S.vel[1][k] += J / S.m[1] * n[k]; }
+  }
+  S.chocFait = true; S.tChoc = S.t; S.posChoc = S.pos.map(q => [...q]);
+}
+
+// Mouvement rectiligne uniforme, avec traitement exact de l'instant du choc
+function avancer(dt) {
+  const te = instantChoc(dt);
+  if (te !== null) { deplacer(te); choc(); dt -= te; }
+  deplacer(dt);
+}
+function deplacer(dt) { for (let i = 0; i < 2; i++) { S.pos[i][0] += S.vel[i][0] * dt; S.pos[i][1] += S.vel[i][1] * dt; } S.t += dt; }
+
+function horsEcran() {
+  return S.pos.some(([x, y], i) => !(XLIM[0] - S.r[i] < x && x < XLIM[1] + S.r[i] && YLIM[0] - S.r[i] < y && y < YLIM[1] + S.r[i]));
+}
+function centreMasse() {
+  const M = S.m[0] + S.m[1];
+  return [(S.m[0] * S.pos[0][0] + S.m[1] * S.pos[1][0]) / M, (S.m[0] * S.pos[0][1] + S.m[1] * S.pos[1][1]) / M];
+}
+
+// =====================================================================================
+// [À ADAPTER] Scène 3D : plan du mouvement vu en perspective (x simulation → x, y simulation → -z)
+// =====================================================================================
+const V = scene3D($('v3d'), {cam:[0, 9.2, 10.2], target:[0, 0, 0]});
+const v3 = (x, y, h = 0) => new THREE.Vector3(x, h, -y);
+
+// Table : fond, quadrillage de 1 m et cadre de la zone simulée
+const table = new THREE.Mesh(new THREE.PlaneGeometry(XLIM[1] - XLIM[0], YLIM[1] - YLIM[0]), new THREE.MeshStandardMaterial({color:0x22272e, roughness:0.95}));
+table.rotation.x = -Math.PI / 2; table.position.y = -0.002; V.scene.add(table);
+{
+  const pts = [];
+  for (let x = Math.ceil(XLIM[0]); x <= XLIM[1]; x++) pts.push(v3(x, YLIM[0]), v3(x, YLIM[1]));
+  for (let y = Math.ceil(YLIM[0]); y <= YLIM[1]; y++) pts.push(v3(XLIM[0], y), v3(XLIM[1], y));
+  V.scene.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({color:0x323842})));
+  const cadre = [v3(XLIM[0], YLIM[0]), v3(XLIM[1], YLIM[0]), v3(XLIM[1], YLIM[1]), v3(XLIM[0], YLIM[1])];
+  V.scene.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(cadre), new THREE.LineBasicMaterial({color:0x9aa3ad})));
+}
+
+// Trajectoires initiales (pointillés) : m2 en y = 0, m1 en y = b
+function ligneTiretee(color, opacity) {
+  const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([v3(XLIM[0], 0, 0.004), v3(XLIM[1], 0, 0.004)]),
+                           new THREE.LineDashedMaterial({color, dashSize:0.12, gapSize:0.1, transparent:true, opacity}));
+  l.computeLineDistances(); V.scene.add(l); return l;
+}
+const ligne2 = ligneTiretee(0xe8eaed, 0.35);
+const ligne1 = ligneTiretee(0x64b5f6, 0.6);
+
+// Cote du paramètre d'impact b, au bord gauche
+const coteGeo = new THREE.BufferGeometry().setFromPoints([v3(0, 0), v3(0, 1)]);
+const cote = new THREE.Line(coteGeo, new THREE.LineBasicMaterial({color:0xffd54f}));
+V.scene.add(cote);
+
+// Particules (sphères posées sur la table), trajectoires et vecteurs p = m v
+const COUL = [0x64b5f6, 0xf48fb1];
+const spheres = [], traces = [], fleches = [], contours = [];
+for (let i = 0; i < 2; i++) {
+  const sp = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 24), new THREE.MeshStandardMaterial({color:COUL[i], roughness:0.4, metalness:0.1}));
+  V.scene.add(sp); spheres.push(sp);
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * N_TRACE), 3));
+  const tr = new THREE.Line(g, new THREE.LineBasicMaterial({color:COUL[i], transparent:true, opacity:0.75})); V.scene.add(tr);
+  traces.push({geo:g, n:0, last:null});
+  const fl = new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(), 1, COUL[i], 0.22, 0.13); V.scene.add(fl); fleches.push(fl);
+  // Contour de la particule au moment du choc (cercle tireté sur la table)
+  const cg = new THREE.BufferGeometry().setFromPoints(Array.from({length:65}, (_, k) => new THREE.Vector3(Math.cos(k / 64 * 2 * Math.PI), 0.006, Math.sin(k / 64 * 2 * Math.PI))));
+  const co = new THREE.Line(cg, new THREE.LineDashedMaterial({color:COUL[i], dashSize:0.06, gapSize:0.05})); co.computeLineDistances();
+  co.visible = false; V.scene.add(co); contours.push(co);
+}
+// Centre de masse G, sa trajectoire et la quantité de mouvement totale (jaune)
+const marqueG = new THREE.Mesh(new THREE.OctahedronGeometry(0.11), new THREE.MeshStandardMaterial({color:0xffd54f, emissive:0x403000}));
+V.scene.add(marqueG);
+const traceGgeo = new THREE.BufferGeometry(); traceGgeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * N_TRACE), 3));
+const traceG = new THREE.Line(traceGgeo, new THREE.LineDashedMaterial({color:0xffd54f, dashSize:0.1, gapSize:0.08})); V.scene.add(traceG);
+const traceGst = {geo:traceGgeo, n:0, last:null};
+const flecheP = new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(), 1, 0xffd54f, 0.22, 0.13); V.scene.add(flecheP);
+
+function ajoutePoint(tr, x, y, h) {
+  if (tr.n >= N_TRACE) return;
+  if (tr.last && Math.hypot(x - tr.last[0], y - tr.last[1]) < 0.02) { // Le dernier point suit la particule
+    const a = tr.geo.attributes.position.array, k = 3 * (tr.n - 1); a[k] = x; a[k + 2] = -y; tr.geo.attributes.position.needsUpdate = true; return;
+  }
+  const a = tr.geo.attributes.position.array, k = 3 * tr.n;
+  a[k] = x; a[k + 1] = h; a[k + 2] = -y; tr.n++; tr.last = [x, y];
+  tr.geo.setDrawRange(0, tr.n); tr.geo.attributes.position.needsUpdate = true;
+}
+function videTrace(tr) { tr.n = 0; tr.last = null; tr.geo.setDrawRange(0, 0); }
+function placeFleche(fl, x, y, h, px, py, echelle) {
+  const L = Math.hypot(px, py) * echelle;
+  fl.visible = L > 0.05;
+  if (!fl.visible) return;
+  fl.position.copy(v3(x, y, h)); fl.setDirection(new THREE.Vector3(px, 0, -py).normalize());
+  fl.setLength(L, Math.min(0.22, 0.45 * L), Math.min(0.13, 0.3 * L));
+}
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+const pM1 = slider('sM1', 'vM1', [0.5, 5], {init:1, format:y => `${fr(y, 2)} kg`, onChange:updateParametres});
+const pV1 = slider('sV1', 'vV1', [0, 3], {init:2, format:y => `${fr(y, 2)} m/s`, onChange:updateParametres});
+const pM2 = slider('sM2', 'vM2', [0.5, 5], {init:1, format:y => `${fr(y, 2)} kg`, onChange:updateParametres});
+const pV2 = slider('sV2', 'vV2', [0, 3], {init:0, format:y => `${fr(y, 2)} m/s`, onChange:updateParametres});
+const pB = slider('sB', 'vB', [0, 1.2], {init:0.3, format:y => `${fr(y, 2)} m`, onChange:updateParametres});
+const pE = slider('sE', 'vE', [0, 1], {init:1, format:y => fr(y, 2), onChange:updateParametres});
+const pR = slider('sR', 'vR', [0.1, 1], {init:0.5, format:y => `${Math.round(100 * y)} %`, onChange:() => {}});
+
+function updateParametres() {
+  S.m = [pM1.value, pM2.value]; S.v1 = pV1.value; S.v2 = pV2.value; S.b = pB.value; S.e = pE.value;
+  S.r = S.m.map(m => 0.3 * Math.cbrt(m)); // Rayon des sphères (même masse volumique)
+  $('typeChoc').textContent = S.e >= 0.999 ? 'Choc élastique (Ec conservée)' : S.e <= 0.001 ? 'Choc parfaitement inélastique' : "Choc inélastique (perte d'Ec)";
+  for (let i = 0; i < 2; i++) { spheres[i].scale.setScalar(S.r[i]); contours[i].scale.set(S.r[i], 1, S.r[i]); }
+  ligne1.position.z = -S.b;
+  const c = coteGeo.attributes.position.array; c[0] = c[3] = XLIM[0] + 0.25; c[2] = 0; c[5] = -S.b; c[1] = c[4] = 0.01; coteGeo.attributes.position.needsUpdate = true;
+  cote.visible = S.b > 0.02;
+  initPlot();
+}
+
+function initPlot() {
+  S.t = 0; S.fini = false; S.chocFait = false; S.tChoc = null; S.posChoc = null;
+  conditionsInitiales();
+  const q = quantites();
+  S.p0 = q.p.map(v => [...v]); S.P0 = [...q.P]; S.Ec0 = q.Et;
+  S.hist = {t:[0], px:[q.P[0]], py:[q.P[1]], ec:[q.Et]};
+  S.Lp = Math.max(1.2 * (Math.hypot(...q.p[0]) + Math.hypot(...q.p[1])), 0.5);
+  S.tmax = Math.max(2.5 * S.tChocPrevu, 2);
+  for (const tr of traces) videTrace(tr);
+  videTrace(traceGst);
+  for (const co of contours) co.visible = false;
+  $('titre').innerHTML = `<b>Choc en deux dimensions</b> &nbsp;(bleu : m₁, rose : m₂, flèches : ${vec('p')} = m${vec('v')}, jaune : centre de masse G et ${vec('p')}<sub>tot</sub>)`;
+  drawState();
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+function enregistre() {
+  const q = quantites();
+  S.hist.t.push(S.t); S.hist.px.push(q.P[0]); S.hist.py.push(q.P[1]); S.hist.ec.push(q.Et);
+}
+
+function drawState() {
+  const q = quantites(), G = centreMasse();
+
+  // Vue 3D
+  for (let i = 0; i < 2; i++) {
+    const [x, y] = S.pos[i];
+    spheres[i].position.copy(v3(x, y, S.r[i]));
+    ajoutePoint(traces[i], x, y, 0.01);
+    placeFleche(fleches[i], x, y, S.r[i], q.p[i][0], q.p[i][1], ECHELLE_P);
+    if (S.chocFait) { contours[i].position.set(S.posChoc[i][0], 0, -S.posChoc[i][1]); contours[i].visible = true; }
+  }
+  marqueG.position.copy(v3(G[0], G[1], 0.11));
+  ajoutePoint(traceGst, G[0], G[1], 0.012);
+  traceG.computeLineDistances();
+  placeFleche(flecheP, G[0], G[1], 0.11, q.P[0], q.P[1], ECHELLE_P);
+
+  const etat = S.fini ? "terminé : une particule a quitté l'écran" : S.chocFait ? 'après le choc' : 'avant le choc';
+  $('temps').textContent = `t = ${fr(S.t, 2)} s  |  ${etat}`;
+
+  // Grandeurs calculées
+  const ratio = S.Ec0 > 0 ? q.Et / S.Ec0 : 1;
+  $('l1').innerHTML = `${vec('p', '₁')} = (${f2(q.p[0][0])} ; ${f2(q.p[0][1])}) kg·m/s`;
+  $('l2').innerHTML = `${vec('p', '₂')} = (${f2(q.p[1][0])} ; ${f2(q.p[1][1])}) kg·m/s`;
+  $('l3').innerHTML = `${vec('p')}<sub>tot</sub> = (${f2(q.P[0])} ; ${f2(q.P[1])}) kg·m/s   (avant : (${f2(S.P0[0])} ; ${f2(S.P0[1])}))`;
+  $('l4').innerHTML = `E<sub>c,tot</sub> = ${f2(q.Et)} J   (${fr(100 * ratio, 1)} % de la valeur initiale)`;
+  const R = S.r[0] + S.r[1];
+  if (S.chocFait) {
+    const mob = S.vel.map(v => Math.hypot(...v) > 1e-9), txt = [];
+    for (let i = 0; i < 2; i++) txt.push(mob[i] ? `direction de ${vec('v', '₁₂'[i])} : ${fr(Math.atan2(S.vel[i][1], S.vel[i][0]) * 180 / Math.PI, 1)}°` : `m${'₁₂'[i]} immobile`);
+    if (mob[0] && mob[1]) {
+      const c = (S.vel[0][0] * S.vel[1][0] + S.vel[0][1] * S.vel[1][1]) / (Math.hypot(...S.vel[0]) * Math.hypot(...S.vel[1]));
+      txt.push(`angle entre ${vec('v', '₁')} et ${vec('v', '₂')} : ${fr(Math.acos(Math.max(-1, Math.min(1, c))) * 180 / Math.PI, 1)}°`);
+    }
+    $('l5').innerHTML = "Après le choc (angles depuis l'axe x) : " + txt.join(',  ');
+  } else if (S.b >= R) {
+    $('l5').textContent = `b ≥ r₁ + r₂ = ${f2(R)} m : les particules ne se touchent pas.`;
+  } else {
+    $('l5').textContent = `Choc possible : b < r₁ + r₂ = ${f2(R)} m`;
+  }
+  $('info').innerHTML = `Pendant le choc, seules des forces intérieures agissent : ${vec('p')}<sub>tot</sub> est conservée et le centre de masse G garde un mouvement rectiligne uniforme. E<sub>c,tot</sub> n'est conservée que si le choc est élastique (e = 1).`;
+
+  // Échelles des graphes élargies si nécessaire
+  const s = Math.hypot(...q.p[0]) + Math.hypot(...q.p[1]);
+  if (s > S.Lp) S.Lp = 1.2 * s;
+  if (S.t > S.tmax) S.tmax = 1.5 * S.t;
+
+  drawGraphes();
+}
+
+// Graduations « rondes » (pas de 1, 2 ou 5 × 10^k) entre a et b
+function graduations(a, b, n = 5) {
+  const brut = (b - a) / n, p = 10 ** Math.floor(Math.log10(brut)), m = brut / p;
+  const pas = (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * p, out = [];
+  for (let v = Math.ceil(a / pas) * pas; v <= b + 1e-9; v += pas) out.push(Math.round(v / pas) * pas);
+  return out.map(v => Math.abs(v) < 1e-12 ? 0 : +v.toPrecision(6));
+}
+
+// Flèche dans un canvas 2D, de (x0, y0) à (x1, y1) en coordonnées physiques
+function fleche2D(g, X, Y, x0, y0, x1, y1, color, lw, alpha = 1) {
+  const a = [X(x0), Y(y0)], b = [X(x1), Y(y1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  if (L < 2) return;
+  const u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], h = Math.min(6 + 2 * lw, 0.5 * L), w = 0.5 * h;
+  g.save(); g.globalAlpha = alpha; g.strokeStyle = g.fillStyle = color; g.lineWidth = lw; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(...a); g.lineTo(b[0] - u[0] * h, b[1] - u[1] * h); g.stroke();
+  g.beginPath(); g.moveTo(...b); g.lineTo(b[0] - u[0] * h - u[1] * w, b[1] - u[1] * h + u[0] * w); g.lineTo(b[0] - u[0] * h + u[1] * w, b[1] - u[1] * h - u[0] * w); g.closePath(); g.fill();
+  g.restore();
+}
+
+function drawGraphes() {
+  const q = quantites();
+
+  // --- Construction de p_tot = p1 + p2 (même échelle sur les deux axes) ---
+  {
+    const [, W, H] = fitCanvas($('cP'));
+    const L = S.Lp, ratio = Math.max((W - 52 - 14) / Math.max(H - 12 - 34, 1), 0.2);
+    const o = plot2D($('cP'), {xlim:[-L * ratio, L * ratio], ylim:[-L, L], xticks:graduations(-L * ratio, L * ratio), yticks:graduations(-L, L),
+      xlabel:'Composante selon x (kg·m/s)', ylabel:'Composante selon y (kg·m/s)'});
+    const {g, X, Y} = o;
+    g.strokeStyle = 'rgba(255,255,255,.5)'; g.lineWidth = 1; g.beginPath(); g.moveTo(X(0), Y(L)); g.lineTo(X(0), Y(-L)); g.stroke();
+    // Avant le choc (transparence)
+    fleche2D(g, X, Y, 0, 0, S.p0[0][0], S.p0[0][1], COL.bleu, 3, 0.25);
+    fleche2D(g, X, Y, S.p0[0][0], S.p0[0][1], S.P0[0], S.P0[1], COL.rose, 3, 0.25);
+    // Instant présent : p1 depuis l'origine, p2 au bout de p1, p_tot de l'origine au bout de p2
+    fleche2D(g, X, Y, 0, 0, q.P[0], q.P[1], COL.jaune, 5);
+    fleche2D(g, X, Y, 0, 0, q.p[0][0], q.p[0][1], COL.bleu, 3);
+    fleche2D(g, X, Y, q.p[0][0], q.p[0][1], q.P[0], q.P[1], COL.rose, 3);
+    // Légende
+    g.font = '13px "Source Sans 3", sans-serif'; g.textAlign = 'left';
+    [['p₁', COL.bleu, 1], ['p₂', COL.rose, 1], ['ptot = p₁ + p₂', COL.jaune, 1], ['avant le choc', COL.ink, 0.3]].forEach(([t, c, a], k) => {
+      const lx = 60, ly = 26 + 17 * k; g.globalAlpha = a; g.strokeStyle = c; g.lineWidth = 3; g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 20, ly - 4); g.stroke();
+      g.globalAlpha = 1; g.fillStyle = COL.ink; g.fillText(t, lx + 26, ly);
+    });
+  }
+
+  // --- Énergies cinétiques (barres ; la barre totale est empilée Ec1 + Ec2) ---
+  {
+    const Emax = Math.max(S.Ec0, 0.1);
+    const {g, X, Y} = plot2D($('cE'), {xlim:[0, 4], ylim:[0, 1.25 * Emax], yticks:graduations(0, 1.2 * Emax, 4), ylabel:'Énergie cinétique (J)', zero:false});
+    const barre = (x, y0, h, c, a = 1) => { g.globalAlpha = a; g.fillStyle = c; g.fillRect(X(x - 0.35), Y(y0 + h), X(x + 0.35) - X(x - 0.35), Y(y0) - Y(y0 + h)); g.globalAlpha = 1; };
+    barre(1, 0, q.Ec[0], COL.bleu);
+    barre(2, 0, q.Ec[1], COL.rose);
+    barre(3, 0, q.Ec[0], COL.bleu, 0.7);
+    barre(3, q.Ec[0], q.Ec[1], COL.rose, 0.7);
+    g.strokeStyle = COL.ink; g.lineWidth = 1.5; g.setLineDash([6, 4]); g.beginPath(); g.moveTo(X(2.55), Y(S.Ec0)); g.lineTo(X(3.45), Y(S.Ec0)); g.stroke(); g.setLineDash([]);
+    g.font = '13px "Source Sans 3", sans-serif'; g.fillStyle = COL.ink; g.textAlign = 'right'; g.fillText('Ec,0', X(2.5), Y(S.Ec0) + 4);
+    g.textAlign = 'center';
+    ['Ec,1', 'Ec,2', 'Ec,tot'].forEach((t, k) => g.fillText(t, X(k + 1), Y(0) + 16));
+    g.fillStyle = COL.jaune; g.fillText(`${fr(100 * (S.Ec0 > 0 ? q.Et / S.Ec0 : 1), 1)} %`, X(3), Y(1.18 * Emax) + 4);
+  }
+
+  // --- Évolution temporelle de p_tot et de Ec_tot ---
+  const vl = S.tChoc !== null ? [{x:S.tChoc}] : [];
+  const xt = graduations(0, S.tmax, 6);
+  plot2D($('cT1'), {xlim:[0, S.tmax], ylim:[-S.Lp, S.Lp], xticks:xt, yticks:graduations(-S.Lp, S.Lp, 4), ylabel:'p (kg·m/s)',
+    series:[{x:S.hist.t, y:S.hist.px, color:COL.bleu, label:'ptot,x'}, {x:S.hist.t, y:S.hist.py, color:COL.rose, label:'ptot,y'}], vlines:vl});
+  const Emax = Math.max(S.Ec0, 0.1);
+  plot2D($('cT2'), {xlim:[0, S.tmax], ylim:[0, 1.25 * Emax], xticks:xt, yticks:graduations(0, 1.2 * Emax, 3), xlabel:'Temps t (s)', ylabel:'Ec (J)', zero:false,
+    series:[{x:S.hist.t, y:S.hist.ec, color:COL.vert, label:'Ec,tot'}], vlines:vl});
+}
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+bStart.addEventListener('click', () => { if (S.fini) initPlot(); S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', () => { S.running = false; bStart.classList.remove('on'); });
+$('bInit').addEventListener('click', initPlot);
+$('bCam').addEventListener('click', V.reset);
+
+const ro = new ResizeObserver(() => { V.resize(); drawGraphes(); });
+for (const id of ['v3d', 'vP', 'vE', 'vT1', 'vT2']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running && !S.fini) {
+    avancer(dt * pR.value);   // Facteur de vitesse d'animation (ralenti)
+    enregistre();
+    if (horsEcran()) { S.fini = true; S.running = false; bStart.classList.remove('on'); } // Arrêt lorsqu'une particule a quitté l'écran
+    drawState();
+  }
+  V.render();
+  requestAnimationFrame(loop);
+}
+updateParametres();
+V.resize();
+requestAnimationFrame(loop);
+
+}
+</script>
+</body>
+</html>

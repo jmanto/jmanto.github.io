@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cinématique – Clothoïde, courbe de raccordement</title>
+<meta name="claude:search" content="Raccordement d'une route droite à un virage circulaire : raccord direct (saut de courbure, d'accélération normale et jerk infini) comparé à une clothoïde (courbure proportionnelle à l'abscisse curviligne, accélération normale en rampe, jerk constant v³/(RL)). Voitures en 3D avec caméra embarquée, volant, cercle osculateur, spirale de Cornu, longueur minimale de clothoïde.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     CANEVAS DES SIMULATIONS WEB (three.js) — Jean-Marie Antonietti, 2026
+     Cinématique : clothoïde comme courbe de raccordement routière.
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+
+/* ---------- [À ADAPTER] Règles propres à cette simulation ---------- */
+input[type=checkbox]{accent-color:var(--acc);width:17px;height:17px;flex:none;cursor:pointer}
+.chk{display:flex;align-items:center;gap:8px;margin-bottom:6px;cursor:pointer}
+.chk .pastille{width:14px;height:3px;border-radius:2px;flex:none}
+.calc .msg{color:var(--jaune)}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres ---------- -->
+  <aside class="box">
+    <h1>Clothoïde : raccordement d'un virage</h1>
+    <div class="row">
+      <label for="selM">Tracé</label>
+      <select id="selM">
+        <option value="comp">Comparer les deux tracés</option>
+        <option value="clo">Avec clothoïdes</option>
+        <option value="dir">Raccord direct droite → cercle</option>
+      </select>
+    </div>
+    <div class="row">
+      <label for="selVit">Vitesse de lecture</label>
+      <select id="selVit"><option value="1">temps réel</option><option value="2">accéléré × 2</option><option value="4">accéléré × 4</option></select>
+    </div>
+    <div class="row"><div class="lab"><label for="sR">Rayon du virage R</label><span class="val" id="vR"></span></div><input type="range" id="sR" min="0" max="200" step="1"></div>
+    <div class="row"><div class="lab"><label for="sL">Longueur de la clothoïde L</label><span class="val" id="vL"></span></div><input type="range" id="sL" min="0" max="200" step="1"></div>
+    <div class="row"><div class="lab"><label for="sTh">Angle du virage</label><span class="val" id="vTh"></span></div><input type="range" id="sTh" min="0" max="200" step="1"></div>
+    <div class="row"><div class="lab"><label for="sV">Vitesse de la voiture</label><span class="val" id="vV"></span></div><input type="range" id="sV" min="0" max="200" step="1"></div>
+
+    <h2>Affichage</h2>
+    <label class="chk"><input type="checkbox" id="cOsc" checked><span class="pastille" style="background:var(--jaune)"></span>Cercle osculateur</label>
+    <label class="chk"><input type="checkbox" id="cCornu"><span class="pastille" style="background:var(--vert);opacity:.6"></span>Prolonger la clothoïde (spirale de Cornu)</label>
+    <label class="chk"><input type="checkbox" id="cCam"><span class="pastille" style="background:var(--ink)"></span>Caméra embarquée</label>
+
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <button id="bCam">Vue initiale de la caméra</button>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p><p id="l5"></p><p id="l6"></p><p id="l7" class="msg"></p></div>
+    <p class="hint">Vue 3D : glisser pour tourner, molette pour zoomer, clic droit pour déplacer. Sur la clothoïde, la courbure croît proportionnellement à la distance parcourue : κ = s/(RL). À vitesse constante, le conducteur tourne le volant à vitesse constante et l'accélération normale aₙ = v²κ augmente linéairement.</p>
+  </aside>
+
+  <main class="box res" style="--rows:minmax(300px,1.8fr) minmax(170px,1fr);--rows-m:auto auto">
+    <div class="multi" style="--cols:1.1fr 1fr">
+      <div class="fig" id="v3d"><div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+      <div class="fig" id="vG1"><canvas id="cG1"></canvas><div class="cap"><span id="titreT"></span><span class="val" id="capT"></span></div></div>
+    </div>
+    <div class="multi" style="--cols:1fr 1fr 0.75fr">
+      <div class="fig" id="vG2"><canvas id="cG2"></canvas><div class="cap"><span><b>Accélération normale aₙ = v²κ</b></span></div></div>
+      <div class="fig" id="vG3"><canvas id="cG3"></canvas><div class="cap"><span><b>Jerk j = daₙ/dt</b></span></div></div>
+      <div class="fig" id="vG4"><canvas id="cG4"></canvas><div class="cap"><span><b>Volant</b></span></div></div>
+    </div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// (plot2D avec les options rétrocompatibles mt, xfmt, yfmt et marqueurs, comme dans Cinematique-Mesure-g)
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');
+const fr = (x, d) => x.toFixed(d).replace('.', ',');
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1;
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = opt.mt ?? 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const defFmt = t => fr(t, Number.isInteger(t) ? 0 : 1), xf = opt.xfmt || defFmt, yf = opt.yfmt || defFmt;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(xf(t), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(yf(t), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    if (s.line !== false) {
+      g.strokeStyle = s.color; g.lineWidth = s.lw || 2; g.setLineDash(s.dash || []); g.beginPath();
+      s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+    }
+    if (s.marker) {
+      g.setLineDash([]); const r = s.r || 4;
+      s.x.forEach((x, i) => { g.beginPath(); g.arc(X(x), Y(s.y[i]), r, 0, 2 * Math.PI);
+        if (s.marker === 'oh') { g.strokeStyle = s.color; g.lineWidth = 1.5; g.stroke(); } else { g.fillStyle = s.color; g.fill(); } });
+    }
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label && s.x.length)) {
+    const lx = W - mr - 150;
+    if (s.marker && s.line === false) { g.beginPath(); g.arc(lx + 11, ly - 4, s.r || 4, 0, 2 * Math.PI);
+      if (s.marker === 'oh') { g.strokeStyle = s.color; g.lineWidth = 1.5; g.stroke(); } else { g.fillStyle = s.color; g.fill(); } }
+    else { g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke(); g.setLineDash([]); }
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H, ml, mr, mt, mb};
+}
+
+function scene3D(container, {cam, target, fov = 34, fovNarrow = 58}) {
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0x171a1e);
+  container.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(fov, 2, 0.1, 100);
+  const C0 = new THREE.Vector3(...cam), T0 = new THREE.Vector3(...target);
+  camera.position.copy(C0); camera.lookAt(T0);
+  let controls = null;
+  if (THREE.OrbitControls) { controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.copy(T0); controls.enableDamping = true; }
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(-2, 4, 5); scene.add(dl);
+  const resize = () => { const w = container.clientWidth, h = container.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.fov = w / h < 1.4 ? fovNarrow : fov; camera.updateProjectionMatrix(); };
+  const reset = () => { camera.position.copy(C0); if (controls) controls.target.copy(T0); camera.lookAt(T0); };
+  return {renderer, scene, camera, controls, resize, reset, render(){ if (controls) controls.update(); renderer.render(scene, camera); }};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et géométrie des tracés
+// =====================================================================================
+const EMPATT = 2.7, DEMULT = 16;    // m, empattement ; démultiplication de la direction
+const J_CONF = 0.6;                 // m/s³, ordre de grandeur du critère de confort
+const N_ROUTE = 5000;
+const C_CLO = '#64b5f6', C_DIR = '#ffb74d';
+const S = {t:0, running:false, mode:'comp', routes:{}};
+
+// Profil de courbure κ(s) d'un tracé : sections [longueur, κ début, κ fin]
+function courbe(type) {             // sections de la partie courbe seule
+  const R = pR.value, Th = pTh.value * Math.PI / 180, L = Math.min(pL.value, R * Th);
+  return type === 'dir' ? [[R * Th, 1 / R, 1 / R, 'arc']] : [[L, 0, 1 / R, 'clothoïde'], [R * Th - L, 1 / R, 1 / R, 'arc'], [L, 1 / R, 0, 'clothoïde']];
+}
+// Longueur de tangente : distance du début de la courbe au sommet (intersection des deux alignements droits)
+function tangente(type) {
+  const sec = courbe(type).filter(q => q[0] > 1e-9), n = 4000, tot = sec.reduce((a, q) => a + q[0], 0), ds = tot / n;
+  let x = 0, y = 0, th = 0, s0 = 0, j = 0;
+  for (let i = 0; i < n; i++) {
+    const s = (i + 0.5) * ds; while (s > s0 + sec[j][0] && j < sec.length - 1) { s0 += sec[j][0]; j++; }
+    const q = sec[j], k = q[1] + (q[2] - q[1]) * (s - s0) / q[0]; th += k * ds / 2; x += Math.cos(th) * ds; y += Math.sin(th) * ds; th += k * ds / 2;
+  }
+  return x - y / Math.tan(pTh.value * Math.PI / 180);
+}
+// Profil de courbure κ(s) d'un tracé : sections [longueur, κ début, κ fin] ; les deux tracés partagent les mêmes alignements droits
+function sections(type) {
+  const Tm = Math.max(tangente('clo'), tangente('dir')), Ld = Math.max(0.8 * pR.value, 60) + Tm - tangente(type);
+  return [[Ld, 0, 0, 'droite'], ...courbe(type), [Ld, 0, 0, 'droite']];
+}
+// Intégration : θ = ∫κ ds, (x, y) = ∫(cos θ, sin θ) ds
+function construireRoute(type) {
+  const sec = sections(type).filter(q => q[0] > 1e-9), Ltot = sec.reduce((a, q) => a + q[0], 0), ds = Ltot / (N_ROUTE - 1);
+  const kap = s => { let s0 = 0; for (const q of sec) { if (s <= s0 + q[0] || q === sec[sec.length - 1]) { const f = Math.min(Math.max((s - s0) / q[0], 0), 1); return [q[1] + (q[2] - q[1]) * f, (q[2] - q[1]) / q[0], q[3]]; } s0 += q[0]; } };
+  const X = new Float64Array(N_ROUTE), Y = new Float64Array(N_ROUTE), TH = new Float64Array(N_ROUTE), K = new Float64Array(N_ROUTE), SEC = [];
+  for (let i = 0; i < N_ROUTE; i++) {
+    const [k, , nom] = kap(i * ds); K[i] = k; SEC.push(nom);
+    if (i) { TH[i] = TH[i - 1] + 0.5 * (K[i] + K[i - 1]) * ds; const tm = 0.5 * (TH[i] + TH[i - 1]); X[i] = X[i - 1] + Math.cos(tm) * ds; Y[i] = Y[i - 1] + Math.sin(tm) * ds; }
+  }
+  let s0 = 0; const bornes = sec.map(q => { const b = [s0, s0 + q[0], q[3]]; s0 += q[0]; return b; });
+  return {type, sec, bornes, Ltot, ds, X, Y, TH, K, SEC, kap, couleur:type === 'dir' ? C_DIR : C_CLO};
+}
+function surRoute(r, s) {            // position, cap et courbure à l'abscisse s
+  const f = Math.min(Math.max(s / r.ds, 0), N_ROUTE - 1), i = Math.min(Math.floor(f), N_ROUTE - 2), u = f - i;
+  const [k, dk, nom] = r.kap(Math.min(s, r.Ltot));
+  return {x:r.X[i] + (r.X[i + 1] - r.X[i]) * u, y:r.Y[i] + (r.Y[i + 1] - r.Y[i]) * u, th:r.TH[i] + (r.TH[i + 1] - r.TH[i]) * u, k, dk, nom};
+}
+const vms = () => pV.value / 3.6;
+const volant = k => DEMULT * Math.atan(EMPATT * k) * 180 / Math.PI;   // angle du volant (°)
+const actives = () => S.mode === 'comp' ? [S.routes.clo, S.routes.dir] : [S.routes[S.mode]];
+function axe(lo, hi, n = 4) {
+  if (hi - lo < 1e-9) { lo -= 1; hi += 1; }
+  const brut = (hi - lo) / n, p = 10 ** Math.floor(Math.log10(brut)), r = brut / p;
+  const pas = Number(((r <= 1 ? 1 : r <= 2 ? 2 : r <= 2.5 ? 2.5 : r <= 5 ? 5 : 10) * p).toPrecision(6));
+  const dec = (String(pas).split('.')[1] || '').length, k0 = Math.floor(lo / pas + 1e-9), k1 = Math.ceil(hi / pas - 1e-9);
+  const ticks = []; for (let k = k0; k <= k1; k++) ticks.push(Number((k * pas).toFixed(dec)));
+  return {lim:[k0 * pas, k1 * pas], ticks, pas, fmt:t => fr(t, dec).replace('-', '−')};
+}
+const f2 = x => fr(Math.abs(x) < 0.005 ? 0 : x, 2).replace('-', '−');
+
+// =====================================================================================
+// [À ADAPTER] Scène 3D : routes, voitures, cercle osculateur
+// =====================================================================================
+const V = scene3D($('v3d'), {cam:[0, 13, 9.5], target:[0, 0, 0.3], fov:38, fovNarrow:60});
+const sol = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshStandardMaterial({color:0x1f2a22, roughness:1}));
+sol.rotation.x = -Math.PI / 2; sol.position.y = -0.01; V.scene.add(sol);
+const E3 = {k:1, cx:0, cy:0};
+const P3 = (x, y, h = 0) => new THREE.Vector3((x - E3.cx) * E3.k, h, -(y - E3.cy) * E3.k);
+let objRoutes = [];
+function voiture(color) {
+  const g = new THREE.Group(), m = new THREE.MeshStandardMaterial({color, roughness:0.4});
+  const caisse = new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.8, 1.8), m); caisse.position.y = 0.6; g.add(caisse);
+  const toit = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.6, 1.6), m); toit.position.set(-0.3, 1.3, 0); g.add(toit);
+  const rm = new THREE.MeshStandardMaterial({color:0x222222});
+  for (const [dx, dz] of [[1.35, 0.9], [1.35, -0.9], [-1.35, 0.9], [-1.35, -0.9]]) { const r = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.25, 16), rm); r.rotation.x = Math.PI / 2; r.position.set(dx, 0.35, dz); g.add(r); }
+  V.scene.add(g); return g;
+}
+const autos = {clo:voiture(0x448aff), dir:voiture(0xff9800)};
+const NC = 128, oscGeo = new THREE.BufferGeometry(), oscPos = new Float32Array(3 * NC);
+for (let i = 0; i < NC; i++) { oscPos[3 * i] = Math.cos(2 * Math.PI * i / NC); oscPos[3 * i + 2] = Math.sin(2 * Math.PI * i / NC); }
+oscGeo.setAttribute('position', new THREE.BufferAttribute(oscPos, 3));
+const oscs = {clo:new THREE.LineLoop(oscGeo, new THREE.LineBasicMaterial({color:0xffd54f})), dir:new THREE.LineLoop(oscGeo, new THREE.LineBasicMaterial({color:0xffd54f, transparent:true, opacity:0.5}))};
+for (const o of Object.values(oscs)) { o.position.y = 0.02; V.scene.add(o); }
+
+function construireScene() {
+  for (const o of objRoutes) { o.geometry.dispose(); V.scene.remove(o); } objRoutes = [];
+  let xa = Infinity, xb = -Infinity, ya = Infinity, yb = -Infinity;
+  for (const r of actives()) for (let i = 0; i < N_ROUTE; i += 10) { xa = Math.min(xa, r.X[i]); xb = Math.max(xb, r.X[i]); ya = Math.min(ya, r.Y[i]); yb = Math.max(yb, r.Y[i]); }
+  S.bbox = [xa, xb, ya, yb];
+  E3.cx = (xa + xb) / 2; E3.cy = (ya + yb) / 2; E3.k = 9 / Math.max(xb - xa, yb - ya);
+  const ech = Math.max(E3.k * 2.2, 0.012);              // voitures légèrement agrandies dans la vue d'ensemble
+  for (const a of Object.values(autos)) a.userData.ech = ech;
+  actives().forEach((r, j) => {
+    const pos = [], ind = [], w = 3.5, n = 800;
+    for (let i = 0; i <= n; i++) {
+      const q = Math.round(i * (N_ROUTE - 1) / n), nx = -Math.sin(r.TH[q]), ny = Math.cos(r.TH[q]);
+      const a = P3(r.X[q] + nx * w, r.Y[q] + ny * w, 0.002 + 0.002 * j), b = P3(r.X[q] - nx * w, r.Y[q] - ny * w, 0.002 + 0.002 * j);
+      pos.push(a.x, a.y, a.z, b.x, b.y, b.z);
+      if (i) ind.push(2 * i - 2, 2 * i - 1, 2 * i, 2 * i - 1, 2 * i + 1, 2 * i);
+    }
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(ind); geo.computeVertexNormals();
+    const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({color:0x4b525c, roughness:0.9, side:THREE.DoubleSide})); V.scene.add(m); objRoutes.push(m);
+    const lp = []; for (let i = 0; i < N_ROUTE; i += 5) { const p = P3(r.X[i], r.Y[i], 0.01 + 0.002 * j); lp.push(p.x, p.y, p.z); }
+    const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3));
+    const l = new THREE.Line(lg, new THREE.LineBasicMaterial({color:new THREE.Color(r.couleur)})); V.scene.add(l); objRoutes.push(l);
+  });
+  autos.clo.visible = S.mode !== 'dir'; autos.dir.visible = S.mode !== 'clo';
+}
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+const pR = slider('sR', 'vR', [30, 300], {log:true, init:100, format:y => `${fr(y, 0)} m`, onChange:updateParametres});
+const pL = slider('sL', 'vL', [10, 250], {log:true, init:80, format:y => `${fr(y, 0)} m`, onChange:updateParametres});
+const pTh = slider('sTh', 'vTh', [30, 150], {init:90, format:y => `${fr(y, 0)}°`, onChange:updateParametres});
+const pV = slider('sV', 'vV', [30, 130], {init:60, format:y => `${fr(y, 0)} km/h`, onChange:updateParametres});
+
+function updateParametres() {
+  S.mode = $('selM').value;
+  S.routes = {clo:construireRoute('clo'), dir:construireRoute('dir')};
+  S.tFin = Math.max(...actives().map(r => r.Ltot)) / vms();
+  construireScene(); calculsFixes(); initPlot();
+}
+function initPlot() {
+  S.t = 0;
+  $('titre').innerHTML = S.mode === 'comp' ? '<b>Deux tracés</b> &nbsp;(bleu : avec clothoïdes, orange : raccord direct)' : '<b>Tracé routier</b>';
+  $('titreT').innerHTML = '<b>Vue de dessus</b> &nbsp;(vert : clothoïde, jaune : arc de cercle)';
+  drawState();
+}
+function calculsFixes() {
+  const R = pR.value, Th = pTh.value * Math.PI / 180, L = Math.min(pL.value, R * Th), v = vms();
+  $('l1').textContent = `v = ${fr(pV.value, 0)} km/h = ${f2(v)} m/s`;
+  $('l2').textContent = `Dans le virage : aₙ = v²/R = ${f2(v * v / R)} m/s² (${f2(v * v / R / 9.81)} g)`;
+  $('l3').textContent = `Clothoïde : A = √(RL) = ${fr(Math.sqrt(R * L), 1)} m ; ripage ΔR ≈ L²/(24R) = ${f2(L * L / (24 * R))} m`;
+  $('l4').textContent = `Jerk dans la clothoïde : j = v³/(RL) = ${f2(v ** 3 / (R * L))} m/s³`;
+  $('l5').textContent = `Longueur pour j = ${fr(J_CONF, 1)} m/s³ : L = v³/(jR) = ${fr(v ** 3 / (J_CONF * R), 0)} m`;
+  $('l6').textContent = `Volant dans le virage : ${fr(volant(1 / R), 0)}°` + (L < pL.value - 1e-9 ? ' (L limitée par l\'angle du virage)' : '');
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+function drawState() {
+  const s = vms() * S.t, osc = $('cOsc').checked;
+  S.etats = {};
+  for (const r of actives()) {
+    const e = surRoute(r, s); S.etats[r.type] = e;
+    const a = autos[r.type]; a.position.copy(P3(e.x, e.y)); a.rotation.y = e.th; a.scale.setScalar($('cCam').checked ? E3.k : a.userData.ech);
+    const o = oscs[r.type]; o.visible = osc && e.k > 1e-6;
+    if (o.visible) { const rho = 1 / e.k, cx = e.x - Math.sin(e.th) * rho, cy = e.y + Math.cos(e.th) * rho, c = P3(cx, cy, 0.02); o.position.copy(c); o.scale.set(rho * E3.k, 1, rho * E3.k); }
+  }
+  for (const t of ['clo', 'dir']) if (!S.etats[t]) oscs[t].visible = false;
+  if ($('cCam').checked) {                         // caméra embarquée derrière la voiture principale
+    const e = S.etats[S.mode === 'dir' ? 'dir' : 'clo'], c = Math.cos(e.th), sn = Math.sin(e.th);
+    const pos = P3(e.x - 16 * c, e.y - 16 * sn, 6 * E3.k), cible = P3(e.x + 25 * c, e.y + 25 * sn, 0);
+    V.camera.position.copy(pos); V.camera.lookAt(cible); if (V.controls) { V.controls.target.copy(cible); V.controls.enabled = false; }
+  }
+  const e = S.etats[S.mode === 'dir' ? 'dir' : 'clo'], v = vms();
+  $('temps').textContent = `t = ${fr(S.t, 1)} s  |  s = ${fr(s, 0)} m`;
+  $('capT').textContent = `${e.nom}  ·  ρ = ${e.k > 1e-6 ? fr(1 / e.k, 0) + ' m' : '∞'}`;
+  $('l7').textContent = e.nom === 'clothoïde' ? `Clothoïde : ρ = ${fr(1 / Math.max(e.k, 1e-9), 0)} m, aₙ augmente régulièrement.`
+    : e.nom === 'arc' ? `Arc de cercle : aₙ = ${f2(v * v * e.k)} m/s² constante.` : 'Ligne droite : aₙ = 0.';
+  drawGraphes();
+}
+
+// Repère orthonormé ajusté à un rectangle
+function plan(cv, [xa, xb, ya, yb]) {
+  const [g, W, H] = fitCanvas(cv), m = 22, mt = 28;
+  const mx = (xb - xa) * 0.08 + 10, my = (yb - ya) * 0.08 + 10; xa -= mx; xb += mx; ya -= my; yb += my;
+  const s = Math.min((W - 2 * m) / (xb - xa), (H - mt - m) / (yb - ya)), cx = W / 2, cy = mt + (H - mt - m) / 2;
+  const X = x => cx + (x - (xa + xb) / 2) * s, Y = y => cy - (y - (ya + yb) / 2) * s;
+  g.clearRect(0, 0, W, H);
+  const pas = axe(0, (xb - xa) / 4, 1).pas || 50;
+  g.strokeStyle = COL.grid; g.lineWidth = 1;
+  for (let x = Math.ceil(xa / pas) * pas; x <= xb; x += pas) { g.beginPath(); g.moveTo(X(x), mt); g.lineTo(X(x), H - m); g.stroke(); }
+  for (let y = Math.ceil(ya / pas) * pas; y <= yb; y += pas) { g.beginPath(); g.moveTo(m, Y(y)); g.lineTo(W - m, Y(y)); g.stroke(); }
+  g.font = '13px "Source Sans 3", sans-serif'; g.fillStyle = COL.mute; g.textAlign = 'left'; g.fillText(`grille : ${fr(pas, 0)} m`, m, H - 6);
+  g.save(); g.beginPath(); g.rect(0, mt - 4, W, H - mt + 4); g.clip();
+  return {g, X, Y, s, fin(){ g.restore(); }};
+}
+
+function drawGraphes() {
+  const v = vms(), R = pR.value, L = Math.min(pL.value, R * pTh.value * Math.PI / 180);
+  // --- Vue de dessus ---
+  const P = plan($('cG1'), S.bbox), g = P.g;
+  if ($('cCornu').checked && S.mode !== 'dir') {      // spirale de Cornu prolongeant la première clothoïde
+    const r = S.routes.clo, s0 = r.bornes[0][1], p0 = surRoute(r, s0), A2 = R * L;
+    let x = p0.x, y = p0.y, th = p0.th; const ds = 0.25, smax = 6 * Math.sqrt(A2);
+    g.strokeStyle = 'rgba(129,199,132,.45)'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(P.X(x), P.Y(y));
+    for (let s = 0; s < smax; s += ds) { const k = (s + ds / 2) / A2; th += k * ds; x += Math.cos(th - k * ds / 2) * ds; y += Math.sin(th - k * ds / 2) * ds; g.lineTo(P.X(x), P.Y(y)); }
+    g.stroke();
+  }
+  for (const r of actives()) {
+    const col = c => S.mode === 'comp' ? r.couleur : c === 'clothoïde' ? COL.vert : c === 'arc' ? COL.jaune : COL.mute;
+    let cur = null; g.lineWidth = S.mode === 'comp' ? 2.5 : 4;
+    for (let i = 0; i < N_ROUTE; i += 4) {
+      const c = col(r.SEC[i]);
+      if (c !== cur) { if (cur) g.stroke(); g.strokeStyle = c; g.beginPath(); if (i) g.moveTo(P.X(r.X[i - 4]), P.Y(r.Y[i - 4])); else g.moveTo(P.X(r.X[i]), P.Y(r.Y[i])); cur = c; }
+      g.lineTo(P.X(r.X[i]), P.Y(r.Y[i]));
+    }
+    g.lineTo(P.X(r.X[N_ROUTE - 1]), P.Y(r.Y[N_ROUTE - 1])); g.stroke();
+  }
+  for (const r of actives()) {
+    const e = S.etats[r.type]; if (!e) continue;
+    if ($('cOsc').checked && e.k > 1e-6) {
+      const rho = 1 / e.k, cx = e.x - Math.sin(e.th) * rho, cy = e.y + Math.cos(e.th) * rho;
+      g.strokeStyle = r.type === 'dir' && S.mode === 'comp' ? 'rgba(255,213,79,.5)' : COL.jaune; g.lineWidth = 1.2; g.setLineDash([5, 4]);
+      g.beginPath(); g.arc(P.X(cx), P.Y(cy), rho * P.s, 0, 2 * Math.PI); g.stroke(); g.setLineDash([]);
+    }
+    g.fillStyle = r.type === 'dir' ? '#ff9800' : '#448aff'; g.strokeStyle = '#fff'; g.lineWidth = 1.5;
+    g.beginPath(); g.arc(P.X(e.x), P.Y(e.y), 6, 0, 2 * Math.PI); g.fill(); g.stroke();
+  }
+  P.fin();
+
+  // --- Graphiques temporels ---
+  const tf = S.tFin, N = 600, axT = axe(0, tf, 5), seriesA = [], seriesJ = [], sauts = [];
+  for (const r of actives()) {
+    const ts = [], an = [], jk = [];
+    for (let i = 0; i <= N; i++) { const t = tf * i / N, s = v * t; if (s > r.Ltot) break; const [k, dk] = r.kap(s); ts.push(t); an.push(v * v * k); jk.push(v ** 3 * dk); }
+    const nom = r.type === 'dir' ? 'raccord direct' : 'clothoïde';
+    seriesA.push({x:ts, y:an, color:r.couleur, label:nom});
+    if (r.type === 'dir') { seriesJ.push({x:ts, y:ts.map(() => 0), color:r.couleur, label:nom}); for (const b of r.bornes.slice(0, -1)) sauts.push(b[1] / v); }
+    else seriesJ.push({x:ts, y:jk, color:r.couleur, label:nom});
+  }
+  const axA = axe(0, v * v / R * 1.2, 4);
+  const PA = plot2D($('cG2'), {xlim:axT.lim, xticks:axT.ticks, xfmt:axT.fmt, ylim:axA.lim, yticks:axA.ticks, yfmt:axA.fmt, mt:26, xlabel:'Temps t (s)', ylabel:'aₙ (m/s²)', series:seriesA, vlines:[{x:S.t}]});
+  for (const r of actives()) { const e = S.etats[r.type]; PA.g.fillStyle = COL.jaune; PA.g.beginPath(); PA.g.arc(PA.X(S.t), PA.Y(v * v * e.k), 4.5, 0, 2 * Math.PI); PA.g.fill(); }
+  const jc = S.mode !== 'dir' ? v ** 3 / (R * L) : J_CONF, axJ = axe(-Math.max(jc, J_CONF) * 1.4, Math.max(jc, J_CONF) * 1.4, 4);
+  const conf = [{x:axT.lim, y:[J_CONF, J_CONF], color:'rgba(154,163,173,.7)', dash:[4, 4], label:'confort ≈ 0,6'}, {x:axT.lim, y:[-J_CONF, -J_CONF], color:'rgba(154,163,173,.7)', dash:[4, 4]}];
+  const PJ = plot2D($('cG3'), {xlim:axT.lim, xticks:axT.ticks, xfmt:axT.fmt, ylim:axJ.lim, yticks:axJ.ticks, yfmt:axJ.fmt, mt:26, xlabel:'Temps t (s)', ylabel:'j (m/s³)', series:[...conf, ...seriesJ], vlines:[{x:S.t}]});
+  sauts.forEach((ts, j) => {                          // saut de aₙ : jerk infini (impulsion), vers le haut à l'entrée, vers le bas à la sortie
+    const x = PJ.X(ts), sg = j === 0 ? -1 : 1, y0 = PJ.Y(0), y1 = PJ.Y(axJ.lim[sg < 0 ? 1 : 0]) + (sg < 0 ? 4 : -4);
+    PJ.g.strokeStyle = C_DIR; PJ.g.fillStyle = C_DIR; PJ.g.lineWidth = 2.5; PJ.g.beginPath(); PJ.g.moveTo(x, y0); PJ.g.lineTo(x, y1); PJ.g.stroke();
+    PJ.g.beginPath(); PJ.g.moveTo(x, y1); PJ.g.lineTo(x - 5, y1 - 8 * sg); PJ.g.lineTo(x + 5, y1 - 8 * sg); PJ.g.closePath(); PJ.g.fill();
+    PJ.g.font = '600 13px "Source Sans 3", sans-serif'; PJ.g.textAlign = 'left'; PJ.g.fillText('∞', x + 6, y1 + (sg < 0 ? 12 : -2));
+  });
+
+  // --- Volant(s) ---
+  const [gv, W, H] = fitCanvas($('cG4')); gv.clearRect(0, 0, W, H);
+  const liste = actives(), n = liste.length, rv = Math.min(W / (2.6 * n), (H - 70) / 2.3);
+  liste.forEach((r, j) => {
+    const e = S.etats[r.type], ang = volant(e.k), cx = W * (j + 0.5) / n, cy = 30 + (H - 70) / 2 + 6;
+    gv.save(); gv.translate(cx, cy); gv.rotate(-ang * Math.PI / 180);
+    gv.strokeStyle = r.couleur; gv.lineWidth = Math.max(4, rv * 0.16); gv.beginPath(); gv.arc(0, 0, rv, 0, 2 * Math.PI); gv.stroke();
+    gv.lineWidth = Math.max(3, rv * 0.1);
+    for (const a of [Math.PI / 2, Math.PI * 7 / 6, -Math.PI / 6]) { gv.beginPath(); gv.moveTo(0, 0); gv.lineTo(rv * Math.cos(a), rv * Math.sin(a)); gv.stroke(); }
+    gv.fillStyle = COL.jaune; gv.fillRect(-4, -rv - gv.lineWidth, 8, gv.lineWidth * 1.6);   // repère du haut du volant
+    gv.fillStyle = r.couleur; gv.beginPath(); gv.arc(0, 0, rv * 0.22, 0, 2 * Math.PI); gv.fill();
+    gv.restore();
+    const vit = DEMULT * EMPATT * v * e.dk / (1 + (EMPATT * e.k) ** 2) * 180 / Math.PI;
+    gv.font = '600 14px "Source Sans 3", sans-serif'; gv.fillStyle = COL.ink; gv.textAlign = 'center';
+    gv.fillText(`${fr(ang, 0)}°`, cx, H - 26);
+    gv.font = '13px "Source Sans 3", sans-serif'; gv.fillStyle = COL.mute;
+    gv.fillText(r.type === 'dir' ? 'raccord direct' : `clothoïde · ${fr(Math.abs(vit), 0)} °/s`, cx, H - 8);
+  });
+}
+$('selM').addEventListener('change', updateParametres);
+for (const id of ['cOsc', 'cCornu']) $(id).addEventListener('change', drawState);
+$('cCam').addEventListener('change', () => { if (!$('cCam').checked) { V.reset(); if (V.controls) V.controls.enabled = true; } drawState(); });
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+function pause() { S.running = false; bStart.classList.remove('on'); }
+bStart.addEventListener('click', () => { if (S.t >= S.tFin - 1e-9) S.t = 0; S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', pause);
+$('bInit').addEventListener('click', () => { pause(); initPlot(); });
+$('bCam').addEventListener('click', () => { $('cCam').checked = false; if (V.controls) V.controls.enabled = true; V.reset(); });
+
+const ro = new ResizeObserver(() => { V.resize(); drawGraphes(); });
+for (const id of ['v3d', 'vG1', 'vG2', 'vG3', 'vG4']) ro.observe($(id));
+if (document.fonts) document.fonts.ready.then(() => drawGraphes());
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) { S.t += dt * +$('selVit').value; if (S.t >= S.tFin) { S.t = S.tFin; pause(); } drawState(); }
+  V.render();
+  requestAnimationFrame(loop);
+}
+updateParametres();
+V.resize();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

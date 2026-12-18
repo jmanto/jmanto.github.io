@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Oscillations – Modèle de Lotka-Volterra</title>
+<meta name="claude:search" content="Simulation du modèle proie-prédateur de Lotka-Volterra : populations en fonction du temps et diagramme de phase avec isoclines, champ de vecteurs et orbites fermées. Variantes avec croissance logistique des proies et prélèvement (pêche, principe de Volterra). On règle les quatre coefficients et le point de départ, aussi par un clic dans le diagramme de phase. Transcription de Oscillations-LotkaVolterra.pyw.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     OSCILLATIONS – MODÈLE DE LOTKA-VOLTERRA — Jean-Marie Antonietti, 2026
+     Version web de Oscillations-LotkaVolterra.pyw, construite sur Canevas-Simulation.html (sans 3D).
+     dx/dt = x (a − b y)   (proies)        dy/dt = y (c x − d)   (prédateurs)
+     Compléments : croissance logistique des proies (capacité K), prélèvement e sur les deux espèces.
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+/* Rangée de plusieurs figures côte à côte : colonnes réglées par --cols ; .col empile des figures dans une colonne */
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+/* Notation vectorielle : flèche dessinée au-dessus de la lettre (le caractère combinant U+20D7 s'affiche mal selon les polices) */
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Règles propres à cette simulation ---------- */
+#vPh{cursor:crosshair;touch-action:none}
+.row.off{opacity:.4}
+@media(max-width:900px){.multi #vPh{min-height:360px}.multi #vT{min-height:300px}}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres ---------- -->
+  <aside class="box">
+    <h1>Modèle de Lotka-Volterra</h1>
+    <div class="row">
+      <label for="selModele">Modèle</label>
+      <select id="selModele">
+        <option value="lv" selected>Lotka-Volterra classique</option>
+        <option value="log">Proies à croissance limitée (logistique)</option>
+      </select>
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sA">a : reproduction des proies</label><span class="val" id="vA"></span></div>
+      <input type="range" id="sA" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sB">b : prédation</label><span class="val" id="vB"></span></div>
+      <input type="range" id="sB" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sC">c : reproduction des prédateurs</label><span class="val" id="vC"></span></div>
+      <input type="range" id="sC" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sD">d : mortalité des prédateurs</label><span class="val" id="vD"></span></div>
+      <input type="range" id="sD" min="0" max="200" step="1">
+    </div>
+    <div class="row" id="rowK">
+      <div class="lab"><label for="sK">K : capacité du milieu (proies)</label><span class="val" id="vK"></span></div>
+      <input type="range" id="sK" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sE">e : prélèvement (pêche)</label><span class="val" id="vE"></span></div>
+      <input type="range" id="sE" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sX0">Proies initiales x₀</label><span class="val" id="vX0"></span></div>
+      <input type="range" id="sX0" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sY0">Prédateurs initiaux y₀</label><span class="val" id="vY0"></span></div>
+      <input type="range" id="sY0" min="0" max="200" step="1">
+    </div>
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p></div>
+    <p class="hint">Cliquer dans le diagramme de phase pour choisir le point de départ (x₀, y₀). Populations en unités arbitraires, temps en unités arbitraires (animation : 2 unités de temps par seconde, comme le .pyw).</p>
+  </aside>
+  <!-- ---------- Zone des résultats : populations en fonction du temps, diagramme de phase ---------- -->
+  <main class="box res" style="--rows:minmax(440px,1fr);--rows-m:auto">
+    <div class="multi" style="--cols:1.35fr 1fr">
+      <div class="fig" id="vT"><canvas id="cT"></canvas></div>
+      <div class="fig" id="vPh"><canvas id="cPh"></canvas><div class="cap"><span></span><span class="val" id="temps"></span></div></div>
+    </div>
+  </main>
+</div>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');          // équivalent de :.3g, virgule décimale
+const fr = (x, d) => x.toFixed(d).replace('.', ',');                            // nombre fixe de décimales
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);                     // slider → valeur (linéaire)
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+
+// Slider : relie un <input range>, son label de valeur et une grandeur physique
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+// Canvas 2D net quelle que soit la densité de l'écran
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+// Graphique 2D standard (équivalent d'un axe matplotlib avec le style apps.mplstyle)
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke();
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et modèle
+// =====================================================================================
+const H_INT = 0.002;          // pas d'intégration (Runge-Kutta 4)
+const VITESSE = 2;            // unités de temps par seconde (le .pyw avance de dt = 0,02 toutes les 10 ms)
+const T_FEN = 20;             // fenêtre du graphique temporel (N_MAX = 1000 × 0,02)
+const COL_X = COL.bleu, COL_Y = COL.vert;   // cs.bleu (proies), cs.vert (prédateurs)
+const S = {t:0, y:[0.9, 0.9], running:false, hist:{t:[], x:[], y:[]}, lim:4, orbites:[], intX:0, intY:0};
+
+// Modèle : dx/dt = x (a − e − b y) [× logistique], dy/dt = y (c x − d − e)
+function fun([x, y]) {
+  const croiss = S.modele === 'log' ? S.a * (1 - x / S.K) : S.a;
+  return [x * (croiss - S.e - S.b * y), y * (S.c * x - S.d - S.e)];
+}
+function rk4(y, h) {
+  const add = (a, b, c) => a.map((v, i) => v + c * b[i]);
+  const k1 = fun(y), k2 = fun(add(y, k1, h / 2)), k3 = fun(add(y, k2, h / 2)), k4 = fun(add(y, k3, h));
+  return y.map((v, i) => Math.max(0, v + h / 6 * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i])));
+}
+function avance(dt) {
+  const n = Math.max(1, Math.ceil(dt / H_INT)), h = dt / n;
+  for (let i = 0; i < n; i++) { S.y = rk4(S.y, h); S.intX += S.y[0] * h; S.intY += S.y[1] * h; }
+  S.t += dt;
+}
+// Point d'équilibre (coexistence)
+function equilibre() {
+  const xs = (S.d + S.e) / S.c;
+  if (S.modele === 'log') {
+    if (xs >= S.K) return null;
+    return [xs, ((S.a * (1 - xs / S.K)) - S.e) / S.b];
+  }
+  return [xs, (S.a - S.e) / S.b];
+}
+// Quantité conservée du modèle classique : V = c x − d' ln x + b y − a' ln y (a' = a − e, d' = d + e)
+const invariant = ([x, y]) => S.c * x - (S.d + S.e) * Math.log(x) + S.b * y - (S.a - S.e) * Math.log(y);
+
+// Quelques orbites de référence (modèle classique) : départ au-dessus de l'équilibre, intégration sur un tour
+function calculeOrbites() {
+  S.orbites = [];
+  const eq = equilibre(); if (!eq || eq[1] <= 0 || S.modele !== 'lv') return;
+  for (const f of [1.25, 1.6, 2.1, 2.8]) {
+    let p = [eq[0], eq[1] * f]; const pts = [p];
+    for (let k = 0; k < 40000; k++) {
+      const q = rk4(p, 0.004);
+      if (k > 100 && p[0] < eq[0] && q[0] >= eq[0] && q[1] > eq[1]) break;   // retour sur la demi-droite de départ
+      p = q; if (k % 4 === 0) pts.push(p);
+      if (p[0] > 60 || p[1] > 60) break;
+    }
+    S.orbites.push(pts);
+  }
+}
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+const f2 = y => fr(y, 2);
+const pA = slider('sA', 'vA', [0.05, 4], {init:2, format:f2, onChange:updateParametres});
+const pB = slider('sB', 'vB', [0.05, 4], {init:2, format:f2, onChange:updateParametres});
+const pC = slider('sC', 'vC', [0.05, 4], {init:0.8, format:f2, onChange:updateParametres});
+const pD = slider('sD', 'vD', [0.05, 4], {init:2, format:f2, onChange:updateParametres});
+const pK = slider('sK', 'vK', [0.5, 20], {log:true, init:5, format:f2, onChange:updateParametres});
+const pE = slider('sE', 'vE', [0, 1.5], {init:0, format:f2, onChange:updateParametres});
+const pX0 = slider('sX0', 'vX0', [0.05, 4], {init:0.9, format:f2, onChange:updateParametres});
+const pY0 = slider('sY0', 'vY0', [0.05, 4], {init:0.9, format:f2, onChange:updateParametres});
+$('selModele').addEventListener('change', updateParametres);
+
+function updateParametres() {
+  S.modele = $('selModele').value;
+  [S.a, S.b, S.c, S.d, S.K, S.e] = [pA, pB, pC, pD, pK, pE].map(p => p.value);
+  $('rowK').classList.toggle('off', S.modele !== 'log'); $('sK').disabled = S.modele !== 'log';
+  const eq = equilibre(), ae = S.a - S.e, de = S.d + S.e;
+  if (eq && eq[1] > 0) {
+    $('l1').textContent = `Équilibre : x* = (d + e)/c = ${fmt3(eq[0])}, y* = ${S.modele === 'lv' ? '(a − e)/b' : 'a(1 − x*/K)/b − e/b'} = ${fmt3(eq[1])}`;
+    $('l2').textContent = S.modele === 'lv'
+      ? `Période des petites oscillations : T = 2π/√((a − e)(d + e)) = ${fmt3(2 * Math.PI / Math.sqrt(ae * de))}`
+      : `Oscillations amorties : la trajectoire spirale vers l'équilibre`;
+  } else {
+    $('l1').textContent = ae <= 0 ? `Pas de coexistence : le prélèvement dépasse la reproduction des proies (e ≥ a)` : `Pas de coexistence : la capacité K est trop faible pour nourrir les prédateurs (x* ≥ K)`;
+    $('l2').textContent = `Les prédateurs disparaissent`;
+  }
+  calculeOrbites();
+  initPlot();
+}
+
+function initPlot() {
+  S.t = 0; S.y = [pX0.value, pY0.value]; S.hist = {t:[], x:[], y:[]}; S.intX = 0; S.intY = 0;
+  const eq = equilibre(); S.lim = Math.max(4, 1.1 * S.y[0], 1.1 * S.y[1], eq ? 1.3 * Math.max(eq[0], eq[1]) : 0);
+  if (S.modele === 'lv') { S.V0 = invariant(S.y); $('l3').textContent = `Quantité conservée : V = cx − (d+e) ln x + by − (a−e) ln y = ${fmt3(S.V0)}`; }
+  else $('l3').textContent = `Pas de quantité conservée : le terme logistique dissipe les oscillations`;
+  drawState();
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin
+// =====================================================================================
+function drawState() {
+  S.hist.t.push(S.t); S.hist.x.push(S.y[0]); S.hist.y.push(S.y[1]);
+  while (S.hist.t.length && S.hist.t[0] < S.t - T_FEN) { S.hist.t.shift(); S.hist.x.shift(); S.hist.y.shift(); }
+  S.lim = Math.max(S.lim, 1.1 * S.y[0], 1.1 * S.y[1]);
+  $('l4').textContent = S.t > 0 ? `Moyennes depuis t = 0 : ⟨x⟩ = ${fmt3(S.intX / S.t)}, ⟨y⟩ = ${fmt3(S.intY / S.t)}` : `Moyennes : lancer la simulation (elles tendent vers l'équilibre)`;
+  $('temps').textContent = `t = ${fr(S.t, 1)}`;
+  drawTemps(); drawPhase();
+}
+
+function ticks(lim) { const st = lim <= 5 ? 1 : lim <= 12 ? 2 : 5, o = []; for (let v = 0; v <= lim + 1e-9; v += st) o.push(v); return o; }
+function drawTemps() {
+  const t0 = Math.max(0, S.t - T_FEN), xt = []; for (let t = Math.ceil(t0 / 2) * 2; t <= t0 + T_FEN; t += 2) xt.push(t);
+  const eq = equilibre();
+  const P = plot2D($('cT'), {xlim:[t0, t0 + T_FEN], ylim:[0, S.lim], xticks:xt, yticks:ticks(S.lim), xlabel:'Temps t (u.a.)', ylabel:'Population (u.a.)', zero:false,
+    series:[{x:S.hist.t, y:S.hist.x, color:COL_X, label:'Proies x'}, {x:S.hist.t, y:S.hist.y, color:COL_Y, label:'Prédateurs y'}]});
+  if (eq && eq[1] > 0) {   // niveaux d'équilibre en pointillés
+    const {g, X, Y} = P; g.setLineDash([4, 4]); g.lineWidth = 1;
+    for (const [v, c] of [[eq[0], COL_X], [eq[1], COL_Y]]) { g.strokeStyle = c; g.globalAlpha = 0.6; g.beginPath(); g.moveTo(X(t0), Y(v)); g.lineTo(X(t0 + T_FEN), Y(v)); g.stroke(); }
+    g.globalAlpha = 1; g.setLineDash([]);
+  }
+}
+
+let vuePh = null;
+function drawPhase() {
+  const L = S.lim, eq = equilibre();
+  const P = plot2D($('cPh'), {xlim:[0, L], ylim:[0, L], xticks:ticks(L), yticks:ticks(L), xlabel:'Proies x', ylabel:'Prédateurs y', zero:false,
+    series:[...S.orbites.map(o => ({x:o.map(p => p[0]), y:o.map(p => p[1]), color:'rgba(154,163,173,.35)'})),
+            {x:S.hist.x, y:S.hist.y, color:COL.rose}]});
+  const {g, X, Y, W, H} = P; vuePh = P;
+  g.save(); g.beginPath(); g.rect(X(0), Y(L), X(L) - X(0), Y(0) - Y(L)); g.clip();
+  // Champ de vecteurs (directions normalisées)
+  g.strokeStyle = 'rgba(154,163,173,.45)'; g.lineWidth = 1;
+  const n = 13, sz = 0.35 * L / n;
+  for (let i = 1; i < n; i++) for (let j = 1; j < n; j++) {
+    const x = i * L / n, y = j * L / n, [u, v] = fun([x, y]), m = Math.hypot(u, v) || 1, dx = u / m * sz, dy = v / m * sz;
+    const x2 = X(x + dx / 2), y2 = Y(y + dy / 2), x1 = X(x - dx / 2), y1 = Y(y - dy / 2), a = Math.atan2(y2 - y1, x2 - x1);
+    g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.lineTo(x2 - 4 * Math.cos(a - 0.5), y2 - 4 * Math.sin(a - 0.5)); g.moveTo(x2, y2); g.lineTo(x2 - 4 * Math.cos(a + 0.5), y2 - 4 * Math.sin(a + 0.5)); g.stroke();
+  }
+  // Isoclines : dx/dt = 0 (proies stationnaires) et dy/dt = 0 (prédateurs stationnaires)
+  g.setLineDash([6, 4]); g.lineWidth = 1.5;
+  g.strokeStyle = COL_Y; const xs = (S.d + S.e) / S.c; g.beginPath(); g.moveTo(X(xs), Y(0)); g.lineTo(X(xs), Y(L)); g.stroke();
+  g.strokeStyle = COL_X; g.beginPath();
+  if (S.modele === 'lv') { const ys = (S.a - S.e) / S.b; g.moveTo(X(0), Y(ys)); g.lineTo(X(L), Y(ys)); }
+  else { g.moveTo(X(0), Y((S.a - S.e) / S.b)); g.lineTo(X(L), Y((S.a * (1 - L / S.K) - S.e) / S.b)); }
+  g.stroke(); g.setLineDash([]);
+  g.restore();
+  g.font = '13px "Source Sans 3", sans-serif'; g.textAlign = 'left';
+  g.fillStyle = COL_Y; g.fillText('dy/dt = 0', X(xs) + 4, Y(L) + 30);
+  g.fillStyle = COL_X; g.fillText('dx/dt = 0', X(0) + 6, Y(S.modele === 'lv' ? (S.a - S.e) / S.b : (S.a - S.e) / S.b) - 5);
+  if (eq && eq[1] > 0) { g.strokeStyle = COL.jaune; g.lineWidth = 2; g.beginPath(); g.arc(X(eq[0]), Y(eq[1]), 6, 0, 2 * Math.PI); g.stroke(); }
+  // Point actuel
+  g.fillStyle = '#fff'; g.beginPath(); g.arc(X(S.y[0]), Y(S.y[1]), 5, 0, 2 * Math.PI); g.fill();
+  vuePh = {X, Y, W, H, inv:(px, py) => [L * (px - X(0)) / (X(L) - X(0)), L * (Y(0) - py) / (Y(0) - Y(L))]};
+}
+
+// Clic dans le diagramme de phase : nouveau point de départ
+$('cPh').addEventListener('pointerdown', ev => {
+  const r = $('cPh').getBoundingClientRect(), [x, y] = vuePh.inv(ev.clientX - r.left, ev.clientY - r.top);
+  if (x <= 0 || y <= 0 || x > S.lim || y > S.lim) return;
+  pX0.set(Math.min(4, Math.max(0.05, x))); pY0.set(Math.min(4, Math.max(0.05, y))); initPlot();
+});
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+bStart.addEventListener('click', () => { S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', () => { S.running = false; bStart.classList.remove('on'); });
+$('bInit').addEventListener('click', initPlot);
+
+const ro = new ResizeObserver(() => { drawTemps(); drawPhase(); });
+for (const id of ['vT', 'vPh']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) { avance(dt * VITESSE); drawState(); }
+  requestAnimationFrame(loop);
+}
+updateParametres();
+requestAnimationFrame(loop);
+document.fonts && document.fonts.ready.then(() => { drawTemps(); drawPhase(); });
+}
+</script>
+</body>
+</html>

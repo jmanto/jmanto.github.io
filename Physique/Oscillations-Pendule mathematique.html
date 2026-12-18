@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Oscillations – Pendule mathématique</title>
+<meta name="claude:search" content="Simulation de deux pendules mathématiques côte à côte : un pendule de longueur réglable, résolu avec ou sans l'approximation des petits angles, et un pendule de référence de 1 m sans approximation. Graphiques de l'angle au cours du temps et de l'angle du pendule en fonction de celui de la référence, avec les périodes calculées. Transcription de Oscillations-Pendule.pyw.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     OSCILLATIONS – PENDULE MATHÉMATIQUE — Jean-Marie Antonietti, 2025-2026
+     Version web de Oscillations-Pendule.pyw, construite sur Canevas-Simulation.html.
+     Pas de scène 3D : les pendules sont dessinés en 2D (canvas), comme dans la version Python.
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+/* Rangée de plusieurs figures côte à côte : colonnes réglées par --cols ; .col empile des figures dans une colonne */
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+/* Notation vectorielle : flèche dessinée au-dessus de la lettre (le caractère combinant U+20D7 s'affiche mal selon les polices) */
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Règles propres à cette simulation ---------- */
+.check{display:flex;align-items:center;gap:10px;min-height:40px;padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:#323842;cursor:pointer;font-weight:600}
+.check input{width:20px;height:20px;accent-color:var(--acc);margin:0}
+.leg{display:inline-flex;gap:12px;flex-wrap:wrap}
+.leg i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres (même ordre que dans l'app PyQt) ---------- -->
+  <aside class="box">
+    <h1>Pendule mathématique</h1>
+    <div class="row">
+      <div class="lab"><label for="sL">Longueur du pendule</label><span class="val" id="vL"></span></div>
+      <input type="range" id="sL" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sT">Angle initial</label><span class="val" id="vT"></span></div>
+      <input type="range" id="sT" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <span style="font-weight:600">Linéarisation</span>
+      <label class="check"><input type="checkbox" id="cbApprox"> Approximation des petits angles (sin θ ≈ θ)</label>
+    </div>
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p></div>
+    <p class="hint">Le pendule bleu a la longueur choisie et suit l'équation exacte, ou linéarisée si la case est cochée. Le pendule vert de référence mesure 1 m et suit toujours l'équation exacte θ'' = −(g/L) sin θ.</p>
+  </aside>
+  <!-- ---------- Zone des résultats : pendules (2D), puis angles ---------- -->
+  <main class="box res" style="--rows:minmax(300px,1.5fr) minmax(250px,1fr);--rows-m:340px auto">
+    <div class="fig" id="vSys"><canvas id="cSys"></canvas><div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+    <div class="multi" style="--cols:2fr 1fr">
+      <div class="fig" id="vTh"><canvas id="cT"></canvas></div>
+      <div class="fig" id="vR"><canvas id="cR"></canvas></div>
+    </div>
+  </main>
+</div>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');          // équivalent de :.3g, virgule décimale
+const fr = (x, d) => x.toFixed(d).replace('.', ',');                            // nombre fixe de décimales
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);                     // slider → valeur (linéaire)
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+
+// Slider : relie un <input range>, son label de valeur et une grandeur physique
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+// Canvas 2D net quelle que soit la densité de l'écran
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+// Graphique 2D standard (équivalent d'un axe matplotlib avec le style apps.mplstyle)
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke();
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et physique (repris de Oscillations-Pendule.pyw)
+// =====================================================================================
+const G_TERRE = 9.81;        // m/s², pc.g_terre
+const L_REF = 1;             // m, longueur du pendule de référence (self.longueur2)
+const H_INT = 1e-3;          // s, pas d'intégration (Runge-Kutta 4)
+const T_FEN = 10;            // s, fenêtre du graphique glissant (N_MAX = 1000 × dT = 0,01 s)
+const RALENTI = 1;           // facteur de ralenti de l'animation
+const DEG = Math.PI / 180;
+const S = {t:0, y1:[0, 0], y2:[0, 0], running:false, hist:{t:[], p:[], r:[]}};
+
+// Équations du mouvement : fun1 (pendule, exact), fun1_lin (pendule, linéarisé), fun2 (référence, exacte)
+const f1 = (th, w) => [w, -Math.sin(th) * G_TERRE / S.L1];
+const f1lin = (th, w) => [w, -th * G_TERRE / S.L1];
+const f2 = (th, w) => [w, -Math.sin(th) * G_TERRE / L_REF];
+function rk4(f, [x, v], h) {
+  const k1 = f(x, v), k2 = f(x + h / 2 * k1[0], v + h / 2 * k1[1]);
+  const k3 = f(x + h / 2 * k2[0], v + h / 2 * k2[1]), k4 = f(x + h * k3[0], v + h * k3[1]);
+  return [x + h / 6 * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]), v + h / 6 * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1])];
+}
+function avance(dt) {
+  const n = Math.max(1, Math.ceil(dt / H_INT)), h = dt / n, fp = S.approx ? f1lin : f1;
+  for (let i = 0; i < n; i++) { S.y1 = rk4(fp, S.y1, h); S.y2 = rk4(f2, S.y2, h); }
+  S.t += dt;
+}
+
+// Périodes : petites oscillations T0 = 2π√(L/g) ; période exacte T = T0 / AGM(1, cos(θ0/2))
+const T0 = L => 2 * Math.PI * Math.sqrt(L / G_TERRE);
+function agm(a, b) { for (let i = 0; i < 30 && Math.abs(a - b) > 1e-15; i++) [a, b] = [(a + b) / 2, Math.sqrt(a * b)]; return a; }
+const Texacte = (L, th0) => T0(L) / agm(1, Math.cos(th0 / 2));
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+const pL = slider('sL', 'vL', [0.5, 2], {init:1, format:y => `${fr(y, 2)} m`, onChange:updateParametres});
+const pT = slider('sT', 'vT', [0, 120 * DEG], {init:20 * DEG, format:y => `${fr(y / DEG, 1)}° (${fr(y, 2)} rad)`, onChange:updateParametres});
+$('cbApprox').addEventListener('change', updateParametres);
+
+function updateParametres() {
+  S.L1 = pL.value; S.th0 = pT.value; S.approx = $('cbApprox').checked;
+  const Tp = S.approx ? T0(S.L1) : Texacte(S.L1, S.th0), Tr = Texacte(L_REF, S.th0);
+  $('l1').textContent = `Pendule (bleu, ${S.approx ? 'linéarisé' : 'exact'}) : T = ${fmt3(Tp)} s`;
+  $('l2').textContent = `Référence (verte, exacte) : T = ${fmt3(Tr)} s`;
+  $('l3').textContent = `Petits angles : T₀ = 2π√(L/g) = ${fmt3(T0(S.L1))} s (pendule), ${fmt3(T0(L_REF))} s (réf.)`;
+  $('l4').textContent = `Écart dû à l'amplitude : T/T₀ − 1 = ${fr(100 * (Texacte(1, S.th0) / T0(1) - 1), 2)} %`;
+  initPlot();
+}
+
+function initPlot() {
+  S.t = 0; S.y1 = [S.th0, 0]; S.y2 = [S.th0, 0]; S.hist = {t:[], p:[], r:[]};
+  $('titre').innerHTML = `<span class="leg"><span><i style="background:${COL.bleu}"></i><b>Pendule</b> (L = ${fr(S.L1, 2)} m${S.approx ? ', linéarisé' : ''})</span>` +
+    `<span><i style="background:${COL.vert}"></i><b>Référence</b> (1 m, exacte)</span></span>`;
+  drawState();
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+function drawState() {
+  S.hist.t.push(S.t); S.hist.p.push(S.y1[0]); S.hist.r.push(S.y2[0]);
+  while (S.hist.t.length && S.hist.t[0] < S.t - T_FEN) { S.hist.t.shift(); S.hist.p.shift(); S.hist.r.shift(); }
+  $('temps').textContent = `t = ${fr(S.t, 2)} s`;
+  drawSysteme(); drawGraphes();
+}
+
+function drawSysteme() {
+  const [g, W, H] = fitCanvas($('cSys'));
+  const VX = [-2.1, 2.1], VY = [-2.1, 0.25], mt = 44, mb = 8;   // vue du .pyw (le haut, vide, est réduit)
+  const ech = Math.min(W / (VX[1] - VX[0]), (H - mt - mb) / (VY[1] - VY[0]));
+  const ox = W / 2, oy = mt + VY[1] * ech + ((H - mt - mb) - ech * (VY[1] - VY[0])) / 2;
+  const X = x => ox + x * ech, Y = y => oy - y * ech;
+  g.clearRect(0, 0, W, H);
+  // Support et verticale
+  g.strokeStyle = COL.brun; g.lineWidth = 3; g.beginPath(); g.moveTo(X(-0.4), Y(0)); g.lineTo(X(0.4), Y(0)); g.stroke();
+  g.lineWidth = 1.5; for (let i = 0; i <= 6; i++) { const x = X(-0.4 + i * 0.8 / 6); g.beginPath(); g.moveTo(x, Y(0)); g.lineTo(x + 7, Y(0) - 7); g.stroke(); }
+  g.setLineDash([3, 4]); g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 1;
+  g.beginPath(); g.moveTo(X(0), Y(0)); g.lineTo(X(0), Y(-2.05)); g.stroke(); g.setLineDash([]);
+  // Angle initial (arc jaune)
+  if (S.th0 > 0) {
+    g.strokeStyle = COL.jaune; g.globalAlpha = 0.6; g.beginPath(); g.arc(X(0), Y(0), 0.35 * ech, Math.PI / 2 - S.th0, Math.PI / 2); g.stroke(); g.globalAlpha = 1;
+    g.fillStyle = COL.jaune; g.font = '13px "Source Sans 3", sans-serif'; g.textAlign = 'left';
+    g.fillText('θ₀', X(0.42 * Math.sin(S.th0 / 2)) + 2, Y(-0.42 * Math.cos(S.th0 / 2)) + 4);
+  }
+  // Pendules : (longueur, angle, rayon, couleur, opacité du disque)
+  const dessine = (L, th, r, col, a) => {
+    const x = L * Math.sin(th), y = -L * Math.cos(th);
+    g.strokeStyle = col; g.lineWidth = 2; g.beginPath(); g.moveTo(X(0), Y(0)); g.lineTo(X(x), Y(y)); g.stroke();
+    g.globalAlpha = a; g.fillStyle = col; g.beginPath(); g.arc(X(x), Y(y), r * ech, 0, 2 * Math.PI); g.fill(); g.globalAlpha = 1;
+    g.lineWidth = 1.5; g.stroke();
+  };
+  dessine(S.L1, S.y1[0], 0.1, COL.bleu, 0.45);
+  dessine(L_REF, S.y2[0], 0.05, COL.vert, 0.85);
+  g.fillStyle = '#fff'; g.beginPath(); g.arc(X(0), Y(0), 4, 0, 2 * Math.PI); g.fill();
+}
+
+function drawGraphes() {
+  const A = Math.max(S.th0, 2 * DEG) * 1.1 / DEG, lim = [-A, A];
+  const ticks = niceTicks(-A, A, 6), lab = (P) => { const {g, Y} = P; g.font = '13px "Source Sans 3", sans-serif'; g.fillStyle = COL.mute; g.textAlign = 'right'; for (const t of ticks) g.fillText(fmt3(t), 46, Y(t) + 4); };
+  // Angles en fonction du temps
+  const t0 = Math.max(0, S.t - T_FEN), deg = a => a.map(v => v / DEG);
+  lab(plot2D($('cT'), {xlim:[t0, t0 + T_FEN], ylim:lim, xticks:Array.from({length:11}, (_, i) => Math.ceil(t0) + i).filter(t => t <= t0 + T_FEN), yticks:[],
+    xlabel:'Temps t (s)', ylabel:'Angle θ (°)',
+    series:[{x:S.hist.t, y:deg(S.hist.r), color:COL.vert, label:'Référence'}, {x:S.hist.t, y:deg(S.hist.p), color:COL.bleu, label:'Pendule'}]}));
+  // Angle du pendule en fonction de celui de la référence (diagonale : pendules synchrones)
+  const P = plot2D($('cR'), {xlim:lim, ylim:lim, xticks:[], yticks:[], xlabel:'Angle de la référence (°)', ylabel:'Angle du pendule (°)', zero:false,
+    series:[{x:lim, y:lim, color:'rgba(255,214,79,.5)', dash:[4, 4]}, {x:deg(S.hist.r), y:deg(S.hist.p), color:COL.bleu}]});
+  lab(P);
+  const {g, X, H} = P; g.textAlign = 'center'; for (const t of ticks) g.fillText(fmt3(t), X(t), H - 34 + 15);
+  const n = S.hist.t.length; if (n) { g.fillStyle = '#fff'; g.beginPath(); g.arc(X(S.hist.r[n - 1] / DEG), P.Y(S.hist.p[n - 1] / DEG), 4, 0, 2 * Math.PI); g.fill(); }
+}
+function niceTicks(a, b, n = 5) {
+  const raw = (b - a) / n, p = 10 ** Math.floor(Math.log10(raw)), m = raw / p;
+  const step = (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * p, out = [];
+  for (let t = Math.ceil(a / step) * step; t <= b + 1e-9 * step; t += step) out.push(Math.abs(t) < 1e-12 * step ? 0 : t);
+  return out;
+}
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+bStart.addEventListener('click', () => { S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', () => { S.running = false; bStart.classList.remove('on'); });
+$('bInit').addEventListener('click', initPlot);
+
+const ro = new ResizeObserver(() => { drawSysteme(); drawGraphes(); });
+for (const id of ['vSys', 'vTh', 'vR']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) { avance(dt / RALENTI); drawState(); }
+  requestAnimationFrame(loop);
+}
+updateParametres();
+requestAnimationFrame(loop);
+document.fonts && document.fonts.ready.then(() => { drawSysteme(); drawGraphes(); });
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Oscillations – Modèle logistique</title>
+<meta name="claude:search" content="Simulation de la suite logistique x(n+1) = r x(n) (1 − x(n)) : diagramme de bifurcation zoomable avec exposant de Lyapunov, toile d'araignée animée et évolution de la population itération par itération, détection de la période (1, 2, 4, 8… ou chaos) et sensibilité aux conditions initiales. Transcription améliorée de Oscillations-Logistique.pyw (modèle de Verhulst).">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     OSCILLATIONS – MODÈLE LOGISTIQUE (VERHULST) — Jean-Marie Antonietti, 2025-2026
+     Version web de Oscillations-Logistique.pyw, construite sur Canevas-Simulation.html (sans 3D).
+     Partie temporelle revue : itération animée, toile d'araignée, détection de période, Lyapunov.
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+/* Rangée de plusieurs figures côte à côte : colonnes réglées par --cols ; .col empile des figures dans une colonne */
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+/* Notation vectorielle : flèche dessinée au-dessus de la lettre (le caractère combinant U+20D7 s'affiche mal selon les polices) */
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Règles propres à cette simulation ---------- */
+#vBif{cursor:crosshair;touch-action:none}
+.presets{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:-4px 0 12px}
+.presets button{margin:0;min-height:36px;font-size:14px;padding:4px 4px;line-height:1.15}
+.check{display:flex;align-items:center;gap:10px;min-height:40px;padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:#323842;cursor:pointer;font-weight:600;margin-bottom:12px}
+.check input{width:20px;height:20px;accent-color:var(--acc);margin:0}
+.etat{font-weight:700}
+@media(max-width:900px){.multi #vBif{min-height:340px}.multi #vCob{min-height:340px}.multi #vLy{min-height:140px}.multi .col{grid-template-rows:auto auto!important}}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres ---------- -->
+  <aside class="box">
+    <h1>Modèle logistique</h1>
+    <div class="row">
+      <div class="lab"><label for="sR">Taux de croissance r</label><span class="val" id="vR"></span></div>
+      <input type="range" id="sR" min="0" max="200" step="1">
+    </div>
+    <div class="presets" role="group" aria-label="Valeurs remarquables de r">
+      <button data-r="2.8">2,8<br>point fixe</button><button data-r="3.2">3,2<br>période 2</button><button data-r="3.5">3,5<br>période 4</button>
+      <button data-r="3.555">3,555<br>période 8</button><button data-r="3.83">3,83<br>période 3</button><button data-r="3.9">3,9<br>chaos</button>
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sX">Population initiale x₀</label><span class="val" id="vX"></span></div>
+      <input type="range" id="sX" min="0" max="200" step="1">
+    </div>
+    <label class="check"><input type="checkbox" id="cbComp"> Comparer avec x₀ + 10⁻⁶</label>
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <button id="bZoom">Diagramme complet (annuler le zoom)</button>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p></div>
+    <p class="hint">Diagramme de bifurcation : cliquer pour choisir r, glisser pour zoomer sur un rectangle. Démarrer : itérations animées une à une (toile d'araignée et population). Sans animation, les 100 premières itérations sont affichées d'un coup.</p>
+  </aside>
+  <!-- ---------- Zone des résultats ---------- -->
+  <main class="box res" style="--rows:minmax(390px,1.7fr) minmax(220px,1fr);--rows-m:auto 260px">
+    <div class="multi" style="--cols:1.35fr 1fr">
+      <div class="col" style="grid-template-rows:3.2fr 1fr;grid-auto-rows:auto">
+        <div class="fig" id="vBif"><canvas id="cBif"></canvas></div>
+        <div class="fig" id="vLy"><canvas id="cLy"></canvas></div>
+      </div>
+      <div class="fig" id="vCob"><canvas id="cCob"></canvas></div>
+    </div>
+    <div class="fig" id="vSer"><canvas id="cSer"></canvas><div class="cap" style="left:60px"><span class="val" id="temps"></span></div></div>
+  </main>
+</div>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');          // équivalent de :.3g, virgule décimale
+const fr = (x, d) => x.toFixed(d).replace('.', ',');                            // nombre fixe de décimales
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);                     // slider → valeur (linéaire)
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+
+// Slider : relie un <input range>, son label de valeur et une grandeur physique
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+// Canvas 2D net quelle que soit la densité de l'écran
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+// Graphique 2D standard (équivalent d'un axe matplotlib avec le style apps.mplstyle)
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke();
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et modèle (repris de Oscillations-Logistique.pyw)
+// =====================================================================================
+const N_TRANS = 1000;          // itérations transitoires écartées (n_transient)
+const N_GARDE = 300;           // itérations conservées par valeur de r
+const N_AFF = 100;             // itérations affichées (self.n)
+const ITER_S = 6;              // itérations par seconde pendant l'animation
+const EPS = 1e-6;              // écart initial pour la comparaison
+const COL_A = COL.bleu, COL_B = COL.rose;
+const VUE0 = {r:[0, 4], x:[0, 1]};
+const S = {r:3.2, x0:0.5, n:N_AFF, running:false, acc:0, vue:{...VUE0, r:[...VUE0.r], x:[...VUE0.x]}, bif:null};
+
+const f = (x, r) => r * x * (1 - x);   // logistic_map
+function suite(x0, r, n) { const s = [x0]; for (let i = 1; i <= n; i++) s.push(f(s[i - 1], r)); return s; }
+
+// Période du cycle limite (1, 2, 4… jusqu'à 64) ou 0 si aucun cycle détecté (chaos ou convergence trop lente)
+function periode(r) {
+  let x = 0.5; for (let i = 0; i < 5000; i++) x = f(x, r);
+  const v = [x]; for (let i = 0; i < 128; i++) v.push(x = f(x, r));
+  for (let p = 1; p <= 64; p++) { let ok = true; for (let i = 0; i < 64 && ok; i++) if (Math.abs(v[i + p] - v[i]) > 1e-6) ok = false; if (ok) return p; }
+  return 0;
+}
+// Exposant de Lyapunov λ = ⟨ln |r (1 − 2x)|⟩ : λ < 0 régulier, λ > 0 chaotique
+function lyapunov(r, x0 = 0.5) {
+  let x = x0; for (let i = 0; i < N_TRANS; i++) x = f(x, r);
+  let s = 0; for (let i = 0; i < N_GARDE; i++) { s += Math.log(Math.abs(r * (1 - 2 * x)) + 1e-12); x = f(x, r); }
+  return s / N_GARDE;
+}
+
+// Diagramme de bifurcation : une colonne de pixels par valeur de r, densité des points → opacité
+function calculeBif(W, H) {
+  const d = Math.min(devicePixelRatio, 2), w = Math.max(10, Math.round(W * d)), h = Math.max(10, Math.round(H * d));
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const g = cv.getContext('2d'), img = g.createImageData(w, h), cnt = new Uint16Array(w * h), lyap = new Float32Array(w);
+  const [r0, r1] = S.vue.r, [y0, y1] = S.vue.x;
+  for (let i = 0; i < w; i++) {
+    const r = r0 + (i + 0.5) / w * (r1 - r0); let x = S.x0, s = 0;
+    for (let k = 0; k < N_TRANS; k++) x = f(x, r);
+    for (let k = 0; k < N_GARDE; k++) {
+      x = f(x, r); s += Math.log(Math.abs(r * (1 - 2 * x)) + 1e-12);
+      const j = Math.floor((y1 - x) / (y1 - y0) * h); if (j >= 0 && j < h) cnt[j * w + i]++;
+    }
+    lyap[i] = s / N_GARDE;
+  }
+  for (let k = 0; k < w * h; k++) if (cnt[k]) { const a = Math.min(255, 70 + 40 * cnt[k]); img.data[4 * k] = 100; img.data[4 * k + 1] = 181; img.data[4 * k + 2] = 246; img.data[4 * k + 3] = a; }
+  g.putImageData(img, 0, 0);
+  S.bif = {cv, lyap, w, W, H};
+}
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+const pR = slider('sR', 'vR', [0, 4], {init:3.2, format:y => fr(y, 3), onChange:updateParametres});
+const pX = slider('sX', 'vX', [0.01, 0.99], {init:0.5, format:y => fr(y, 3), onChange:() => { updateParametres(); planifieBif(); }});
+for (const b of document.querySelectorAll('.presets button')) b.addEventListener('click', () => { pR.set(+b.dataset.r); updateParametres(); });
+$('cbComp').addEventListener('change', drawAll);
+$('bZoom').addEventListener('click', () => { S.vue = {r:[...VUE0.r], x:[...VUE0.x]}; planifieBif(); });
+
+function updateParametres() {
+  S.r = pR.value; S.x0 = pX.value;
+  if (!S.running) S.n = N_AFF;
+  const p = periode(S.r), lam = lyapunov(S.r), xs = 1 - 1 / S.r;
+  $('l1').textContent = S.r > 1 ? `Point fixe non nul : x* = 1 − 1/r = ${fmt3(xs)} (${S.r < 3 ? 'stable' : 'instable'})` : `r ≤ 1 : la population s'éteint (x* = 0 stable)`;
+  $('l2').innerHTML = p ? `Comportement : <span class="etat" style="color:${COL.vert}">${p === 1 ? 'point fixe' : `cycle de période ${p}`}</span>` : `Comportement : <span class="etat" style="color:${COL.rose}">chaotique</span> (aucun cycle de période ≤ 64)`;
+  $('l3').textContent = `Exposant de Lyapunov : λ = ${fr(lam, 3)} ${lam > 0.005 ? '> 0 : sensibilité aux conditions initiales' : '< 0 : comportement régulier'}`;
+  drawAll();
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin
+// =====================================================================================
+let minut = null;
+function planifieBif() { clearTimeout(minut); minut = setTimeout(() => { S.bif = null; drawBif(); drawLyap(); }, 60); }
+
+function drawAll() { drawBif(); drawLyap(); drawCob(); drawSerie(); }
+
+function drawBif() {
+  const {r:[r0, r1], x:[y0, y1]} = S.vue, xt = niceTicks(r0, r1, 8);
+  const P = plot2D($('cBif'), {xlim:[r0, r1], ylim:[y0, y1], xticks:[], yticks:[], xlabel:'', ylabel:'Valeurs limites de x', zero:false});
+  const {g, X, Y, H} = P, pw = X(r1) - X(r0), ph = Y(y0) - Y(y1);
+  if (!S.bif || Math.abs(S.bif.W - pw) > 1 || Math.abs(S.bif.H - ph) > 1) calculeBif(pw, ph);
+  g.drawImage(S.bif.cv, X(r0), Y(y1), pw, ph);
+  axes(P, xt, niceTicks(y0, y1, 5));
+  if (S.r >= r0 && S.r <= r1) { g.strokeStyle = '#fff'; g.setLineDash([3, 4]); g.lineWidth = 1; g.beginPath(); g.moveTo(X(S.r), Y(y1)); g.lineTo(X(S.r), Y(y0)); g.stroke(); g.setLineDash([]); }
+  g.fillStyle = COL.mute; g.textAlign = 'right'; g.font = '13px "Source Sans 3", sans-serif';
+  if (r0 !== VUE0.r[0] || r1 !== VUE0.r[1]) { const s = `zoom : r ∈ [${fr(r0, 3)} ; ${fr(r1, 3)}]`, w = g.measureText(s).width; g.fillStyle = 'rgba(23,26,30,.85)'; g.fillRect(X(r1) - w - 10, Y(y1) + 1, w + 8, 18); g.fillStyle = COL.jaune; g.fillText(s, X(r1) - 6, Y(y1) + 14); }
+  S.bifP = P;
+  // Rectangle de zoom en cours
+  if (drag && drag.moved) { g.strokeStyle = COL.jaune; g.lineWidth = 1; g.strokeRect(drag.x0, drag.y0, drag.x1 - drag.x0, drag.y1 - drag.y0); }
+}
+function axes(P, xt, yt) {   // graduations avec virgule décimale et précision adaptée au zoom
+  const {g, X, Y, H} = P; g.font = '13px "Source Sans 3", sans-serif'; g.strokeStyle = 'rgba(58,65,75,.7)'; g.fillStyle = COL.mute; g.lineWidth = 1;
+  g.textAlign = 'center'; for (const t of xt) { g.beginPath(); g.moveTo(X(t), 12); g.lineTo(X(t), H - 34); g.stroke(); g.fillText(fmt3(t), X(t), H - 34 + 15); }
+  g.textAlign = 'right'; for (const t of yt) g.fillText(fmt3(t), 46, Y(t) + 4);
+}
+function drawLyap() {
+  const {r:[r0, r1]} = S.vue, L = [-3, 1];
+  const P = plot2D($('cLy'), {xlim:[r0, r1], ylim:L, xticks:[], yticks:[], xlabel:'Taux de croissance r', ylabel:'λ', zero:true});
+  const {g, X, Y} = P;
+  if (S.bif) {
+    const {lyap, w} = S.bif; g.save(); g.beginPath(); g.rect(X(r0), Y(L[1]), X(r1) - X(r0), Y(L[0]) - Y(L[1])); g.clip();
+    for (let i = 0; i < w; i++) { const r = r0 + (i + 0.5) / w * (r1 - r0), l = Math.max(L[0], lyap[i]); g.fillStyle = l > 0 ? COL.rose : 'rgba(100,181,246,.55)'; g.fillRect(X(r), Y(Math.max(0, l)), Math.max(1, (X(r1) - X(r0)) / w), Math.abs(Y(l) - Y(0))); }
+    g.restore();
+  }
+  axes(P, niceTicks(r0, r1, 8), [-2, 0]);
+  if (S.r >= r0 && S.r <= r1) { g.strokeStyle = '#fff'; g.setLineDash([3, 4]); g.beginPath(); g.moveTo(X(S.r), Y(L[1])); g.lineTo(X(S.r), Y(L[0])); g.stroke(); g.setLineDash([]); }
+}
+
+function drawCob() {
+  const N = 200, px = Array.from({length:N + 1}, (_, i) => i / N);
+  const P = plot2D($('cCob'), {xlim:[0, 1], ylim:[0, 1.16], xticks:[0, 0.2, 0.4, 0.6, 0.8, 1], yticks:[0, 0.2, 0.4, 0.6, 0.8, 1], xlabel:'xₙ', ylabel:'xₙ₊₁', zero:false,
+    series:[{x:px, y:px.map(x => f(x, S.r)), color:COL.orange, label:'xₙ₊₁ = r xₙ(1 − xₙ)'}, {x:[0, 1], y:[0, 1], color:'rgba(255,255,255,.45)', dash:[4, 4], label:'xₙ₊₁ = xₙ'}]});
+  const {g, X, Y} = P;
+  const toile = (x0, col) => {
+    const s = suite(x0, S.r, S.n), n = S.n;
+    g.lineWidth = 1.5; g.strokeStyle = col;
+    for (let i = 0; i < n; i++) {   // segments verticaux puis horizontaux, les plus récents plus visibles
+      g.globalAlpha = 0.15 + 0.85 * Math.pow((i + 1) / n, 2);
+      g.beginPath(); g.moveTo(X(s[i]), Y(i ? s[i] : 0)); g.lineTo(X(s[i]), Y(s[i + 1])); g.lineTo(X(s[i + 1]), Y(s[i + 1])); g.stroke();
+    }
+    g.globalAlpha = 1; g.fillStyle = col; g.beginPath(); g.arc(X(s[n]), Y(n ? s[n] : 0), 4.5, 0, 2 * Math.PI); g.fill();
+  };
+  if ($('cbComp').checked) toile(S.x0 + EPS, COL_B);
+  toile(S.x0, COL_A);
+  if (S.r > 1) { g.strokeStyle = COL.jaune; g.lineWidth = 2; const xs = 1 - 1 / S.r; g.beginPath(); g.arc(X(xs), Y(xs), 6, 0, 2 * Math.PI); g.stroke(); }
+}
+
+function drawSerie() {
+  const n = S.n, n0 = Math.max(0, n - N_AFF), s = suite(S.x0, S.r, n), sb = $('cbComp').checked ? suite(S.x0 + EPS, S.r, n) : null;
+  const idx = Array.from({length:n - n0 + 1}, (_, i) => n0 + i), xt = []; for (let k = Math.ceil(n0 / 10) * 10; k <= n0 + N_AFF; k += 10) xt.push(k);
+  const ser = [{x:idx, y:idx.map(i => s[i]), color:COL_A, label:'x₀'}];
+  if (sb) ser.unshift({x:idx, y:idx.map(i => sb[i]), color:COL_B, label:'x₀ + 10⁻⁶'});
+  const P = plot2D($('cSer'), {xlim:[n0, n0 + N_AFF], ylim:[0, 1.22], xticks:xt, yticks:[0, 0.2, 0.4, 0.6, 0.8, 1], xlabel:'Génération n (temps)', ylabel:'Population relative xₙ', zero:false, series:ser});
+  const {g, X, Y} = P;   // points de chaque génération
+  for (const [arr, col] of sb ? [[sb, COL_B], [s, COL_A]] : [[s, COL_A]]) { g.fillStyle = col; for (const i of idx) { g.beginPath(); g.arc(X(i), Y(arr[i]), 2.5, 0, 2 * Math.PI); g.fill(); } }
+  if (S.r > 1) { g.strokeStyle = COL.jaune; g.globalAlpha = 0.5; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(X(n0), Y(1 - 1 / S.r)); g.lineTo(X(n0 + N_AFF), Y(1 - 1 / S.r)); g.stroke(); g.setLineDash([]); g.globalAlpha = 1; }
+  $('temps').textContent = `n = ${n}  |  xₙ = ${fr(s[n], 4)}`;
+}
+function niceTicks(a, b, n = 5) {
+  const raw = (b - a) / n, p = 10 ** Math.floor(Math.log10(raw)), m = raw / p;
+  const step = (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * p, out = [];
+  for (let t = Math.ceil(a / step) * step; t <= b + 1e-9 * step; t += step) out.push(Math.abs(t) < 1e-12 * step ? 0 : +t.toPrecision(10));
+  return out;
+}
+
+// Souris sur le diagramme de bifurcation : clic → r ; glisser → zoom
+let drag = null;
+const cBif = $('cBif');
+const pos = ev => { const b = cBif.getBoundingClientRect(); return [ev.clientX - b.left, ev.clientY - b.top]; };
+const versRX = (px, py) => { const {X, Y} = S.bifP, {r:[r0, r1], x:[y0, y1]} = S.vue; return [r0 + (px - X(r0)) / (X(r1) - X(r0)) * (r1 - r0), y1 - (py - Y(y1)) / (Y(y0) - Y(y1)) * (y1 - y0)]; };
+cBif.addEventListener('pointerdown', ev => { const [x, y] = pos(ev); drag = {x0:x, y0:y, x1:x, y1:y, moved:false}; cBif.setPointerCapture(ev.pointerId); });
+cBif.addEventListener('pointermove', ev => { if (!drag) return; [drag.x1, drag.y1] = pos(ev); drag.moved = Math.hypot(drag.x1 - drag.x0, drag.y1 - drag.y0) > 8; if (drag.moved) drawBif(); });
+cBif.addEventListener('pointerup', () => {
+  if (!drag) return;
+  const [ra, xa] = versRX(drag.x0, drag.y0), [rb, xb] = versRX(drag.x1, drag.y1);
+  if (drag.moved && Math.abs(rb - ra) > 1e-4) {
+    S.vue = {r:[Math.max(0, Math.min(ra, rb)), Math.min(4, Math.max(ra, rb))], x:Math.abs(xb - xa) > 0.01 ? [Math.max(0, Math.min(xa, xb)), Math.min(1, Math.max(xa, xb))] : [...S.vue.x]};
+    drag = null; planifieBif();
+  } else { drag = null; pR.set(Math.min(4, Math.max(0, ra))); updateParametres(); }
+});
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+bStart.addEventListener('click', () => { if (!S.running && S.n >= N_AFF) S.n = 0; S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', () => { S.running = false; bStart.classList.remove('on'); });
+$('bInit').addEventListener('click', () => { S.n = 0; S.acc = 0; drawCob(); drawSerie(); });
+
+const ro = new ResizeObserver(() => drawAll());
+for (const id of ['vBif', 'vLy', 'vCob', 'vSer']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.1); last = now;
+  if (S.running) { S.acc += dt * ITER_S; if (S.acc >= 1) { S.n += Math.floor(S.acc); S.acc %= 1; drawCob(); drawSerie(); } }
+  requestAnimationFrame(loop);
+}
+updateParametres();
+requestAnimationFrame(loop);
+document.fonts && document.fonts.ready.then(drawAll);
+}
+</script>
+</body>
+</html>

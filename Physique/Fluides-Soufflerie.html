@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fluides – Soufflerie numérique</title>
+<meta name="claude:search" content="Soufflerie numérique 2D en three.js calculée par la méthode de Boltzmann sur réseau : écoulement autour d'un cylindre, d'une plaque, d'une goutte ou d'un profil d'aile, nombre de Reynolds et angle d'attaque réglables, vorticité, vitesse ou pression en couleurs, filets de fumée, allée de Kármán, coefficients de traînée et de portance.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     CANEVAS DES SIMULATIONS WEB (three.js) — Jean-Marie Antonietti, 2026
+     Simulation : soufflerie numérique (Boltzmann sur réseau), traînée, portance, régimes d'écoulement.
+     Ne modifier que les sections marquées [À ADAPTER].
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Règles propres à cette simulation ---------- */
+.calc p.alerte{color:var(--orange)}
+.calc p.alerte:empty{display:none}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres ---------- -->
+  <aside class="box">
+    <h1>Soufflerie numérique</h1>
+    <div class="row">
+      <label for="selObs">Obstacle</label>
+      <select id="selObs">
+        <option value="cylindre">Cylindre</option>
+        <option value="carre">Barre carrée</option>
+        <option value="plaque">Plaque plane</option>
+        <option value="goutte">Forme profilée (goutte)</option>
+        <option value="naca0012">Profil d'aile symétrique (NACA 0012)</option>
+        <option value="naca4412">Profil d'aile cambré (NACA 4412)</option>
+      </select>
+    </div>
+    <div class="row">
+      <label for="selVue">Champ affiché</label>
+      <select id="selVue">
+        <option value="vort">Vorticité (rotation du fluide)</option>
+        <option value="vit">Norme de la vitesse</option>
+        <option value="pres">Pression</option>
+      </select>
+    </div>
+    <div class="row">
+      <label for="selTrac">Traceurs</label>
+      <select id="selTrac">
+        <option value="fumee">Filets de fumée</option>
+        <option value="aucun">Aucun</option>
+      </select>
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sRe">Nombre de Reynolds Re</label><span class="val" id="vRe"></span></div>
+      <input type="range" id="sRe" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sA">Angle d'attaque α</label><span class="val" id="vA"></span></div>
+      <input type="range" id="sA" min="0" max="200" step="1">
+    </div>
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <button id="bCam">Vue initiale de la caméra</button>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p><p id="l5"></p><p id="l6" class="alerte"></p></div>
+    <p class="hint">Vue 3D : glisser pour tourner, molette pour zoomer, clic droit pour déplacer.<br>
+      Calcul 2D par la méthode de Boltzmann sur réseau (D2Q9), avec un modèle de turbulence de sous-maille. Re et α se modifient pendant le calcul ; changer d'obstacle relance l'écoulement. Les parois de la veine gênent un peu l'écoulement (effet de blocage), ce qui augmente légèrement C_D.</p>
+  </aside>
+  <main class="box res">
+    <div class="fig" id="v3d"><div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+    <div class="fig" id="vG1"><canvas id="cG1"></canvas></div>
+    <div class="fig" id="vG2"><canvas id="cG2"></canvas></div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');          // équivalent de :.3g, virgule décimale
+const fr = (x, d) => x.toFixed(d).replace('.', ',');                            // nombre fixe de décimales
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);                     // slider → valeur (linéaire)
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1; // Aléatoire reproductible (équivalent de np.random.default_rng(1))
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke();
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+function scene3D(container, {cam, target, fov = 34, fovNarrow = 58}) {
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0x171a1e);
+  container.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(fov, 2, 0.1, 100);
+  const C0 = new THREE.Vector3(...cam), T0 = new THREE.Vector3(...target);
+  camera.position.copy(C0); camera.lookAt(T0);
+  let controls = null;
+  if (THREE.OrbitControls) { controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.copy(T0); controls.enableDamping = true; }
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(-2, 4, 5); scene.add(dl);
+  const resize = () => { const w = container.clientWidth, h = container.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.fov = w / h < 1.4 ? fovNarrow : fov; camera.updateProjectionMatrix(); };
+  const reset = () => { camera.position.copy(C0); if (controls) controls.target.copy(T0); camera.lookAt(T0); };
+  return {renderer, scene, camera, controls, resize, reset, render(){ if (controls) controls.update(); renderer.render(scene, camera); }};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et physique de la simulation (Boltzmann sur réseau D2Q9)
+// =====================================================================================
+const NX = 420, NY = 170, N = NX * NY;   // réseau (cellules)
+const U0 = 0.1;                          // vitesse d'entrée en unités de réseau (Mach ≈ 0,17)
+const CS = 0.18;                         // constante de Smagorinsky (modèle de sous-maille)
+const XC = 105, YC = NY / 2;             // position de l'obstacle (cellules)
+const BUDGET = 18;                       // ms de calcul par image
+const T_FEN = 40;                        // fenêtre du graphique, en temps adimensionnel t* = tU/L
+const CX = [0, 1, 0, -1, 0, 1, -1, -1, 1], CY = [0, 0, 1, 0, -1, 1, 1, -1, -1];
+const W = [4/9, 1/9, 1/9, 1/9, 1/9, 1/36, 1/36, 1/36, 1/36];
+const OPP = [0, 3, 4, 1, 2, 7, 8, 5, 6], MIRY = [0, 1, 4, 3, 2, 8, 7, 6, 5];
+
+// Obstacles : contour en unités de la longueur de référence L (origine au centre de rotation), L en cellules
+function naca(t, m = 0, p = 0.4, n = 60) {
+  const up = [], lo = [];
+  for (let i = 0; i <= n; i++) {
+    const b = Math.PI * i / n, x = (1 - Math.cos(b)) / 2;
+    const yt = 5 * t * (0.2969 * Math.sqrt(x) - 0.1260 * x - 0.3516 * x * x + 0.2843 * x ** 3 - 0.1036 * x ** 4);
+    const yc = m === 0 ? 0 : x < p ? m / p ** 2 * (2 * p * x - x * x) : m / (1 - p) ** 2 * (1 - 2 * p + 2 * p * x - x * x);
+    up.push([x - 0.25, yc + yt]); lo.push([x - 0.25, yc - yt]);
+  }
+  return up.concat(lo.reverse().slice(1, -1));
+}
+const cercle = Array.from({length:72}, (_, i) => [0.5 * Math.cos(i * Math.PI / 36), 0.5 * Math.sin(i * Math.PI / 36)]);
+const OBST = {
+  cylindre: {L:24, pts:cercle,                                   alpha:0, ref:'diamètre'},
+  carre:    {L:24, pts:[[-0.5,-0.5],[0.5,-0.5],[0.5,0.5],[-0.5,0.5]], alpha:0, ref:'côté'},
+  plaque:   {L:28, pts:[[-0.5,-0.06],[0.5,-0.06],[0.5,0.06],[-0.5,0.06]], alpha:90, ref:'largeur'},
+  goutte:   {L:22, pts:naca(0.38).map(([x, y]) => [x / 0.38, y / 0.38]), alpha:0, ref:'épaisseur'},
+  naca0012: {L:64, pts:naca(0.12),                               alpha:8, ref:'corde'},
+  naca4412: {L:64, pts:naca(0.12, 0.04, 0.4),                    alpha:8, ref:'corde'}
+};
+
+const S = {t:0, step:0, running:false};
+let f = new Float32Array(9 * N), f2 = new Float32Array(9 * N);
+const bord = new Uint8Array(N);          // 1 : cellule au bord du domaine ou voisine de l'obstacle (traitement général)
+const RHO = new Float32Array(N), UX = new Float32Array(N), UY = new Float32Array(N);
+const solide = new Uint8Array(N);
+const feqIn = new Float32Array(9);
+const feq = (i, r, ux, uy) => { const cu = CX[i] * ux + CY[i] * uy; return W[i] * r * (1 + 3 * cu + 4.5 * cu * cu - 1.5 * (ux * ux + uy * uy)); };
+const majEntree = u => { for (let i = 0; i < 9; i++) feqIn[i] = feq(i, 1, u, 0); };   // entrée : équilibre à la vitesse u
+majEntree(U0);
+
+// Contour de l'obstacle en cellules, tourné de l'angle d'attaque (α > 0 : nez vers le haut)
+function contour() {
+  const o = OBST[S.obs], a = S.alpha * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+  return o.pts.map(([x, y]) => [XC + o.L * (x * c + y * s), YC + o.L * (-x * s + y * c)]);
+}
+function dansPolygone(px, py, P) {
+  let inside = false;
+  for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
+    const [xi, yi] = P[i], [xj, yj] = P[j];
+    if ((yi > py) !== (yj > py) && px < (xj - xi) * (py - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+// Masque des cellules solides ; les cellules libérées repartent au repos
+function majMasque() {
+  const P = contour();
+  let x0 = NX, x1 = 0, y0 = NY, y1 = 0;
+  for (const [x, y] of P) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++) {
+    const k = y * NX + x, was = solide[k];
+    const now = x >= x0 - 1 && x <= x1 + 1 && y >= y0 - 1 && y <= y1 + 1 && dansPolygone(x + 0.5, y + 0.5, P) ? 1 : 0;
+    solide[k] = now;
+    if (was && !now) { for (let i = 0; i < 9; i++) f[i * N + k] = W[i]; RHO[k] = 1; UX[k] = UY[k] = 0; }
+  }
+  for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++) {
+    const k = y * NX + x;
+    let b = x === 0 || y === 0 || x === NX - 1 || y === NY - 1 ? 1 : 0;
+    if (!b) for (let i = 1; i < 9; i++) if (solide[k + CX[i] + CY[i] * NX]) { b = 1; break; }
+    bord[k] = b;
+  }
+  S.solides = []; for (let k = 0; k < N; k++) if (solide[k]) S.solides.push(k);
+  S.P = P;
+}
+// Écoulement uniforme, avec une petite perturbation dissymétrique qui déclenche le détachement des tourbillons
+function initEcoulement() {
+  const L = OBST[S.obs].L;
+  for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++) {
+    const k = y * NX + x, pert = x > XC + 0.5 * L && x < XC + 2.5 * L && y > YC && y < YC + 0.8 * L ? 0.12 * U0 : 0;
+    const ux = solide[k] ? 0 : U0, uy = solide[k] ? 0 : pert;
+    for (let i = 0; i < 9; i++) f[i * N + k] = feq(i, 1, ux, uy);
+    RHO[k] = 1; UX[k] = ux; UY[k] = uy;
+  }
+}
+
+// Un pas de temps : propagation (« pull ») + collision BGK avec viscosité turbulente de Smagorinsky.
+// Renvoie la force exercée sur l'obstacle (échange de quantité de mouvement aux liens solides).
+// Les cellules intérieures suivent un chemin rapide déroulé ; les cellules de bord, le chemin général.
+const fi = new Float64Array(9), fe = new Float64Array(9);
+function pas() {
+  const tau0 = S.tau0, cs2 = 18 * CS * CS, N2 = 2 * N, N3 = 3 * N, N4 = 4 * N, N5 = 5 * N, N6 = 6 * N, N7 = 7 * N, N8 = 8 * N;
+  const a = f, b = f2;
+  let Fx = 0, Fy = 0;
+  for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++) {
+    const k = y * NX + x;
+    if (solide[k]) continue;
+    let f0, f1, f2_, f3, f4, f5, f6, f7, f8;
+    if (!bord[k]) {
+      f0 = a[k]; f1 = a[N + k - 1]; f2_ = a[N2 + k - NX]; f3 = a[N3 + k + 1]; f4 = a[N4 + k + NX];
+      f5 = a[N5 + k - 1 - NX]; f6 = a[N6 + k + 1 - NX]; f7 = a[N7 + k + 1 + NX]; f8 = a[N8 + k - 1 + NX];
+    } else {
+      for (let i = 0; i < 9; i++) {
+        const xs = x - CX[i], ys = y - CY[i];
+        let v;
+        if (ys < 0 || ys >= NY) v = a[MIRY[i] * N + y * NX + Math.min(Math.max(xs, 0), NX - 1)];   // paroi glissante
+        else if (xs < 0) v = feqIn[i];                                                             // entrée
+        else if (xs >= NX) v = a[i * N + k];                                                       // sortie
+        else { const ks = ys * NX + xs;
+          if (solide[ks]) { v = a[OPP[i] * N + k]; Fx -= 2 * CX[i] * v; Fy -= 2 * CY[i] * v; }      // rebond sur l'obstacle
+          else v = a[i * N + ks]; }
+        fi[i] = v;
+      }
+      f0 = fi[0]; f1 = fi[1]; f2_ = fi[2]; f3 = fi[3]; f4 = fi[4]; f5 = fi[5]; f6 = fi[6]; f7 = fi[7]; f8 = fi[8];
+    }
+    const r = f0 + f1 + f2_ + f3 + f4 + f5 + f6 + f7 + f8;
+    const ux = (f1 - f3 + f5 - f6 - f7 + f8) / r, uy = (f2_ - f4 + f5 + f6 - f7 - f8) / r;
+    const u2 = 1.5 * (ux * ux + uy * uy), r9 = r * 4 / 9, r1 = r / 9, r36 = r / 36;
+    const e0 = r9 * (1 - u2);
+    const e1 = r1 * (1 + 3 * ux + 4.5 * ux * ux - u2), e3 = r1 * (1 - 3 * ux + 4.5 * ux * ux - u2);
+    const e2 = r1 * (1 + 3 * uy + 4.5 * uy * uy - u2), e4 = r1 * (1 - 3 * uy + 4.5 * uy * uy - u2);
+    const p = ux + uy, m = -ux + uy;
+    const e5 = r36 * (1 + 3 * p + 4.5 * p * p - u2), e7 = r36 * (1 - 3 * p + 4.5 * p * p - u2);
+    const e6 = r36 * (1 + 3 * m + 4.5 * m * m - u2), e8 = r36 * (1 - 3 * m + 4.5 * m * m - u2);
+    const d1 = f1 - e1, d2 = f2_ - e2, d3 = f3 - e3, d4 = f4 - e4, d5 = f5 - e5, d6 = f6 - e6, d7 = f7 - e7, d8 = f8 - e8;
+    const dd = d5 + d6 + d7 + d8, pxx = d1 + d3 + dd, pyy = d2 + d4 + dd, pxy = d5 - d6 + d7 - d8;
+    const Q = Math.sqrt(pxx * pxx + pyy * pyy + 2 * pxy * pxy);
+    const om = 2 / (tau0 + Math.sqrt(tau0 * tau0 + cs2 * Q / r));
+    b[k] = f0 - om * (f0 - e0); b[N + k] = f1 - om * d1; b[N2 + k] = f2_ - om * d2; b[N3 + k] = f3 - om * d3; b[N4 + k] = f4 - om * d4;
+    b[N5 + k] = f5 - om * d5; b[N6 + k] = f6 - om * d6; b[N7 + k] = f7 - om * d7; b[N8 + k] = f8 - om * d8;
+    RHO[k] = r; UX[k] = ux; UY[k] = uy;
+  }
+  for (let y = 0; y < NY; y++) { const k = y * NX; for (let i = 0; i < 9; i++) b[i * N + k] = feqIn[i]; }
+  // Les cellules solides gardent leurs valeurs (elles servent si l'obstacle tourne)
+  for (const k of S.solides) for (let i = 0; i < 9; i++) b[i * N + k] = a[i * N + k];
+  f = b; f2 = a;
+  return [Fx, Fy];
+}
+
+// Palettes
+function coolwarm(u) {
+  const a = [0.23, 0.30, 0.75], b = [0.87, 0.87, 0.87], c = [0.71, 0.02, 0.15];
+  u = Math.min(Math.max(u, 0), 1);
+  const [p, q, w] = u < 0.5 ? [a, b, 2 * u] : [b, c, 2 * u - 1];
+  return [p[0] + (q[0] - p[0]) * w, p[1] + (q[1] - p[1]) * w, p[2] + (q[2] - p[2]) * w];
+}
+const SEQ = [[0.09, 0.10, 0.12], [0.13, 0.28, 0.52], [0.39, 0.71, 0.96], [0.90, 0.91, 0.93], [1.0, 0.84, 0.31], [1.0, 0.55, 0.15]];
+function sequentiel(u) {
+  u = Math.min(Math.max(u, 0), 1) * (SEQ.length - 1); const i = Math.min(Math.floor(u), SEQ.length - 2), w = u - i;
+  return [0, 1, 2].map(j => SEQ[i][j] + (SEQ[i + 1][j] - SEQ[i][j]) * w);
+}
+// 256 couleurs précalculées par palette
+const LUT = {cw:new Uint8Array(768), seq:new Uint8Array(768)};
+for (let i = 0; i < 256; i++) { const a = coolwarm(i / 255), b = sequentiel(i / 255); for (let j = 0; j < 3; j++) { LUT.cw[3*i+j] = 255 * a[j]; LUT.seq[3*i+j] = 255 * b[j]; } }
+const ECH = {vort:4, vit:1.6, pres:1.5};    // pleine échelle : ω·L/U, |u|/U, Cp
+
+function niceTicks(a, b, n = 5) {
+  if (!(b - a > 1e-9)) { a -= 0.5; b += 0.5; }
+  const raw = (b - a) / n, e = 10 ** Math.floor(Math.log10(raw)), m = raw / e;
+  const st = Math.max((m < 1.5 ? 1 : m < 3 ? 2 : m < 7 ? 5 : 10) * e, 0.1);
+  const lo = Math.floor(a / st) * st, hi = Math.ceil(b / st) * st, ticks = [];
+  for (let t = lo; t <= hi + st / 2; t += st) ticks.push(+t.toFixed(6));
+  return {lo, hi, ticks};
+}
+
+// =====================================================================================
+// [À ADAPTER] Scène 3D : champ en texture sur un plan, obstacle extrudé, traceurs
+// =====================================================================================
+const SC = 0.025;                         // m de la vue par cellule (veine de 10,5 m × 4 m)
+const V = scene3D($('v3d'), {cam:[4.6, -2.6, 9.2], target:[4.9, 2.0, 0]});
+const texData = new Uint8Array(4 * N);
+const tex = new THREE.DataTexture(texData, NX, NY, THREE.RGBAFormat);
+tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearFilter;
+const plan = new THREE.Mesh(new THREE.PlaneGeometry(NX * SC, NY * SC), new THREE.MeshBasicMaterial({map:tex}));
+plan.position.set(NX * SC / 2, NY * SC / 2, 0); V.scene.add(plan);
+const matParoi = new THREE.MeshStandardMaterial({color:0x6d7782, roughness:0.8});
+for (const y of [-0.06, NY * SC + 0.06]) { const p = new THREE.Mesh(new THREE.BoxGeometry(NX * SC, 0.12, 0.5), matParoi); p.position.set(NX * SC / 2, y, 0.2); V.scene.add(p); }
+let obstacle = null;
+const matObs = new THREE.MeshStandardMaterial({color:0xa1887f, roughness:0.6});
+function majObstacle3D() {
+  if (obstacle) { V.scene.remove(obstacle); obstacle.geometry.dispose(); }
+  const sh = new THREE.Shape(S.P.map(([x, y]) => new THREE.Vector2(x * SC, y * SC)));
+  obstacle = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, {depth:0.45, bevelEnabled:false}), matObs);
+  obstacle.position.z = -0.1; V.scene.add(obstacle);
+}
+
+// Traceurs émis par un peigne à l'entrée (filets de fumée)
+const NPT = 9000, NRAKE = 23, EMIS = 14;   // nombre max, nombre de buses, pas entre deux émissions
+const TX = new Float32Array(NPT).fill(-1), TY = new Float32Array(NPT);
+let tNext = 0;
+const tracGeo = new THREE.BufferGeometry();
+tracGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * NPT).fill(-100), 3));
+const disque = (() => { const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d');
+  g.fillStyle = '#fff'; g.beginPath(); g.arc(32, 32, 30, 0, 2 * Math.PI); g.fill(); return new THREE.CanvasTexture(cv); })();
+const traceurs = new THREE.Points(tracGeo, new THREE.PointsMaterial({size:0.045, color:0xffffff, map:disque, alphaTest:0.5, transparent:true, opacity:0.9}));
+traceurs.frustumCulled = false; V.scene.add(traceurs);
+// Traceurs sombres : bien visibles sur les zones claires où l'écoulement est peu perturbé
+const couleurTraceurs = () => traceurs.material.color.set(0x1e2227);
+function vitesseEn(x, y) {     // interpolation bilinéaire du champ de vitesse
+  const i = Math.min(Math.max(Math.floor(x - 0.5), 0), NX - 2), j = Math.min(Math.max(Math.floor(y - 0.5), 0), NY - 2);
+  const a = Math.min(Math.max(x - 0.5 - i, 0), 1), b = Math.min(Math.max(y - 0.5 - j, 0), 1), k = j * NX + i;
+  const m = (A) => (1 - a) * (1 - b) * A[k] + a * (1 - b) * A[k + 1] + (1 - a) * b * A[k + NX] + a * b * A[k + NX + 1];
+  return [m(UX), m(UY)];
+}
+function avanceTraceurs(n) {
+  for (let s = 0; s < n; s++) if (--tNext <= 0) {
+    tNext = EMIS;
+    for (let r = 0; r < NRAKE; r++) { let q = -1; for (let t = 0; t < 40; t++) { const c = (S.pt = ((S.pt || 0) + 1) % NPT); if (TX[c] < 0) { q = c; break; } }
+      if (q < 0) q = S.pt; TX[q] = 1.5; TY[q] = NY * (r + 0.5) / NRAKE; }
+  }
+  const pos = tracGeo.attributes.position.array, sub = Math.max(1, Math.ceil(n / 6)), h = n / sub;
+  for (let p = 0; p < NPT; p++) {
+    if (TX[p] < 0) { pos[3*p+2] = -100; continue; }
+    for (let s = 0; s < sub; s++) { const [u, v] = vitesseEn(TX[p], TY[p]); TX[p] += u * h; TY[p] += v * h; }
+    const k = Math.floor(TY[p]) * NX + Math.floor(TX[p]);
+    if (TX[p] >= NX - 1 || TY[p] < 0 || TY[p] >= NY || solide[k]) { TX[p] = -1; pos[3*p+2] = -100; continue; }
+    pos[3*p] = TX[p] * SC; pos[3*p+1] = TY[p] * SC; pos[3*p+2] = 0.02;
+  }
+  tracGeo.attributes.position.needsUpdate = true;
+}
+
+// Texture du champ affiché
+function majTexture() {
+  const vue = $('selVue').value, L = OBST[S.obs].L, e = ECH[vue], lut = vue === 'vit' ? LUT.seq : LUT.cw;
+  for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++) {
+    const k = y * NX + x, o = 4 * k;
+    if (solide[k]) { texData[o] = 161; texData[o+1] = 136; texData[o+2] = 127; texData[o+3] = 255; continue; }
+    let u;
+    if (vue === 'vort') {
+      const xp = Math.min(x + 1, NX - 1), xm = Math.max(x - 1, 0), yp = Math.min(y + 1, NY - 1), ym = Math.max(y - 1, 0);
+      const w = (UY[y*NX+xp] - UY[y*NX+xm]) / (xp - xm) - (UX[yp*NX+x] - UX[ym*NX+x]) / (yp - ym);
+      u = 0.5 + 0.5 * w * L / U0 / e;
+    } else if (vue === 'vit') u = Math.hypot(UX[k], UY[k]) / U0 / e;
+    else u = 0.5 + 0.5 * ((RHO[k] - 1) / 3) / (0.5 * U0 * U0) / e;
+    const c = 3 * Math.round(255 * Math.min(Math.max(u, 0), 1));
+    texData[o] = lut[c]; texData[o+1] = lut[c+1]; texData[o+2] = lut[c+2]; texData[o+3] = 255;
+  }
+  tex.needsUpdate = true;
+}
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+const pRe = slider('sRe', 'vRe', [5, 1000], {log:true, init:100, format:y => fmt3(y), onChange:updateParametres});
+const pA = slider('sA', 'vA', [-20, 90], {init:0, format:y => `${fr(y, 0)}°`, onChange:() => { S.alpha = pA.value; majMasque(); majObstacle3D(); updateParametres(); }});
+$('selObs').addEventListener('change', () => { S.obs = $('selObs').value; pA.set(OBST[S.obs].alpha); initPlot(); });
+$('selVue').addEventListener('change', () => { couleurTraceurs(); majTitre(); majTexture(); drawGraphes(); });
+$('selTrac').addEventListener('change', () => { traceurs.visible = $('selTrac').value === 'fumee'; });
+
+function regime(Re) {
+  if (S.obs === 'naca0012' || S.obs === 'naca4412') return Re < 500 ? 'couche limite épaisse, portance réduite' : 'écoulement d’aile à faible Reynolds';
+  return Re < 5 ? 'écoulement rampant, sans décollement' : Re < 45 ? 'deux tourbillons attachés derrière l’obstacle'
+       : Re < 190 ? 'allée de tourbillons de Kármán (laminaire)' : 'sillage turbulent (en réalité tridimensionnel)';
+}
+function updateParametres() {
+  const L = OBST[S.obs].L;
+  S.Re = pRe.value; S.alpha = pA.value;
+  S.nu = U0 * L / S.Re; S.tau0 = 3 * S.nu + 0.5;
+  $('l1').textContent = `Re = UL/ν = ${fmt3(S.Re)} : ${regime(S.Re)}`;
+  majTitre(); majStats();
+}
+function majTitre() {
+  const v = $('selVue').value;
+  const t = v === 'vort' ? 'Vorticité (bleu : rotation horaire, rouge : antihoraire)' : v === 'vit' ? 'Norme de la vitesse (sombre : fluide lent, jaune : rapide)' : 'Pression (bleu : dépression, rouge : surpression)';
+  $('titre').innerHTML = `<b>${t}</b> &nbsp;(écoulement de gauche à droite ; points : filets de fumée)`;
+}
+function initPlot() {
+  S.obs = $('selObs').value; S.alpha = pA.value;
+  solide.fill(0); majMasque(); initEcoulement(); majObstacle3D();
+  TX.fill(-1); tNext = 0;
+  S.step = 0; S.t = 0; S.hist = {t:[], cd:[], cl:[]};
+  $('l6').textContent = '';
+  updateParametres();
+  drawState(0, [0, 0]);
+}
+
+// Moyennes et nombre de Strouhal sur les 15 dernières unités de t*
+function majStats() {
+  const o = OBST[S.obs], h = S.hist || {t:[]}, t1 = S.t, idx = [];
+  for (let i = 0; i < h.t.length; i++) if (h.t[i] > Math.max(t1 - 15, 8)) idx.push(i);
+  const isAile = S.obs.startsWith('naca');
+  if (idx.length < 20) {
+    $('l2').textContent = 'Coefficient de traînée moyen : C_D = … (régime transitoire)';
+    $('l3').textContent = 'Coefficient de portance moyen : C_L = …';
+    $('l4').textContent = 'Nombre de Strouhal : St = fL/U = …';
+  } else {
+    const cd = idx.reduce((s, i) => s + h.cd[i], 0) / idx.length, cl = idx.reduce((s, i) => s + h.cl[i], 0) / idx.length;
+    let amp = 0, cr = [];
+    for (const i of idx) amp = Math.max(amp, Math.abs(h.cl[i] - cl));
+    for (let j = 1; j < idx.length; j++) { const a = h.cl[idx[j-1]] - cl, b = h.cl[idx[j]] - cl; if (a < 0 && b >= 0) cr.push(h.t[idx[j-1]] + (h.t[idx[j]] - h.t[idx[j-1]]) * (-a) / (b - a)); }
+    // Période régulière exigée (écart relatif des périodes < 25 %) pour ne pas confondre bruit et détachement
+    const per = cr.slice(1).map((c, j) => c - cr[j]), pm = per.reduce((s, v) => s + v, 0) / (per.length || 1);
+    const cv = per.length ? Math.sqrt(per.reduce((s, v) => s + (v - pm) ** 2, 0) / per.length) / pm : 1;
+    const st = amp > 0.05 && per.length >= 2 && cv < 0.25 ? 1 / pm : null;
+    $('l2').textContent = `Coefficient de traînée moyen : C_D = ${fmt3(cd)}`;
+    $('l3').textContent = `Coefficient de portance moyen : C_L = ${fmt3(cl)}` + (isAile && cd > 0 ? `  (finesse C_L/C_D = ${fmt3(cl / cd)})` : '');
+    $('l4').textContent = st ? `Nombre de Strouhal : St = fL/U = ${fmt3(st)}` : 'Nombre de Strouhal : pas de détachement périodique';
+  }
+  $('l5').textContent = isAile ? `Théorie de l'aile mince (Re élevé) : C_L ≈ 2π·sin α = ${fmt3(2 * Math.PI * Math.sin(S.alpha * Math.PI / 180))}`
+    : `Longueur de référence L = ${o.ref} de l'obstacle ; coefficients rapportés à ½ρU²L`;
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+function drawState(n, F) {
+  const o = OBST[S.obs], q = 0.5 * U0 * U0 * o.L;
+  if (n > 0) { S.hist.t.push(S.t); S.hist.cd.push(F[0] / q); S.hist.cl.push(F[1] / q);
+    while (S.hist.t.length && S.hist.t[0] < S.t - T_FEN) { S.hist.t.shift(); S.hist.cd.shift(); S.hist.cl.shift(); } }
+  majTexture();
+  if (traceurs.visible) avanceTraceurs(n);
+  $('temps').textContent = `t* = tU/L = ${fr(S.t, 1)}  |  ${S.step} pas de calcul`;
+  if (S.step % 60 < n || n === 0) majStats();
+  drawGraphes();
+}
+function drawGraphes() {
+  if (!S.hist) return;
+  const h = S.hist, t0 = Math.max(0, S.t - T_FEN);
+  let lo = 0, hi = 0.5;
+  for (let i = 0; i < h.t.length; i++) if (h.t[i] > t0 + 2 || S.t < 6) { lo = Math.min(lo, h.cd[i], h.cl[i]); hi = Math.max(hi, h.cd[i], h.cl[i]); }
+  lo = Math.max(lo, -4); hi = Math.min(hi, 6);
+  const tk = niceTicks(lo, hi + 0.35 * (hi - lo), 4), st = T_FEN / 8;
+  plot2D($('cG1'), {xlim:[t0, t0 + T_FEN], ylim:[tk.lo, tk.hi], yticks:tk.ticks, xlabel:'Temps adimensionnel t* = tU/L', ylabel:'Coefficient',
+    xticks:Array.from({length:9}, (_, i) => Math.ceil(t0 / st) * st + i * st).filter(t => t <= t0 + T_FEN),
+    series:[{x:h.t, y:h.cd, color:COL.rose, label:'Traînée C_D'}, {x:h.t, y:h.cl, color:COL.bleu, label:'Portance C_L'}]});
+  // Bandeau : échelle de couleur du champ affiché
+  const [g, Wd, Hd] = fitCanvas($('cG2'));
+  const vue = $('selVue').value, e = ECH[vue], lut = vue === 'vit' ? LUT.seq : LUT.cw;
+  const ml = 30, mr = 30, w = Wd - ml - mr, y = 34, hh = 18;
+  g.clearRect(0, 0, Wd, Hd);
+  for (let i = 0; i < w; i++) { const c = 3 * Math.round(255 * i / (w - 1)); g.fillStyle = `rgb(${lut[c]},${lut[c+1]},${lut[c+2]})`; g.fillRect(ml + i, y, 1.5, hh); }
+  g.font = '13px "Source Sans 3", sans-serif'; g.fillStyle = COL.ink; g.textAlign = 'left';
+  const nom = vue === 'vort' ? 'Vorticité adimensionnelle ω·L/U' : vue === 'vit' ? 'Vitesse relative |v|/U' : 'Coefficient de pression Cp = (p − p∞)/(½ρU²)';
+  g.fillText(nom, ml, y - 10);
+  g.fillStyle = COL.mute; g.textAlign = 'center';
+  const [a, b] = vue === 'vit' ? [0, e] : [-e, e];
+  for (let i = 0; i <= 4; i++) { const v = a + (b - a) * i / 4; g.fillText(fr(v, Number.isInteger(v) ? 0 : 1), ml + w * i / 4, y + hh + 16); }
+}
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// (ici, le pas de temps est celui du réseau : on calcule autant de pas que le budget par image le permet)
+// =====================================================================================
+const bStart = $('bStart');
+bStart.addEventListener('click', () => { S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', () => { S.running = false; bStart.classList.remove('on'); });
+$('bInit').addEventListener('click', initPlot);
+$('bCam').addEventListener('click', V.reset);
+
+const ro = new ResizeObserver(() => { V.resize(); drawGraphes(); });
+for (const id of ['v3d', 'vG1', 'vG2']) ro.observe($(id));
+
+function loop() {
+  if (S.running) {
+    const t0 = performance.now(); let n = 0, Fx = 0, Fy = 0;
+    do { const [a, b] = pas(); Fx += a; Fy += b; n++; } while (performance.now() - t0 < BUDGET && n < 40);
+    S.step += n; S.t = S.step * U0 / OBST[S.obs].L;
+    if (!Number.isFinite(RHO[YC * NX + NX - 20]) || !Number.isFinite(Fx)) {
+      initPlot(); $('l6').textContent = 'Le calcul est devenu instable et a été relancé. Diminuer le nombre de Reynolds.';
+    } else drawState(n, [Fx / n, Fy / n]);
+  }
+  V.render();
+  requestAnimationFrame(loop);
+}
+S.obs = 'cylindre';
+couleurTraceurs();
+initPlot();
+V.resize();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

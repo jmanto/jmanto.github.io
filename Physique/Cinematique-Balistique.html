@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cinématique – Balistique</title>
+<meta name="claude:search" content="Tir balistique avec ou sans frottement (linéaire ou quadratique, réglé par la vitesse limite) : trajectoire, vecteurs vitesse et accélération, composantes vx et vy, portée en fonction de l'angle et angle optimal, faisceau de trajectoires, parabole de sûreté (enveloppe), expérience du singe et du chasseur. Intégration RK4 en 3D prévue pour ajouter Coriolis.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     CANEVAS DES SIMULATIONS WEB (three.js) — Jean-Marie Antonietti, 2026
+     Cinématique : balistique (frottement, portée, parabole de sûreté, singe et chasseur).
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+
+/* ---------- [À ADAPTER] Règles propres à cette simulation ---------- */
+input[type=checkbox]{accent-color:var(--acc);width:17px;height:17px;flex:none;cursor:pointer}
+.chk{display:flex;align-items:center;gap:8px;margin-bottom:6px;cursor:pointer}
+.chk .pastille{width:14px;height:3px;border-radius:2px;flex:none}
+.cache{display:none}
+.calc .msg{color:var(--jaune)}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres ---------- -->
+  <aside class="box">
+    <h1>Balistique</h1>
+    <div class="row">
+      <label for="selM">Mode</label>
+      <select id="selM">
+        <option value="simple">Tir simple</option>
+        <option value="faisceau">Faisceau d'angles (portée maximale)</option>
+        <option value="surete">Parabole de sûreté</option>
+        <option value="singe">Le singe et le chasseur</option>
+      </select>
+    </div>
+    <div class="row">
+      <label for="selF">Frottement de l'air</label>
+      <select id="selF">
+        <option value="0">Aucun</option>
+        <option value="1">Linéaire (∝ v)</option>
+        <option value="2">Quadratique (∝ v²)</option>
+      </select>
+    </div>
+    <div class="row">
+      <label for="selVit">Vitesse de lecture</label>
+      <select id="selVit"><option value="0.25">ralenti × 1/4</option><option value="0.5">ralenti × 1/2</option><option value="1" selected>temps réel</option><option value="2">accéléré × 2</option></select>
+    </div>
+    <div class="row" data-f="1 2"><div class="lab"><label for="sVt">Vitesse limite de chute</label><span class="val" id="vVt"></span></div><input type="range" id="sVt" min="0" max="200" step="1"></div>
+    <div class="row"><div class="lab"><label for="sV0">Vitesse initiale v₀</label><span class="val" id="vV0"></span></div><input type="range" id="sV0" min="0" max="200" step="1"></div>
+    <div class="row" data-m="simple faisceau surete"><div class="lab"><label for="sAl">Angle de tir α</label><span class="val" id="vAl"></span></div><input type="range" id="sAl" min="0" max="200" step="1"></div>
+    <div class="row"><div class="lab"><label for="sH0">Hauteur de tir h₀</label><span class="val" id="vH0"></span></div><input type="range" id="sH0" min="0" max="200" step="1"></div>
+    <div class="row" data-m="singe"><div class="lab"><label for="sD">Distance du singe d</label><span class="val" id="vD"></span></div><input type="range" id="sD" min="0" max="200" step="1"></div>
+    <div class="row" data-m="singe"><div class="lab"><label for="sHs">Hauteur du singe H</label><span class="val" id="vHs"></span></div><input type="range" id="sHs" min="0" max="200" step="1"></div>
+
+    <h2>Affichage</h2>
+    <label class="chk"><input type="checkbox" id="cVec" checked><span class="pastille" style="background:linear-gradient(90deg,var(--bleu) 50%,var(--rose) 50%)"></span>Vecteurs v et a</label>
+    <label class="chk"><input type="checkbox" id="cComp"><span class="pastille" style="background:var(--vert)"></span>Composantes vₓ et vᵧ</label>
+    <label class="chk"><input type="checkbox" id="cRef" checked><span class="pastille" style="background:var(--mute)"></span>Trajectoire sans frottement (référence)</label>
+    <label class="chk" data-m="simple faisceau singe"><input type="checkbox" id="cEnv"><span class="pastille" style="background:var(--jaune)"></span>Parabole de sûreté</label>
+
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <button id="bCam">Vue initiale de la caméra</button>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p><p id="l5"></p><p id="l6" class="msg"></p></div>
+    <p class="hint">Vue 3D : glisser pour tourner, molette pour zoomer, clic droit pour déplacer. La parabole de sûreté est l'enveloppe de toutes les trajectoires de même vitesse initiale : aucun point au-dessus n'est atteignable.</p>
+  </aside>
+
+  <main class="box res" style="--rows:minmax(240px,1.2fr) minmax(280px,1.3fr);--rows-m:260px auto">
+    <div class="fig" id="v3d"><div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+    <div class="multi" style="--cols:2fr 1fr">
+      <div class="fig" id="vG1"><canvas id="cG1"></canvas><div class="cap"><span><b>Trajectoire</b> &nbsp;<span id="capEch"></span></span><span class="val" id="capT"></span></div></div>
+      <div class="col">
+        <div class="fig" id="vG2"><canvas id="cG2"></canvas><div class="cap"><span><b>Composantes de la vitesse</b></span></div></div>
+        <div class="fig" id="vG3"><canvas id="cG3"></canvas><div class="cap"><span><b>Portée en fonction de l'angle</b></span><span class="val" id="capP"></span></div></div>
+      </div>
+    </div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// (plot2D avec les options rétrocompatibles mt, xfmt, yfmt et marqueurs, comme dans Cinematique-Mesure-g)
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');
+const fr = (x, d) => x.toFixed(d).replace('.', ',');
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1;
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = opt.mt ?? 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const defFmt = t => fr(t, Number.isInteger(t) ? 0 : 1), xf = opt.xfmt || defFmt, yf = opt.yfmt || defFmt;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(xf(t), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(yf(t), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    if (s.line !== false) {
+      g.strokeStyle = s.color; g.lineWidth = s.lw || 2; g.setLineDash(s.dash || []); g.beginPath();
+      s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+    }
+    if (s.marker) {
+      g.setLineDash([]); const r = s.r || 4;
+      s.x.forEach((x, i) => { g.beginPath(); g.arc(X(x), Y(s.y[i]), r, 0, 2 * Math.PI);
+        if (s.marker === 'oh') { g.strokeStyle = s.color; g.lineWidth = 1.5; g.stroke(); } else { g.fillStyle = s.color; g.fill(); } });
+    }
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label && s.x.length)) {
+    const lx = W - mr - 150;
+    if (s.marker && s.line === false) { g.beginPath(); g.arc(lx + 11, ly - 4, s.r || 4, 0, 2 * Math.PI);
+      if (s.marker === 'oh') { g.strokeStyle = s.color; g.lineWidth = 1.5; g.stroke(); } else { g.fillStyle = s.color; g.fill(); } }
+    else { g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke(); g.setLineDash([]); }
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H, ml, mr, mt, mb};
+}
+
+function scene3D(container, {cam, target, fov = 34, fovNarrow = 58}) {
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0x171a1e);
+  container.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(fov, 2, 0.1, 100);
+  const C0 = new THREE.Vector3(...cam), T0 = new THREE.Vector3(...target);
+  camera.position.copy(C0); camera.lookAt(T0);
+  let controls = null;
+  if (THREE.OrbitControls) { controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.copy(T0); controls.enableDamping = true; }
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(-2, 4, 5); scene.add(dl);
+  const resize = () => { const w = container.clientWidth, h = container.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.fov = w / h < 1.4 ? fovNarrow : fov; camera.updateProjectionMatrix(); };
+  const reset = () => { camera.position.copy(C0); if (controls) controls.target.copy(T0); camera.lookAt(T0); };
+  return {renderer, scene, camera, controls, resize, reset, render(){ if (controls) controls.update(); renderer.render(scene, camera); }};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et physique
+// Mouvement intégré en 3D (x horizontal, y vertical, z latéral) par Runge-Kutta 4.
+// OMEGA est la rotation du référentiel (nulle ici) : il suffira de la renseigner pour ajouter
+// le terme de Coriolis −2 Ω × v (et éventuellement le terme centrifuge) dans une version ultérieure.
+// =====================================================================================
+const G = 9.81, DT = 0.004, R_TOUCHE = 0.6;
+const OMEGA = [0, 0, 0];               // rad/s, rotation du référentiel (réservé pour Coriolis)
+const S = {t:0, running:false, mode:'simple', tirs:[], singe:null, ref:null, env:null, portees:null};
+
+function acceleration(v, frot = +$('selF').value) {
+  const vt = pVt.value, n = Math.hypot(v[0], v[1], v[2]);
+  const k = frot === 1 ? G / vt : frot === 2 ? G * n / (vt * vt) : 0;           // a_frottement = −k v
+  const cor = [2 * (OMEGA[1] * v[2] - OMEGA[2] * v[1]), 2 * (OMEGA[2] * v[0] - OMEGA[0] * v[2]), 2 * (OMEGA[0] * v[1] - OMEGA[1] * v[0])];
+  return [-k * v[0] - cor[0], -G - k * v[1] - cor[1], -k * v[2] - cor[2]];
+}
+// Intégration jusqu'au sol (y = 0) ; renvoie les échantillons à pas DT
+function integrer(p0, v0, {frot, dt = DT, tmax = 60} = {}) {
+  let p = [...p0], v = [...v0], t = 0;
+  const T = [0], P = [[...p]], Vv = [[...v]];
+  const f = (vv) => acceleration(vv, frot);
+  while (t < tmax) {
+    const k1v = f(v), k1p = v;
+    const v2 = v.map((x, i) => x + k1v[i] * dt / 2), k2v = f(v2), k2p = v2;
+    const v3 = v.map((x, i) => x + k2v[i] * dt / 2), k3v = f(v3), k3p = v3;
+    const v4 = v.map((x, i) => x + k3v[i] * dt), k4v = f(v4), k4p = v4;
+    const pn = p.map((x, i) => x + dt / 6 * (k1p[i] + 2 * k2p[i] + 2 * k3p[i] + k4p[i]));
+    const vn = v.map((x, i) => x + dt / 6 * (k1v[i] + 2 * k2v[i] + 2 * k3v[i] + k4v[i]));
+    if (pn[1] < 0) {                     // impact : interpolation linéaire jusqu'à y = 0
+      const f0 = p[1] / (p[1] - pn[1]);
+      p = p.map((x, i) => x + (pn[i] - x) * f0); v = v.map((x, i) => x + (vn[i] - x) * f0); t += dt * f0;
+      T.push(t); P.push([...p]); Vv.push([...v]); break;
+    }
+    p = pn; v = vn; t += dt; T.push(t); P.push([...p]); Vv.push([...v]);
+  }
+  let hmax = 0; for (const q of P) hmax = Math.max(hmax, q[1]);
+  return {T, P, V:Vv, tVol:t, portee:p[0], hmax};
+}
+function tir(alpha, frot, dt = DT) {
+  const a = alpha * Math.PI / 180, v0 = pV0.value;
+  return integrer([0, pH0.value, 0], [v0 * Math.cos(a), v0 * Math.sin(a), 0], {frot, dt});
+}
+function echantillon(tr, t) {           // position et vitesse interpolées à l'instant t
+  const tt = Math.min(t, tr.tVol), n = tr.T.length - 1;
+  let i = Math.min(Math.floor(tt / DT), n - 1); while (i > 0 && tr.T[i] > tt) i--; while (i < n - 1 && tr.T[i + 1] < tt) i++;
+  const f = Math.min(Math.max((tt - tr.T[i]) / Math.max(tr.T[i + 1] - tr.T[i], 1e-12), 0), 1);
+  return {p:tr.P[i].map((x, k) => x + (tr.P[i + 1][k] - x) * f), v:tr.V[i].map((x, k) => x + (tr.V[i + 1][k] - x) * f), fini:t >= tr.tVol};
+}
+function porteeAnalytique(alpha) {
+  const a = alpha * Math.PI / 180, v0 = pV0.value, h = pH0.value;
+  return v0 * Math.cos(a) / G * (v0 * Math.sin(a) + Math.sqrt((v0 * Math.sin(a)) ** 2 + 2 * G * h));
+}
+// Enveloppe : maximum des hauteurs atteintes à chaque abscisse par un faisceau dense
+function enveloppe(frot) {
+  const N = 240, trs = [], xm = [];
+  for (let a = 0.5; a < 90; a += 1) { const tr = integrer([0, pH0.value, 0], [pV0.value * Math.cos(a * Math.PI / 180), pV0.value * Math.sin(a * Math.PI / 180), 0], {frot, dt:0.01}); trs.push(tr); xm.push(tr.portee); }
+  const X = Math.max(...xm), xs = [], ys = [];
+  for (let i = 0; i <= N; i++) {
+    const x = X * i / N; let ymax = -Infinity;
+    for (const tr of trs) { const P = tr.P; if (x > P[P.length - 1][0]) continue;
+      let lo = 0, hi = P.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (P[m][0] <= x) lo = m; else hi = m; }
+      const f = (x - P[lo][0]) / Math.max(P[hi][0] - P[lo][0], 1e-12); ymax = Math.max(ymax, P[lo][1] + (P[hi][1] - P[lo][1]) * f); }
+    if (isFinite(ymax)) { xs.push(x); ys.push(ymax); }
+  }
+  ys[0] = Math.max(...trs.map(tr => tr.hmax));             // au-dessus du point de tir : tir vertical
+  for (let i = ys.length - 2; i >= 0; i--) ys[i] = Math.max(ys[i], ys[i + 1]);   // l'enveloppe décroît avec x : supprime les creux dus à l'échantillonnage des angles
+  return {x:xs, y:ys, at(x) { if (x <= xs[0]) return ys[0]; if (x >= xs[xs.length - 1]) return 0; const i = Math.floor(x / X * N), f = x / X * N - i; return ys[i] + (ys[Math.min(i + 1, ys.length - 1)] - ys[i]) * f; }};
+}
+const fx = x => fr(Math.abs(x) < 0.005 ? 0 : x, 1).replace('-', '−');
+function axe(lo, hi, n = 4) {
+  if (hi - lo < 1e-9) { lo -= 1; hi += 1; }
+  const brut = (hi - lo) / n, p = 10 ** Math.floor(Math.log10(brut)), r = brut / p;
+  const pas = Number(((r <= 1 ? 1 : r <= 2 ? 2 : r <= 2.5 ? 2.5 : r <= 5 ? 5 : 10) * p).toPrecision(6));
+  const dec = (String(pas).split('.')[1] || '').length, k0 = Math.floor(lo / pas + 1e-9), k1 = Math.ceil(hi / pas - 1e-9);
+  const ticks = []; for (let k = k0; k <= k1; k++) ticks.push(Number((k * pas).toFixed(dec)));
+  return {lim:[k0 * pas, k1 * pas], ticks, pas, fmt:t => fr(t, dec).replace('-', '−')};
+}
+const couleurAngle = a => `hsl(${200 + 140 * a / 90}, 75%, 65%)`;
+
+// =====================================================================================
+// [À ADAPTER] Scène 3D : sol gradué, tour et canon, projectiles, trajectoires, singe
+// =====================================================================================
+const V = scene3D($('v3d'), {cam:[0, 4, 12], target:[0, 2, 0]});
+const sol = new THREE.Mesh(new THREE.PlaneGeometry(60, 30), new THREE.MeshStandardMaterial({color:0x1f2a22, roughness:1}));
+sol.rotation.x = -Math.PI / 2; sol.position.y = -0.01; V.scene.add(sol);
+const E3 = {k:0.1, x0:0};
+const P3 = (x, y, z = 0) => new THREE.Vector3((x - E3.x0) * E3.k, y * E3.k, -z * E3.k);
+let dyn = new THREE.Group(); V.scene.add(dyn);
+const M = (c, o = {}) => new THREE.MeshStandardMaterial({color:c, roughness:0.6, ...o});
+function etiquette(txt) {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 48;
+  const g = c.getContext('2d'); g.font = '600 30px "Source Sans 3", sans-serif'; g.fillStyle = '#9aa3ad'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, 64, 24);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c), depthWrite:false})); sp.scale.set(0.8, 0.3, 1); return sp;
+}
+function ligne(points, couleur, opts = {}) {
+  const geo = new THREE.BufferGeometry().setFromPoints(points);
+  const mat = opts.dash ? new THREE.LineDashedMaterial({color:couleur, dashSize:0.15, gapSize:0.1, transparent:true, opacity:opts.op ?? 1}) : new THREE.LineBasicMaterial({color:couleur, transparent:true, opacity:opts.op ?? 1});
+  const l = new THREE.Line(geo, mat); if (opts.dash) l.computeLineDistances(); dyn.add(l); return l;
+}
+const HAUT = new THREE.Vector3(0, 1, 0);
+function fleche3(color) {
+  const g = new THREE.Group(), mat = M(color, {roughness:0.4});
+  const cg = new THREE.CylinderGeometry(0.025, 0.025, 1, 12); cg.translate(0, 0.5, 0);
+  const pg = new THREE.ConeGeometry(0.07, 0.18, 16); pg.translate(0, 0.09, 0);
+  const tige = new THREE.Mesh(cg, mat), pointe = new THREE.Mesh(pg, mat); g.add(tige, pointe); V.scene.add(g);
+  return {set(o, d, vis = true) { const L = d.length(); g.visible = vis && L > 0.03; if (!g.visible) return;
+    const p = Math.min(1, L / 0.18), tl = Math.max(L - 0.18 * p, 0.001); tige.scale.y = tl; pointe.scale.set(p, p, p); pointe.position.y = tl;
+    g.position.copy(o); g.quaternion.setFromUnitVectors(HAUT, d.clone().normalize()); }};
+}
+const f3v = fleche3(0x64b5f6), f3a = fleche3(0xf48fb1), f3x = fleche3(0x81c784), f3y = fleche3(0x81c784);
+
+function construire3D() {
+  dyn.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } });
+  V.scene.remove(dyn); dyn = new THREE.Group(); V.scene.add(dyn);
+  // Échelle : la scène occupe environ 12 unités
+  const xmax = S.bornes.x, ymax = S.bornes.y; E3.k = 12 / Math.max(xmax, ymax * 1.6, 1); E3.x0 = xmax / 2;
+  const ax = axe(0, xmax, 6), tg = new THREE.BoxGeometry(0.02, 0.01, 0.4), tm = new THREE.MeshBasicMaterial({color:0x9aa3ad});
+  for (const t of ax.ticks) { if (t > xmax * 1.02) continue; const m = new THREE.Mesh(tg, tm); m.position.copy(P3(t, 0.005)); dyn.add(m); const e = etiquette(`${ax.fmt(t)} m`); e.position.copy(P3(t, 0)).add(new THREE.Vector3(0, 0.02, 0.6)); dyn.add(e); }
+  const h0 = pH0.value, hk = Math.max(h0 * E3.k, 0.001);
+  if (h0 > 0.01) { const tour = new THREE.Mesh(new THREE.BoxGeometry(0.5, hk, 0.5), M(0x6d7782)); tour.position.copy(P3(0, h0 / 2)); tour.position.x -= 0.25; dyn.add(tour); }
+  const alpha = S.mode === 'singe' ? S.alphaVise : pAl.value;
+  const canon = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.7, 16), M(0xa1887f)); canon.geometry.translate(0, 0.35, 0);
+  canon.position.copy(P3(0, h0)); canon.rotation.z = -(90 - alpha) * Math.PI / 180; dyn.add(canon);
+  // Trajectoires
+  S.lignes3 = [];
+  for (const tr of S.tirs) {
+    const pts = tr.P.filter((_, i) => i % 3 === 0 || i === tr.P.length - 1).map(q => P3(...q));
+    const l = ligne(pts, new THREE.Color(tr.couleur)); l.geometry.setDrawRange(0, 0); S.lignes3.push({l, n:pts.length, tr});
+    const b = new THREE.Mesh(new THREE.SphereGeometry(0.1, 16, 10), M(new THREE.Color(tr.couleur))); dyn.add(b); tr.boule = b;
+  }
+  if ($('cRef').checked && S.ref) ligne(S.ref.P.filter((_, i) => i % 3 === 0).map(q => P3(...q)), 0x9aa3ad, {dash:true, op:0.7});
+  if (S.env && (S.mode === 'surete' || $('cEnv').checked)) ligne(S.env.x.map((x, i) => P3(x, S.env.y[i])), 0xffd54f);
+  if (S.mode === 'singe') {
+    const d = pD.value, H = pHs.value;
+    const tronc = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, (H + 1.5) * E3.k, 10), M(0x6d4c41)); tronc.position.copy(P3(d + 1.2, (H + 1.5) / 2)); dyn.add(tronc);
+    const feuil = new THREE.Mesh(new THREE.SphereGeometry(0.7, 16, 12), M(0x2e6b3a)); feuil.position.copy(P3(d + 1.2, H + 1.8)); dyn.add(feuil);
+    const singe = new THREE.Mesh(new THREE.SphereGeometry(0.18, 16, 12), M(0xa1887f)); dyn.add(singe); S.singe3 = singe;
+    ligne([P3(0, h0), P3(d, H)], 0xffd54f, {dash:true, op:0.8});
+  }
+}
+function camInit() {
+  const c = new THREE.Vector3(0, S.bornes.y * E3.k * 0.45, 0);
+  V.camera.position.set(-1.5, c.y + 2.5, 13); if (V.controls) V.controls.target.copy(c); V.camera.lookAt(c);
+}
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+const pVt = slider('sVt', 'vVt', [5, 100], {log:true, init:30, format:y => `${fr(y, 0)} m/s`, onChange:updateParametres});
+const pV0 = slider('sV0', 'vV0', [5, 40], {init:20, format:y => `${fx(y)} m/s`, onChange:updateParametres});
+const pAl = slider('sAl', 'vAl', [0, 90], {init:45, format:y => `${fr(y, 0)}°`, onChange:updateParametres});
+const pH0 = slider('sH0', 'vH0', [0, 30], {init:0, format:y => `${fx(y)} m`, onChange:updateParametres});
+const pD = slider('sD', 'vD', [10, 60], {init:30, format:y => `${fx(y)} m`, onChange:updateParametres});
+const pHs = slider('sHs', 'vHs', [2, 30], {init:12, format:y => `${fx(y)} m`, onChange:updateParametres});
+
+function updateParametres() {
+  S.mode = $('selM').value; const frot = +$('selF').value;
+  for (const r of document.querySelectorAll('[data-m]')) r.classList.toggle('cache', !r.dataset.m.split(' ').includes(S.mode));
+  for (const r of document.querySelectorAll('[data-f]')) r.classList.toggle('cache', !r.dataset.f.split(' ').includes(String(frot)));
+  // Tirs selon le mode
+  S.tirs = []; S.singe = null; S.touche = null;
+  if (S.mode === 'faisceau') for (let a = 10; a <= 80; a += 5) { const tr = tir(a, frot); tr.alpha = a; tr.couleur = couleurAngle(a); S.tirs.push(tr); }
+  else if (S.mode === 'singe') {
+    const d = pD.value, H = pHs.value, h0 = pH0.value; S.alphaVise = Math.atan2(H - h0, d) * 180 / Math.PI;
+    const tr = tir(S.alphaVise, frot); tr.alpha = S.alphaVise; tr.couleur = COL.bleu; S.tirs.push(tr);
+    S.singe = integrer([d, H, 0], [0, 0, 0], {frot});
+    for (let i = 0; i < tr.T.length; i++) {            // rencontre : distance minimale
+      const s = echantillon(S.singe, tr.T[i]).p, q = tr.P[i];
+      if (Math.hypot(q[0] - s[0], q[1] - s[1]) < R_TOUCHE) { S.touche = {t:tr.T[i], p:q}; break; }
+      if (q[0] > d + 1) break;
+    }
+  } else { const tr = tir(pAl.value, frot); tr.alpha = pAl.value; tr.couleur = COL.bleu; S.tirs.push(tr); }
+  if (S.mode !== 'faisceau' && S.mode !== 'singe') S.tirs[0].couleur = COL.bleu;
+  S.ref = frot ? (S.mode === 'singe' ? tir(S.alphaVise, 0) : S.mode === 'faisceau' ? null : tir(pAl.value, 0)) : null;
+  S.env = (S.mode === 'surete' || $('cEnv').checked || S.mode === 'faisceau') ? enveloppe(frot) : null;
+  // Portée en fonction de l'angle (avec frottement et sans)
+  S.portees = {a:[], r:[], r0:[]};
+  for (let a = 0; a <= 90; a += 1) { S.portees.a.push(a); S.portees.r.push(frot ? tir(a, frot, 0.01).portee : porteeAnalytique(a)); S.portees.r0.push(porteeAnalytique(a)); }
+  let im = 0; S.portees.r.forEach((r, i) => { if (r > S.portees.r[im]) im = i; });
+  let aOpt = im, rOpt = S.portees.r[im];                 // raffinement par section dorée
+  { let lo = Math.max(0, im - 1), hi = Math.min(90, im + 1); for (let k = 0; k < 30; k++) { const m1 = hi - (hi - lo) * 0.618, m2 = lo + (hi - lo) * 0.618; const r1 = frot ? tir(m1, frot, 0.01).portee : porteeAnalytique(m1), r2 = frot ? tir(m2, frot, 0.01).portee : porteeAnalytique(m2); if (r1 < r2) lo = m1; else hi = m2; } aOpt = (lo + hi) / 2; rOpt = frot ? tir(aOpt, frot).portee : porteeAnalytique(aOpt); }
+  S.opt = {a:aOpt, r:rOpt};
+  // Bornes communes (sans frottement, 45° et tir vertical) pour stabiliser l'échelle
+  const v0 = pV0.value, h0 = pH0.value;
+  S.bornes = {x:Math.max(v0 * v0 / G * Math.sqrt(1 + 2 * G * h0 / (v0 * v0)), S.mode === 'singe' ? pD.value + 4 : 0, 5), y:Math.max(h0 + v0 * v0 / (2 * G), S.mode === 'singe' ? pHs.value + 3 : 0, 3)};
+  S.tFin = Math.max(...S.tirs.map(t => t.tVol), S.singe ? S.singe.tVol : 0);
+  if (S.touche) S.tFin = S.touche.t;
+  construire3D(); calculs(); initPlot();
+}
+function initPlot() {
+  S.t = 0;
+  const noms = {simple:'Tir', faisceau:'Faisceau de tirs (couleur selon l\'angle)', surete:'Tir et parabole de sûreté (jaune)', singe:'Le singe et le chasseur'};
+  $('titre').innerHTML = `<b>${noms[S.mode]}</b> &nbsp;(bleu : v, rose : a${$('cRef').checked && +$('selF').value ? ', pointillés : sans frottement' : ''})`;
+  drawState();
+}
+function calculs() {
+  const frot = +$('selF').value, tr = S.tirs[0];
+  for (const id of ['l1', 'l2', 'l3', 'l4', 'l5', 'l6']) $(id).textContent = '';
+  if (S.mode === 'faisceau') {
+    const best = S.tirs.reduce((a, b) => b.portee > a.portee ? b : a);
+    $('l1').textContent = `Tirs de 10° à 80° tous les 5°`;
+    $('l2').textContent = `Plus grande portée du faisceau : ${fx(best.portee)} m à ${fr(best.alpha, 0)}°`;
+  } else {
+    $('l1').textContent = `Portée : ${fx(tr.portee)} m ; hauteur maximale : ${fx(tr.hmax)} m`;
+    $('l2').textContent = `Durée du vol : ${fr(tr.tVol, 2)} s`;
+    if (frot) $('l3').textContent = `Sans frottement : portée ${fx(porteeAnalytique(tr.alpha))} m`;
+  }
+  $('l4').textContent = `Angle optimal : ${fr(S.opt.a, 1)}° → portée maximale ${fx(S.opt.r)} m`;
+  $('l5').textContent = pH0.value < 0.01 && !frot ? 'Tir depuis le sol, sans frottement : α optimal = 45°, et α et 90° − α ont la même portée.'
+    : frot ? 'Avec frottement, l\'angle optimal est inférieur à 45°.' : 'Tir depuis une hauteur h₀ > 0 : l\'angle optimal est inférieur à 45°.';
+  if (S.mode === 'singe') {
+    const tt = S.touche;
+    $('l1').textContent = `Visée directe sur le singe : α = ${fr(S.alphaVise, 1)}°`;
+    $('l2').textContent = tt ? `Rencontre à t = ${fr(tt.t, 2)} s, à ${fx(tt.p[1])} m de hauteur` : 'Pas de rencontre.';
+    $('l3').textContent = ''; $('l4').textContent = '';
+    $('l5').textContent = frot === 2 ? 'Frottement quadratique : le singe et le projectile ne subissent plus la même accélération.'
+      : frot === 1 ? 'Frottement linéaire : l\'écart entre les deux reste sur la ligne de visée, la rencontre a toujours lieu (si elle a lieu avant le sol).'
+      : 'Sans frottement : les deux « tombent » de ½gt² sous leur mouvement sans pesanteur, la rencontre est assurée.';
+    $('l6').textContent = tt ? 'Touché !' : 'Raté : le projectile ou le singe touche le sol avant la rencontre. Augmenter v₀.';
+  } else if (S.mode === 'surete' && S.env) {
+    $('l6').textContent = `Sommet de la parabole de sûreté : ${fx(Math.max(...S.env.y))} m ; toute trajectoire de vitesse v₀ la touche en un point.`;
+  }
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+function drawState() {
+  const t = S.t, vec = $('cVec').checked, comp = $('cComp').checked, ka = 1 / G, kv = 1.5 / pV0.value;
+  S.lignes3.forEach(({l, n, tr}) => { const f = Math.min(t / tr.tVol, 1); l.geometry.setDrawRange(0, Math.max(2, Math.round(f * n))); const e = echantillon(tr, t); tr.boule.position.copy(P3(...e.p)); });
+  const principal = S.tirs[S.mode === 'faisceau' ? Math.round((pAl.value - 10) / 5) : 0] || S.tirs[0], e = echantillon(principal, t);
+  const o = P3(...e.p), a = acceleration(e.v), vis = !e.fini || S.mode === 'singe';
+  f3v.set(o, new THREE.Vector3(e.v[0], e.v[1], 0).multiplyScalar(kv), vec && vis);
+  f3a.set(o, new THREE.Vector3(a[0], a[1], 0).multiplyScalar(ka), vec && vis);
+  f3x.set(o, new THREE.Vector3(e.v[0], 0, 0).multiplyScalar(kv), comp && vis);
+  f3y.set(o, new THREE.Vector3(0, e.v[1], 0).multiplyScalar(kv), comp && vis);
+  if (S.mode === 'singe' && S.singe3) S.singe3.position.copy(P3(...echantillon(S.singe, t).p));
+  $('temps').textContent = `t = ${fr(t, 2)} s`;
+  $('capT').textContent = `x = ${fx(e.p[0])} m · y = ${fx(e.p[1])} m · |v| = ${fx(Math.hypot(e.v[0], e.v[1]))} m/s`;
+  drawGraphes(principal, e);
+}
+
+function drawGraphes(principal, e) {
+  if (!S.tirs.length) return;
+  if (!principal) { principal = S.tirs[S.mode === 'faisceau' ? Math.round((pAl.value - 10) / 5) : 0] || S.tirs[0]; e = echantillon(principal, S.t); }
+  const t = S.t, frot = +$('selF').value;
+  // --- Trajectoire, même échelle en x et y ---
+  const cv = $('cG1'), r = cv.getBoundingClientRect(), Wp = r.width - 52 - 14, Hp = r.height - 30 - 34;
+  let xm = S.bornes.x * 1.05, ym = S.bornes.y * 1.1;
+  const egal = Math.max(xm / Wp, ym / Hp) / Math.min(xm / Wp, ym / Hp) < 1.8;   // même échelle si cela ne gaspille pas trop de place
+  if (egal) { if (xm / Wp > ym / Hp) ym = xm * Hp / Wp; else xm = ym * Wp / Hp; }
+  $('capEch').textContent = egal ? '(vue de côté, même échelle sur les deux axes)' : '(vue de côté, échelles différentes)';
+  const ax = axe(0, xm, 6), ay = axe(0, ym, 4);
+  const series = [];
+  if (S.env && (S.mode !== 'simple' || $('cEnv').checked) && (S.mode !== 'singe' || $('cEnv').checked)) series.push({x:S.env.x, y:S.env.y, color:COL.jaune, label:'parabole de sûreté'});
+  if (S.ref && $('cRef').checked) series.push({x:S.ref.P.map(q => q[0]), y:S.ref.P.map(q => q[1]), color:COL.mute, dash:[5, 4], label:'sans frottement'});
+  for (const tr of S.tirs) {
+    const n = tr.T.findIndex(x => x > t), k = n < 0 ? tr.P.length : n;
+    if (S.mode === 'faisceau') series.push({x:tr.P.map(q => q[0]), y:tr.P.map(q => q[1]), color:tr.couleur + '', lw:1});
+    series.push({x:tr.P.slice(0, k).map(q => q[0]).concat([echantillon(tr, t).p[0]]), y:tr.P.slice(0, k).map(q => q[1]).concat([echantillon(tr, t).p[1]]), color:tr.couleur, lw:tr === principal ? 3 : 2});
+  }
+  if (S.singe) { const k = S.singe.T.findIndex(x => x > t), n = k < 0 ? S.singe.P.length : k; series.push({x:S.singe.P.slice(0, n).map(q => q[0]), y:S.singe.P.slice(0, n).map(q => q[1]), color:COL.brun, label:'singe'}); }
+  const P = plot2D(cv, {xlim:[0, ax.lim[1]], ylim:[0, ay.lim[1]], xticks:ax.ticks, yticks:ay.ticks, xfmt:ax.fmt, yfmt:ay.fmt, mt:30, xlabel:'x (m)', ylabel:'y (m)', series});
+  const g = P.g;
+  if (S.mode === 'surete' && S.env) {                   // zone atteignable sous l'enveloppe
+    g.save(); g.fillStyle = 'rgba(255,213,79,.08)'; g.beginPath(); g.moveTo(P.X(0), P.Y(0)); S.env.x.forEach((x, i) => g.lineTo(P.X(x), P.Y(S.env.y[i]))); g.lineTo(P.X(S.env.x[S.env.x.length - 1]), P.Y(0)); g.closePath(); g.fill();
+    let best = null; principal.P.forEach(q => { const d = S.env.at(q[0]) - q[1]; if (q[0] > 0.5 && (!best || d < best.d)) best = {d, q}; });
+    if (best) { g.strokeStyle = COL.jaune; g.lineWidth = 2; g.beginPath(); g.arc(P.X(best.q[0]), P.Y(best.q[1]), 7, 0, 2 * Math.PI); g.stroke(); g.font = '600 13px "Source Sans 3", sans-serif'; g.fillStyle = COL.jaune; g.fillText('contact', P.X(best.q[0]) + 10, P.Y(best.q[1]) - 8); }
+    g.restore();
+  }
+  if (S.mode === 'singe') {
+    g.strokeStyle = 'rgba(255,213,79,.7)'; g.setLineDash([6, 5]); g.lineWidth = 1.5; g.beginPath(); g.moveTo(P.X(0), P.Y(pH0.value)); g.lineTo(P.X(pD.value), P.Y(pHs.value)); g.stroke(); g.setLineDash([]);
+    const s = echantillon(S.singe, t).p; g.fillStyle = COL.brun; g.beginPath(); g.arc(P.X(s[0]), P.Y(s[1]), 7, 0, 2 * Math.PI); g.fill();
+    if (S.touche && t >= S.touche.t - 1e-6) { g.font = '700 16px "Source Sans 3", sans-serif'; g.fillStyle = COL.jaune; g.fillText('Touché !', P.X(s[0]) + 10, P.Y(s[1]) - 10); }
+  }
+  // Vecteurs dans la vue 2D (échelle en m par m/s identique sur les deux axes)
+  const sc = Math.abs(P.X(1) - P.X(0)), kv2 = 0.08 * xm / pV0.value * pV0.value / 20, a = acceleration(e.v);
+  const fl2 = (dx, dy, c) => { const x0 = P.X(e.p[0]), y0 = P.Y(e.p[1]), x1 = x0 + dx * sc, y1 = y0 - dy * sc, L = Math.hypot(x1 - x0, y1 - y0); if (L < 2) return; const ux = (x1 - x0) / L, uy = (y1 - y0) / L, h = Math.min(10, L * 0.5);
+    g.strokeStyle = c; g.fillStyle = c; g.lineWidth = 2.5; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1 - ux * h * 0.8, y1 - uy * h * 0.8); g.stroke();
+    g.beginPath(); g.moveTo(x1, y1); g.lineTo(x1 - ux * h - uy * h * 0.42, y1 - uy * h + ux * h * 0.42); g.lineTo(x1 - ux * h + uy * h * 0.42, y1 - uy * h - ux * h * 0.42); g.closePath(); g.fill(); };
+  if (!e.fini || S.mode === 'singe') {
+    if ($('cComp').checked) { fl2(e.v[0] * kv2, 0, COL.vert); fl2(0, e.v[1] * kv2, COL.vert); }
+    if ($('cVec').checked) { fl2(e.v[0] * kv2, e.v[1] * kv2, COL.bleu); fl2(a[0] * kv2 * 1.5, a[1] * kv2 * 1.5, COL.rose); }
+  }
+  g.fillStyle = COL.jaune; g.beginPath(); g.arc(P.X(e.p[0]), P.Y(e.p[1]), 5, 0, 2 * Math.PI); g.fill();
+
+  // --- vx(t), vy(t) ---
+  const tr = principal, at = axe(0, Math.max(tr.tVol, 0.5), 4), vmax = pV0.value, av = axe(-vmax * 1.6, vmax * 1.05, 4);
+  const k = Math.max(tr.T.findIndex(x => x > t), 1), nn = k < 0 ? tr.T.length : k;
+  plot2D($('cG2'), {xlim:at.lim, xticks:at.ticks, xfmt:at.fmt, ylim:av.lim, yticks:av.ticks, yfmt:av.fmt, mt:26, xlabel:'t (s)', ylabel:'v (m/s)', vlines:[{x:Math.min(t, tr.tVol)}],
+    series:[{x:tr.T, y:tr.V.map(q => q[0]), color:'rgba(129,199,132,.3)'}, {x:tr.T, y:tr.V.map(q => q[1]), color:'rgba(244,143,177,.3)'},
+      {x:tr.T.slice(0, nn), y:tr.V.slice(0, nn).map(q => q[0]), color:COL.vert, label:'vₓ'}, {x:tr.T.slice(0, nn), y:tr.V.slice(0, nn).map(q => q[1]), color:COL.rose, label:'vᵧ'}]});
+
+  // --- Portée(α) ---
+  const ap = axe(0, Math.max(...S.portees.r0) * 1.08, 3), aa = {ticks:[0, 15, 30, 45, 60, 75, 90]};
+  const sP = [{x:S.portees.a, y:S.portees.r, color:COL.bleu, label:frot ? 'avec frottement' : 'portée'}];
+  if (frot) sP.push({x:S.portees.a, y:S.portees.r0, color:COL.mute, dash:[5, 4], label:'sans frottement'});
+  const PP = plot2D($('cG3'), {xlim:[0, 90], xticks:aa.ticks, ylim:ap.lim, yticks:ap.ticks, yfmt:ap.fmt, mt:26, xlabel:'α (°)', ylabel:'portée (m)', series:sP, vlines:[{x:S.opt.a, color:COL.jaune}]});
+  for (const tr2 of (S.mode === 'faisceau' ? S.tirs : [principal])) { PP.g.fillStyle = tr2.couleur; PP.g.beginPath(); PP.g.arc(PP.X(tr2.alpha), PP.Y(tr2.portee), 4, 0, 2 * Math.PI); PP.g.fill(); }
+  $('capP').textContent = `α optimal = ${fr(S.opt.a, 1)}°`;
+}
+
+$('selM').addEventListener('change', () => { updateParametres(); camInit(); });
+$('selF').addEventListener('change', updateParametres);
+$('cRef').addEventListener('change', updateParametres);
+$('cEnv').addEventListener('change', updateParametres);
+for (const id of ['cVec', 'cComp']) $(id).addEventListener('change', drawState);
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+function pause() { S.running = false; bStart.classList.remove('on'); }
+bStart.addEventListener('click', () => { if (S.t >= S.tFin - 1e-9) S.t = 0; S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', pause);
+$('bInit').addEventListener('click', () => { pause(); initPlot(); });
+$('bCam').addEventListener('click', camInit);
+
+const ro = new ResizeObserver(() => { V.resize(); drawGraphes(); });
+for (const id of ['v3d', 'vG1', 'vG2', 'vG3']) ro.observe($(id));
+if (document.fonts) document.fonts.ready.then(() => drawGraphes());
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) { S.t += dt * +$('selVit').value; if (S.t >= S.tFin) { S.t = S.tFin; pause(); } drawState(); }
+  V.render();
+  requestAnimationFrame(loop);
+}
+updateParametres();
+camInit();
+V.resize();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

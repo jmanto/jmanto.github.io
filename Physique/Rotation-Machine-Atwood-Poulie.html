@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rotation – Machine d'Atwood à poulie massive</title>
+<meta name="claude:search" content="Simulation three.js d'une machine d'Atwood dont la poulie a une masse : accélération a = (m₂ − m₁)g/(m₁ + m₂ + kM), tensions différentes des deux brins, moment (T₂ − T₁)R = Iα, comparaison avec une poulie idéale sans masse, vitesse en fonction du temps et diagramme des forces.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     ROTATION – MACHINE D'ATWOOD À POULIE MASSIVE (three.js) — Jean-Marie Antonietti, 2026
+     Construit sur claude/Canevas-Simulation.html, dynamique de rotation.
+     Ne modifier que les sections marquées [À ADAPTER].
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+/* Rangée de plusieurs figures côte à côte : colonnes réglées par --cols ; .col empile des figures dans une colonne */
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+/* Notation vectorielle : flèche dessinée au-dessus de la lettre (le caractère combinant U+20D7 s'affiche mal selon les polices) */
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Règles propres à cette simulation ---------- */
+.chk{display:flex;align-items:center;gap:8px;margin:4px 0 8px;font-weight:600;cursor:pointer}
+.chk input{width:18px;height:18px;accent-color:var(--acc);margin:0}
+.cap.g{left:58px;right:auto;max-width:calc(100% - 240px)}
+.cap.g span{background:rgba(23,26,30,.85);padding:0 4px;border-radius:3px}
+.leg i{font-style:normal;font-weight:700}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres ---------- -->
+  <aside class="box">
+    <h1>Machine d'Atwood (poulie massive)</h1>
+    <div class="row">
+      <label for="selForme">Poulie</label>
+      <select id="selForme">
+        <option value="0.5" selected>Disque plein : I = ½ M R²</option>
+        <option value="1">Anneau (masse sur la jante) : I = M R²</option>
+      </select>
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sM1">Masse m₁ (à gauche)</label><span class="val" id="vM1"></span></div>
+      <input type="range" id="sM1" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sM2">Masse m₂ (à droite)</label><span class="val" id="vM2"></span></div>
+      <input type="range" id="sM2" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sMP">Masse de la poulie M</label><span class="val" id="vMP"></span></div>
+      <input type="range" id="sMP" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sR">Rayon de la poulie R</label><span class="val" id="vR"></span></div>
+      <input type="range" id="sR" min="0" max="200" step="1">
+    </div>
+    <label class="chk"><input type="checkbox" id="cbIdeal" checked>Comparer avec une poulie idéale (sans masse)</label>
+    <label class="chk"><input type="checkbox" id="cbForces" checked>Afficher les forces</label>
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <button id="bCam">Vue initiale de la caméra</button>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p></div>
+    <p class="hint">Masses : m₂g − T₂ = m₂a et T₁ − m₁g = m₁a. Poulie : (T₂ − T₁) R = I α avec α = a/R (le fil ne glisse pas). D'où a = (m₂ − m₁) g / (m₁ + m₂ + I/R²). Avec une poulie massive, les tensions des deux brins sont différentes : c'est leur différence qui accélère la rotation de la poulie.</p>
+    <p class="hint">Le rayon R n'influence pas l'accélération (I/R² = kM), seulement la vitesse de rotation de la poulie.</p>
+    <p class="hint">Vue 3D : glisser pour tourner, molette pour zoomer, clic droit pour déplacer.</p>
+  </aside>
+  <!-- ---------- Zone des résultats : vue 3D, puis v(t) et forces ---------- -->
+  <main class="box res" style="--rows:minmax(340px,2.6fr) minmax(210px,1.5fr); --rows-m:360px auto">
+    <div class="fig" id="v3d"><div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+    <div class="multi" style="--cols:1fr 1fr">
+      <div class="fig" id="vG1"><canvas id="cG1"></canvas><div class="cap g"><span>Vitesse de la masse m₂</span></div></div>
+      <div class="fig" id="vG2"><canvas id="cG2"></canvas></div>
+    </div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');          // équivalent de :.3g, virgule décimale
+const fr = (x, d) => x.toFixed(d).replace('.', ',');                            // nombre fixe de décimales
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1;
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke(); g.setLineDash([]);
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+function scene3D(container, {cam, target, fov = 34, fovNarrow = 58}) {
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0x171a1e);
+  container.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(fov, 2, 0.1, 100);
+  const C0 = new THREE.Vector3(...cam), T0 = new THREE.Vector3(...target);
+  camera.position.copy(C0); camera.lookAt(T0);
+  let controls = null;
+  if (THREE.OrbitControls) { controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.copy(T0); controls.enableDamping = true; }
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(-2, 4, 5); scene.add(dl);
+  const resize = () => { const w = container.clientWidth, h = container.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.fov = w / h < 1.4 ? fovNarrow : fov; camera.updateProjectionMatrix(); };
+  const reset = () => { camera.position.copy(C0); if (controls) controls.target.copy(T0); camera.lookAt(T0); };
+  return {renderer, scene, camera, controls, resize, reset, render(){ if (controls) controls.update(); renderer.render(scene, camera); }};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et physique (solution analytique : accélération constante)
+//   a = (m₂ − m₁) g / (m₁ + m₂ + k M) ; T₁ = m₁ (g + a) ; T₂ = m₂ (g − a) ; α = a / R
+// x(t) = ½ a t² : descente de m₂ (montée de m₁). Poulie idéale : a₀ = (m₂ − m₁) g / (m₁ + m₂).
+// =====================================================================================
+const G = 9.81;
+const Y0 = -0.75;             // m, hauteur de départ des masses (sous l'axe de la poulie)
+const COURSE = 0.5;           // m, déplacement maximal avant l'arrêt
+const K_F = 0.009;            // m/N, échelle des forces
+const X_REEL = -0.42, X_IDEAL = 0.42;   // positions des deux machines
+const S = {t:0, running:false};
+const P = {};
+const tFin = a => Math.abs(a) > 1e-9 ? Math.sqrt(2 * COURSE / Math.abs(a)) : 3;
+const depl = (a, t) => 0.5 * a * Math.min(t, tFin(a)) ** 2;
+const vit = (a, t) => a * Math.min(t, tFin(a));
+
+// =====================================================================================
+// [À ADAPTER] Scène 3D (x vers la droite, y vers le haut ; axe de la poulie selon z)
+// =====================================================================================
+const V = scene3D($('v3d'), {cam:[0.2, -0.45, 3.3], target:[0, -0.6, 0]});
+function etiquette(txt, color, h = 0.065) {
+  const cv = document.createElement('canvas'), g0 = cv.getContext('2d'); g0.font = '600 44px "Source Sans 3", sans-serif';
+  const w = Math.max(64, Math.ceil(g0.measureText(txt).width) + 16); cv.width = w; cv.height = 64;
+  const g = cv.getContext('2d'); g.font = '600 44px "Source Sans 3", sans-serif'; g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(txt, w / 2, 34);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(cv), depthTest:false, transparent:true}));
+  sp.scale.set(h * w / 64, h, 1); sp.renderOrder = 10; return sp;
+}
+function fleche(color, txt = '', r = 0.006) {
+  const grp = new THREE.Group(), mat = new THREE.MeshStandardMaterial({color, roughness:0.45});
+  const tige = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 1, 10), mat), tete = new THREE.Mesh(new THREE.ConeGeometry(2.8 * r, 1, 14), mat);
+  grp.add(tige, tete); const lab = txt ? etiquette(txt, color) : null; if (lab) grp.add(lab);
+  grp.set = (x, y, z, dy, show = true) => {   // flèche verticale de longueur signée dy
+    const len = Math.abs(dy); grp.visible = show && len > 0.005; if (!grp.visible) return;
+    const hl = Math.min(0.3 * len, 0.04);
+    tige.scale.y = Math.max(len - hl, 1e-4); tige.position.y = (len - hl) / 2; tete.scale.y = hl; tete.position.y = len - hl / 2;
+    if (lab) { lab.position.set(0.07, len * 0.55, 0); }
+    grp.position.set(x, y, z); grp.rotation.z = dy >= 0 ? 0 : Math.PI;
+  };
+  return grp;
+}
+// Potence (plafond et montants)
+{
+  const mat = new THREE.MeshStandardMaterial({color:0x6d7782, roughness:0.8});
+  const plafond = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.05, 0.3), mat); plafond.position.set(0, 0.32, 0); V.scene.add(plafond);
+  const sol = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.04, 0.5), new THREE.MeshStandardMaterial({color:0x4e5560, roughness:0.9})); sol.position.set(0, -1.6, 0); V.scene.add(sol);
+}
+// Une machine : chape, poulie (tourne), fils, deux masses, forces
+function machine(xc, ideale) {
+  const m = {xc, ideale, grp:new THREE.Group()}; V.scene.add(m.grp);
+  const opa = ideale ? {transparent:true, opacity:0.45} : {};
+  m.chape = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.32, 0.1), new THREE.MeshStandardMaterial({color:0x8a94a0, ...opa})); m.chape.position.set(xc, 0.16, -0.08); m.grp.add(m.chape);
+  m.rotor = new THREE.Group(); m.rotor.position.set(xc, 0, 0); m.grp.add(m.rotor);
+  m.disque = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.04, 48), new THREE.MeshStandardMaterial({color:ideale ? 0xb0bec5 : 0x448aff, roughness:0.45, ...opa}));
+  m.disque.rotation.x = Math.PI / 2; m.rotor.add(m.disque);
+  m.anneau = new THREE.Mesh(new THREE.TorusGeometry(0.92, 0.08, 12, 48), new THREE.MeshStandardMaterial({color:0x448aff, roughness:0.45})); m.rotor.add(m.anneau);
+  m.rayon = new THREE.Mesh(new THREE.BoxGeometry(1, 0.08, 0.05), new THREE.MeshBasicMaterial({color:0xffffff})); m.rayon.position.set(0.5, 0, 0.025); m.rotor.add(m.rayon);
+  const fil = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({color:0xe8eaed})); fil.frustumCulled = false; m.grp.add(fil); m.fil = fil;
+  m.b1 = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({color:0x81c784, roughness:0.5, ...opa}));
+  m.b2 = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({color:0xf48fb1, roughness:0.5, ...opa}));
+  m.grp.add(m.b1, m.b2);
+  m.l1 = etiquette('m₁', COL.vert, 0.07); m.l2 = etiquette('m₂', COL.rose, 0.07); m.grp.add(m.l1, m.l2);
+  m.titre = etiquette(ideale ? 'poulie idéale (sans masse)' : 'poulie massive', ideale ? COL.mute : COL.bleu, 0.07); m.titre.position.set(xc, 0.45, 0); m.grp.add(m.titre);
+  m.fT1 = fleche(COL.jaune, 'T₁'); m.fT2 = fleche(COL.orange, 'T₂'); m.fP1 = fleche(COL.vert, 'm₁g'); m.fP2 = fleche(COL.rose, 'm₂g');
+  m.fR1 = fleche(COL.jaune, ''); m.fR2 = fleche(COL.orange, '');   // tensions exercées sur la poulie
+  m.grp.add(m.fT1, m.fT2, m.fP1, m.fP2, m.fR1, m.fR2);
+  return m;
+}
+const M1 = machine(X_REEL, false), M2 = machine(X_IDEAL, true);
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+const pM1 = slider('sM1', 'vM1', [0.1, 5], {init:1, format:y => `${fr(y, 2)} kg`, onChange:updateParametres});
+const pM2 = slider('sM2', 'vM2', [0.1, 5], {init:1.5, format:y => `${fr(y, 2)} kg`, onChange:updateParametres});
+const pMP = slider('sMP', 'vMP', [0, 5], {init:2, format:y => `${fr(y, 2)} kg`, onChange:updateParametres});
+const pR = slider('sR', 'vR', [0.05, 0.2], {init:0.12, format:y => `${fr(y * 100, 1)} cm`, onChange:updateParametres});
+$('selForme').addEventListener('change', updateParametres);
+$('cbIdeal').addEventListener('change', () => { M2.grp.visible = $('cbIdeal').checked; recentrer(); drawState(); });
+$('cbForces').addEventListener('change', drawState);
+function recentrer() { M1.grp.position.x = $('cbIdeal').checked ? 0 : -X_REEL; }
+
+function updateParametres() {
+  const m1 = pM1.value, m2 = pM2.value, M = pMP.value, R = pR.value, k = +$('selForme').value;
+  Object.assign(P, {m1, m2, M, R, k});
+  P.a = (m2 - m1) * G / (m1 + m2 + k * M); P.a0 = (m2 - m1) * G / (m1 + m2);
+  P.T1 = m1 * (G + P.a); P.T2 = m2 * (G - P.a); P.T0 = m1 * (G + P.a0);
+  const I = k * M * R * R;
+  $('l1').textContent = `a = (m₂ − m₁) g / (m₁ + m₂ + kM) = ${fmt3(P.a)} m/s² ; poulie idéale : a₀ = ${fmt3(P.a0)} m/s²` + (Math.abs(P.a0) > 1e-9 ? ` (a/a₀ = ${fr(P.a / P.a0, 2)})` : '');
+  $('l2').textContent = `Tensions : T₁ = m₁(g + a) = ${fmt3(P.T1)} N, T₂ = m₂(g − a) = ${fmt3(P.T2)} N → T₂ − T₁ = ${fmt3(P.T2 - P.T1)} N (poulie idéale : T₁ = T₂ = ${fmt3(P.T0)} N)`;
+  $('l3').textContent = `Poulie : I = kMR² = ${fmt3(I)} kg·m², α = a/R = ${fmt3(P.a / R)} rad/s² ; vérification (T₂ − T₁)R = ${fmt3((P.T2 - P.T1) * R)} N·m = Iα = ${fmt3(I * P.a / R)} N·m`;
+  $('l4').textContent = `Masse équivalente de la poulie : kM = ${fmt3(k * M)} kg (elle s'ajoute aux masses à accélérer) ; force sur l'axe : T₁ + T₂ + Mg = ${fmt3(P.T1 + P.T2 + M * G)} N`;
+  // Géométrie des poulies (rayon réglable ; forme : disque ou anneau)
+  for (const m of [M1, M2]) {
+    m.rotor.scale.set(R, R, 1);
+    m.disque.visible = m.ideale || k === 0.5; m.anneau.visible = !m.ideale && k === 1;
+    m.chape.scale.y = 1; m.disque.material.opacity = m.ideale ? 0.45 : 1;
+  }
+  initPlot();
+}
+function initPlot() {
+  S.t = 0;
+  $('titre').innerHTML = `<b>Machine d'Atwood</b> &nbsp;<span class="leg">(lâchée sans vitesse ; <i style="color:${COL.jaune}">T₁</i>, <i style="color:${COL.orange}">T₂</i> tensions, sur les masses et sur la poulie)</span>`;
+  recentrer(); drawState();
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+function dessinerMachine(m, a, T1, T2) {
+  const x = depl(a, S.t), R = P.R, xc = m.xc, y1 = Y0 + x, y2 = Y0 - x, vF = $('cbForces').checked;
+  m.rotor.rotation.z = -x / R;   // m₂ descend à droite → rotation horaire
+  const c1 = 0.09 * Math.cbrt(P.m1) + 0.03, c2 = 0.09 * Math.cbrt(P.m2) + 0.03;
+  m.b1.scale.set(c1, c1, c1); m.b1.position.set(xc - R, y1 - c1 / 2, 0);
+  m.b2.scale.set(c2, c2, c2); m.b2.position.set(xc + R, y2 - c2 / 2, 0);
+  m.l1.position.set(xc - R - c1 / 2 - 0.08, y1 - c1 / 2, 0.05); m.l2.position.set(xc + R + c2 / 2 + 0.08, y2 - c2 / 2, 0.05);
+  // Fil : brin gauche, demi-cercle sur la poulie, brin droit
+  const pts = [new THREE.Vector3(xc - R, y1, 0.03)];
+  for (let i = 0; i <= 40; i++) { const t = Math.PI - Math.PI * i / 40; pts.push(new THREE.Vector3(xc + R * Math.cos(t), R * Math.sin(t), 0.03)); }
+  pts.push(new THREE.Vector3(xc + R, y2, 0.03)); m.fil.geometry.setFromPoints(pts);
+  // Forces sur les masses (tension vers le haut, poids vers le bas) et tensions exercées sur la poulie (vers le bas)
+  m.fT1.set(xc - R, y1, 0.08, K_F * T1, vF); m.fP1.set(xc - R, y1 - c1, 0.08, -K_F * P.m1 * G, vF);
+  m.fT2.set(xc + R, y2, 0.08, K_F * T2, vF); m.fP2.set(xc + R, y2 - c2, 0.08, -K_F * P.m2 * G, vF);
+  m.fR1.set(xc - R, -0.02, 0.08, -K_F * T1, vF); m.fR2.set(xc + R, -0.02, 0.08, -K_F * T2, vF);
+}
+function drawState() {
+  dessinerMachine(M1, P.a, P.T1, P.T2);
+  dessinerMachine(M2, P.a0, P.T0, P.T0);
+  $('temps').textContent = `t = ${fr(S.t, 2)} s  |  poulie massive : v = ${fr(vit(P.a, S.t), 2)} m/s, ω = ${fr(vit(P.a, S.t) / P.R, 1)} rad/s  |  idéale : v = ${fr(vit(P.a0, S.t), 2)} m/s`;
+  drawGraphes();
+}
+function drawGraphes() {
+  const tm = Math.max(tFin(P.a), $('cbIdeal').checked ? tFin(P.a0) : 0, 0.5) * 1.05, st = tm > 2.5 ? 0.5 : 0.2;
+  const xt = Array.from({length:Math.floor(tm / st) + 1}, (_, i) => +(i * st).toFixed(2));
+  const ts = Array.from({length:101}, (_, i) => i * tm / 100), vm = Math.max(0.5, Math.abs(vit(P.a0, tm)), Math.abs(vit(P.a, tm))), sv = vm > 2 ? 0.5 : 0.2, ym = Math.ceil(vm / sv) * sv;
+  const ser = [{x:ts, y:ts.map(t => vit(P.a, t)), color:COL.bleu, label:'poulie massive'}];
+  if ($('cbIdeal').checked) ser.push({x:ts, y:ts.map(t => vit(P.a0, t)), color:COL.mute, dash:[6, 4], label:'poulie idéale'});
+  const yl = P.a0 >= 0 ? [0, ym] : [-ym, 0];
+  const p = plot2D($('cG1'), {xlim:[0, tm], ylim:yl,
+    xticks:xt, yticks:Array.from({length:Math.round(ym / sv) + 1}, (_, i) => +(yl[0] + i * sv).toFixed(2)), xlabel:'Temps t (s)', ylabel:'v (m/s)', vlines:[{x:Math.min(S.t, tm)}], series:ser});
+  p.g.fillStyle = COL.bleu; p.g.beginPath(); p.g.arc(p.X(Math.min(S.t, tm)), p.Y(vit(P.a, S.t)), 4.5, 0, 2 * Math.PI); p.g.fill();
+  // Forces (N)
+  const rows = [{nom:'m₁g', v:P.m1 * G, c:COL.vert}, {nom:'T₁', v:P.T1, c:COL.jaune}, {nom:'T₂', v:P.T2, c:COL.orange}, {nom:'m₂g', v:P.m2 * G, c:COL.rose}, {nom:'T₂ − T₁', v:P.T2 - P.T1, c:COL.bleu}];
+  const [g, W, H] = fitCanvas($('cG2'));
+  g.clearRect(0, 0, W, H);
+  g.font = '600 14px "Source Sans 3", sans-serif'; g.fillStyle = COL.ink; g.textAlign = 'left'; g.fillText('Forces (poulie massive)', 12, 22);
+  g.font = '13px "Source Sans 3", sans-serif'; g.fillStyle = COL.mute; g.textAlign = 'right'; g.fillText(`poulie idéale : T = ${fmt3(P.T0)} N`, W - 12, 22);
+  const mx = Math.max(1, ...rows.map(r => Math.abs(r.v))), stp = [1, 2, 5, 10, 20].find(s => s >= mx / 4) || 50, lim = Math.ceil(mx / stp) * stp;
+  const neg = rows.some(r => r.v < 0), xl = 80, xr = W - 76, x0 = neg ? (xl + xr) / 2 : xl, X = v => x0 + v / lim * (neg ? (xr - xl) / 2 : xr - xl), top = 38, bot = H - 30, rh = (bot - top) / rows.length;
+  g.strokeStyle = COL.grid; g.lineWidth = 1; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (let v = neg ? -lim : 0; v <= lim + 1e-9; v += stp) { g.beginPath(); g.moveTo(X(v), top - 4); g.lineTo(X(v), bot); g.stroke(); g.fillText(fr(v, 0), X(v), bot + 16); }
+  if ($('cbIdeal').checked) { g.strokeStyle = COL.mute; g.setLineDash([4, 3]); g.beginPath(); g.moveTo(X(P.T0), top - 4); g.lineTo(X(P.T0), bot); g.stroke(); g.setLineDash([]); }
+  rows.forEach((r, i) => {
+    const yc = top + (i + 0.5) * rh, hb = Math.min(18, rh * 0.6);
+    g.fillStyle = r.c; g.globalAlpha = 0.85; g.fillRect(Math.min(x0, X(r.v)), yc - hb / 2, Math.abs(X(r.v) - x0), hb); g.globalAlpha = 1;
+    g.fillStyle = COL.ink; g.textAlign = 'left'; g.fillText(r.nom, 10, yc + 4);
+    g.fillStyle = COL.jaune; g.fillText(`${fr(r.v, 2)} N`, xr + 6, yc + 4);
+  });
+}
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+const stop = () => { S.running = false; bStart.classList.remove('on'); };
+const tMax = () => Math.max(tFin(P.a), $('cbIdeal').checked ? tFin(P.a0) : 0);
+bStart.addEventListener('click', () => { if (S.t >= tMax()) S.t = 0; S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', stop);
+$('bInit').addEventListener('click', initPlot);
+$('bCam').addEventListener('click', V.reset);
+
+const ro = new ResizeObserver(() => { V.resize(); drawGraphes(); });
+for (const id of ['v3d', 'vG1', 'vG2']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) { S.t += dt; if (S.t >= tMax()) { S.t = tMax(); stop(); } drawState(); }
+  V.render();
+  requestAnimationFrame(loop);
+}
+updateParametres();
+V.resize();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

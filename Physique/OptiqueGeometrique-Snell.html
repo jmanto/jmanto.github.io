@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Optique géométrique – Loi de Snell-Descartes</title>
+<meta name="claude:search" content="Simulation three.js de la loi de Snell-Descartes : rayons incident, réfléchi et réfracté dans le plan d'incidence (vue 3D), rapporteur interactif où l'on fait glisser le rayon incident, courbe r(i), angle critique et réflexion totale, part de lumière réfléchie et transmise (Fresnel). Indices des deux milieux réglables ou choisis dans une liste (air, eau, verre, diamant).">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     SIMULATION WEB (three.js) — Loi de Snell-Descartes
+     Tirée de OptiqueGeometrique-Snell.py. Construite à partir de claude/Canevas-Simulation.html.
+     Seules les sections [À ADAPTER] diffèrent du canevas.
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+/* Rangée de plusieurs figures côte à côte : colonnes réglées par --cols ; .col empile des figures dans une colonne */
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+/* Notation vectorielle : flèche dessinée au-dessus de la lettre (le caractère combinant U+20D7 s'affiche mal selon les polices) */
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Styles propres à cette simulation ---------- */
+.chk{display:flex;align-items:center;gap:8px;margin:2px 0 8px;font-weight:600;cursor:pointer}
+.chk input{width:18px;height:18px;accent-color:var(--acc);margin:0}
+.ok{color:var(--vert)} .ko{color:var(--rose)}
+.lbl3d{position:absolute;font-size:13px;color:var(--ink);background:rgba(23,26,30,.72);padding:1px 6px;border-radius:4px;pointer-events:none;white-space:nowrap;z-index:1;transform:translate(8px,-50%)}
+.lbl3d.j{color:var(--jaune)}
+#cR{touch-action:none;cursor:crosshair}
+@media(max-width:900px){.multi .fig#vR{min-height:340px}.multi .fig#v3d{min-height:330px}}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres (même ordre que dans les apps PyQt) ---------- -->
+  <aside class="box">
+    <h1>Loi de Snell-Descartes</h1>
+    <div class="row">
+      <label for="selM1">Milieu 1 (rayon incident)</label>
+      <select id="selM1"></select>
+    </div>
+    <div class="row">
+      <label for="selM2">Milieu 2</label>
+      <select id="selM2"></select>
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sN1">Indice de réfraction n₁</label><span class="val" id="vN1"></span></div>
+      <input type="range" id="sN1" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sN2">Indice de réfraction n₂</label><span class="val" id="vN2"></span></div>
+      <input type="range" id="sN2" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sI">Angle d'incidence i</label><span class="val" id="vI"></span></div>
+      <input type="range" id="sI" min="0" max="200" step="1">
+    </div>
+    <label class="chk"><input type="checkbox" id="cPlan" checked> Plan d'incidence</label>
+    <label class="chk"><input type="checkbox" id="cCrit" checked> Angle critique</label>
+    <button id="bStart">Démarrer le balayage</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <button id="bCam">Vue initiale de la caméra</button>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p><p id="l5"></p><p id="l6"></p><p id="l7"></p></div>
+    <p class="hint">Rapporteur : cliquer ou glisser dans le milieu 1 pour orienter le rayon incident. Démarrer fait balayer l'angle d'incidence de 0° à 90°.</p>
+    <p class="hint">Vue 3D : glisser pour tourner, molette pour zoomer, clic droit pour déplacer.</p>
+  </aside>
+  <!-- ---------- [COMMUN] Zone des résultats : vue 3D et rapporteur côte à côte, graphique, bandeau ---------- -->
+  <main class="box res" style="--rows: minmax(340px,3fr) minmax(180px,1.3fr) 92px; --rows-m: auto 220px 92px">
+    <div class="multi" style="--cols:1fr 1fr">
+      <div class="fig" id="v3d"><div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+      <div class="fig" id="vR"><div class="cap"><span id="titreR"></span></div><canvas id="cR"></canvas></div>
+    </div>
+    <div class="fig" id="vG1"><canvas id="cG1"></canvas></div>
+    <div class="fig" id="vG2"><canvas id="cG2"></canvas></div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');          // équivalent de :.3g, virgule décimale
+const fr = (x, d) => x.toFixed(d).replace('.', ',');                            // nombre fixe de décimales
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+// Notation vectorielle en HTML (à insérer avec innerHTML) : vec('p', '₁') → p₁ surmonté d'une flèche.
+// Dans les canvas 2D (graphiques), écrire simplement « p₁ » : la flèche CSS n'y est pas disponible.
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);                     // slider → valeur (linéaire)
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1; // Aléatoire reproductible (équivalent de np.random.default_rng(1))
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+// Slider : relie un <input range>, son label de valeur et une grandeur physique
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+// Canvas 2D net quelle que soit la densité de l'écran
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+// Graphique 2D standard (équivalent d'un axe matplotlib avec le style apps.mplstyle)
+// opt = {xlim, ylim, xticks, yticks, xlabel, ylabel, series:[{x, y, color, label, dash}], vlines:[{x, color, dash}], zero:true}
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke();
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+// Scène three.js standard : fond, caméra, lumières, contrôle orbital, redimensionnement
+function scene3D(container, {cam, target, fov = 34, fovNarrow = 58}) {
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0x171a1e);
+  container.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(fov, 2, 0.1, 100);
+  const C0 = new THREE.Vector3(...cam), T0 = new THREE.Vector3(...target);
+  camera.position.copy(C0); camera.lookAt(T0);
+  let controls = null;
+  if (THREE.OrbitControls) { controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.copy(T0); controls.enableDamping = true; }
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(-2, 4, 5); scene.add(dl);
+  const resize = () => { const w = container.clientWidth, h = container.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.fov = w / h < 1.4 ? fovNarrow : fov; camera.updateProjectionMatrix(); };
+  const reset = () => { camera.position.copy(C0); if (controls) controls.target.copy(T0); camera.lookAt(T0); };
+  return {renderer, scene, camera, controls, resize, reset, render(){ if (controls) controls.update(); renderer.render(scene, camera); }};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et physique de la simulation
+// =====================================================================================
+const DEG = Math.PI / 180;
+const C_LUM = 2.998e8;       // m/s, vitesse de la lumière dans le vide
+const N_RANGE = [1, 2.5];    // plage des indices (1 à 2 dans la version Python, étendue pour le diamant)
+const I_INIT = 30;           // °, angle d'incidence initial
+const V_BAL = 12;            // °/s, vitesse du balayage automatique de l'angle d'incidence
+const MILIEUX = {'Air':1.000, 'Eau':1.333, 'Glycérine':1.473, 'Verre':1.520, 'Diamant':2.417};
+const PERSO = 'Personnalisé';
+const S = {running:false, dir:1, drag:false, carte:null};
+
+// Coefficient de réflexion en énergie (Fresnel, lumière non polarisée), incidence i depuis le milieu na vers nb
+function fresnelR(na, nb, i) {
+  const s = na * Math.sin(i) / nb;
+  if (s >= 1) return 1;                        // réflexion totale
+  const ci = Math.cos(i), ct = Math.sqrt(1 - s * s);
+  const rs = (na * ci - nb * ct) / (na * ci + nb * ct), rp = (nb * ci - na * ct) / (nb * ci + na * ct);
+  return (rs * rs + rp * rp) / 2;
+}
+
+// Angle de réfraction (NaN en cas de réflexion totale)
+function refraction(n1, n2, i) {
+  const s = n1 * Math.sin(i) / n2;
+  return s > 1 + 1e-12 ? NaN : Math.asin(Math.min(s, 1));
+}
+
+// =====================================================================================
+// [À ADAPTER] Scène 3D : deux milieux, plan d'incidence, normale et trois rayons
+// =====================================================================================
+const V = scene3D($('v3d'), {cam:[4.2, 2.8, 7.4], target:[0, 0, 0]});
+const LX = 6, LZ = 4, HM = 2.4, LR = 2.25;   // dimensions des blocs et longueur des rayons
+const opaMilieu = n => 0.03 + 0.24 * (n - 1) / (N_RANGE[1] - 1);
+
+function bloc(ySign) {
+  const mat = new THREE.MeshStandardMaterial({color:0x64b5f6, transparent:true, opacity:0.1, depthWrite:false, side:THREE.DoubleSide, roughness:0.4});
+  const geo = new THREE.BoxGeometry(LX, HM, LZ);
+  const m = new THREE.Mesh(geo, mat); m.position.y = ySign * HM / 2; m.renderOrder = 1; V.scene.add(m);
+  const e = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({color:0x64b5f6, transparent:true, opacity:0.35}));
+  e.position.y = ySign * HM / 2; V.scene.add(e);
+  return mat;
+}
+const matM1 = bloc(1), matM2 = bloc(-1);
+const dioptre = new THREE.Mesh(new THREE.PlaneGeometry(LX, LZ), new THREE.MeshBasicMaterial({color:0x64b5f6, transparent:true, opacity:0.16, side:THREE.DoubleSide, depthWrite:false}));
+dioptre.rotation.x = -Math.PI / 2; dioptre.renderOrder = 2; V.scene.add(dioptre);
+
+// Plan d'incidence (plan z = 0, contient le rayon incident et la normale)
+const grpPlan = new THREE.Group(); V.scene.add(grpPlan);
+const plan = new THREE.Mesh(new THREE.PlaneGeometry(LX * 0.92, 2 * HM * 0.96), new THREE.MeshBasicMaterial({color:0xffd54f, transparent:true, opacity:0.08, side:THREE.DoubleSide, depthWrite:false}));
+plan.renderOrder = 3; grpPlan.add(plan);
+const bordPlan = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints([[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b]) => new THREE.Vector3(a * LX * 0.46, b * HM * 0.96, 0))),
+  new THREE.LineBasicMaterial({color:0xffd54f, transparent:true, opacity:0.45}));
+grpPlan.add(bordPlan);
+
+// Normale (tirets)
+const normale = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, -HM, 0), new THREE.Vector3(0, HM, 0)]),
+  new THREE.LineDashedMaterial({color:0xe8eaed, dashSize:0.12, gapSize:0.1, transparent:true, opacity:0.7}));
+normale.computeLineDistances(); V.scene.add(normale);
+
+// Direction critique (cône de demi-angle ic autour de la normale, dans le milieu 1, tracé seulement dans le plan d'incidence)
+const critique = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 1, 0)]),
+  new THREE.LineDashedMaterial({color:0x81c784, dashSize:0.1, gapSize:0.08}));
+V.scene.add(critique);
+
+// Rayons : cylindre fin + cône (flèche) au milieu
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
+function rayon(color) {
+  const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 1, 10, 1), new THREE.MeshBasicMaterial({color, transparent:true}));
+  const cone = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.26, 16), new THREE.MeshBasicMaterial({color, transparent:true}));
+  cyl.renderOrder = cone.renderOrder = 5; V.scene.add(cyl); V.scene.add(cone);
+  return {cyl, cone, set(a, b, opa, vis = true) {
+    cyl.visible = cone.visible = vis; if (!vis) return;
+    const d = b.clone().sub(a), u = d.clone().normalize();
+    cyl.position.copy(a).add(b).multiplyScalar(0.5); cyl.scale.set(1, d.length(), 1); cyl.quaternion.setFromUnitVectors(Y_AXIS, u);
+    cone.position.copy(a).addScaledVector(d, 0.55); cone.quaternion.setFromUnitVectors(Y_AXIS, u);
+    cyl.material.opacity = cone.material.opacity = opa;
+  }};
+}
+const rInc = rayon(0xffd54f), rRefl = rayon(0xffb74d), rRefr = rayon(0xffd54f);
+const O = new THREE.Vector3();
+
+function majScene3D() {
+  matM1.opacity = opaMilieu(S.n1); matM2.opacity = opaMilieu(S.n2);
+  const L = LR, si = Math.sin(S.i), ci = Math.cos(S.i);
+  rInc.set(new THREE.Vector3(-L * si, L * ci, 0), O, 1);
+  rRefl.set(O, new THREE.Vector3(L * si, L * ci, 0), 0.25 + 0.75 * Math.sqrt(S.R));
+  rRefr.set(O, new THREE.Vector3(L * Math.sin(S.r), -L * Math.cos(S.r), 0), 0.25 + 0.75 * Math.sqrt(1 - S.R), !S.tir);
+  grpPlan.visible = $('cPlan').checked;
+  critique.visible = $('cCrit').checked && !isNaN(S.ic);
+  if (critique.visible) {
+    const p = critique.geometry.attributes.position.array;
+    p[3] = -L * Math.sin(S.ic); p[4] = L * Math.cos(S.ic); p[5] = 0;
+    critique.geometry.attributes.position.needsUpdate = true; critique.computeLineDistances();
+  }
+}
+
+// Étiquettes HTML accrochées à des points 3D
+const etiquettes = [];
+function etiquette(texte, pos, cls = '') { const el = document.createElement('div'); el.className = 'lbl3d ' + cls; el.innerHTML = texte; $('v3d').appendChild(el); const e = {el, pos, txt:texte}; etiquettes.push(e); return e; }
+const eM1 = etiquette('Milieu 1', () => new THREE.Vector3(-LX / 2, HM - 0.25, LZ / 2));
+const eM2 = etiquette('Milieu 2', () => new THREE.Vector3(-LX / 2, -HM + 0.25, LZ / 2));
+const eN = etiquette('Normale', () => new THREE.Vector3(0, HM, 0));
+const eP = etiquette('Plan d\'incidence', () => new THREE.Vector3(LX * 0.46, -HM * 0.85, 0), 'j');
+function majEtiquettes() {
+  const w = $('v3d').clientWidth, h = $('v3d').clientHeight;
+  eM1.el.textContent = `Milieu 1 (n₁ = ${fr(S.n1, 3)})`; eM2.el.textContent = `Milieu 2 (n₂ = ${fr(S.n2, 3)})`;
+  for (const e of etiquettes) {
+    let vis = e === eP ? grpPlan.visible : true;
+    const p = e.pos().project(V.camera);
+    vis = vis && p.z < 1 && Math.abs(p.x) < 1.05 && Math.abs(p.y) < 1.05;
+    e.el.style.display = vis ? '' : 'none';
+    if (vis) { e.el.style.left = `${(p.x + 1) / 2 * w}px`; e.el.style.top = `${(1 - p.y) / 2 * h}px`; }
+  }
+}
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+for (const sel of ['selM1', 'selM2']) for (const k of [...Object.keys(MILIEUX), PERSO]) $(sel).add(new Option(k === PERSO ? k : `${k} (n = ${fr(MILIEUX[k], 3)})`, k));
+$('selM1').value = 'Air'; $('selM2').value = 'Verre';
+const pN1 = slider('sN1', 'vN1', N_RANGE, {init:MILIEUX['Air'], format:y => fr(y, 3), onChange:() => { $('selM1').value = PERSO; updateParametres(); }});
+const pN2 = slider('sN2', 'vN2', N_RANGE, {init:MILIEUX['Verre'], format:y => fr(y, 3), onChange:() => { $('selM2').value = PERSO; updateParametres(); }});
+const pI = slider('sI', 'vI', [0, 90], {init:I_INIT, format:y => `${fr(y, 1)}°`, onChange:updateParametres});
+$('selM1').addEventListener('change', () => { const n = MILIEUX[$('selM1').value]; if (n) pN1.set(n); updateParametres(); });
+$('selM2').addEventListener('change', () => { const n = MILIEUX[$('selM2').value]; if (n) pN2.set(n); updateParametres(); });
+$('cPlan').addEventListener('change', () => { majScene3D(); });
+$('cCrit').addEventListener('change', () => { majScene3D(); drawGraphes(); });
+
+const deg = a => `${fr(a / DEG, 1)}°`;
+function updateParametres() {
+  S.n1 = pN1.value; S.n2 = pN2.value; S.i = pI.value * DEG;
+  S.r = refraction(S.n1, S.n2, S.i); S.tir = isNaN(S.r);
+  S.R = fresnelR(S.n1, S.n2, S.i);
+  S.ic = S.n1 > S.n2 ? Math.asin(S.n2 / S.n1) : NaN;            // angle critique (seulement si n₁ > n₂)
+  S.rLim = S.n1 < S.n2 ? Math.asin(S.n1 / S.n2) : NaN;          // angle de réfraction limite (si n₁ < n₂)
+  $('l1').textContent = 'Loi de la réfraction : n₁ sin i = n₂ sin r';
+  $('l2').textContent = `n₁ sin i = ${fr(S.n1 * Math.sin(S.i), 3)}` + (S.tir ? ` > n₂ = ${fr(S.n2, 3)}` : '');
+  $('l3').innerHTML = S.tir ? '<span class="ko">Pas de rayon réfracté : réflexion totale</span>'
+    : `Angle de réfraction : r = arcsin(n₁ sin i / n₂) = ${deg(S.r)}`;
+  $('l4').textContent = `Angle de réflexion : i′ = i = ${deg(S.i)}`;
+  $('l5').textContent = !isNaN(S.ic) ? `Angle critique : ic = arcsin(n₂/n₁) = ${deg(S.ic)}`
+    : !isNaN(S.rLim) ? `Pas d'angle critique (n₁ < n₂) ; r ne dépasse pas arcsin(n₁/n₂) = ${deg(S.rLim)}`
+    : 'Pas d\'angle critique (n₁ = n₂) : le rayon n\'est pas dévié';
+  $('l6').textContent = `Vitesses : v₁ = c/n₁ = ${fmt3(C_LUM / S.n1 / 1e8)}·10⁸ m/s ; v₂ = c/n₂ = ${fmt3(C_LUM / S.n2 / 1e8)}·10⁸ m/s`;
+  $('l7').innerHTML = S.tir ? '<span class="ok">Toute la lumière est réfléchie (R = 100 %)</span>'
+    : `Lumière réfléchie R = ${fr(100 * S.R, 1)} % ; transmise T = ${fr(100 * (1 - S.R), 1)} %`;
+  majScene3D();
+  initPlot();
+}
+function initPlot() {
+  $('titre').innerHTML = `<b>Vue dans l'espace</b> &nbsp;(jaune : incident et réfracté, orange : réfléchi, vert : direction critique)`;
+  $('titreR').innerHTML = `<b>Rapporteur</b> &nbsp;(cliquer ou glisser dans le milieu 1)`;
+  drawState();
+}
+
+// Rapporteur : clic ou glissement dans le milieu 1 (moitié supérieure) → angle d'incidence
+function pointeur(ev) {
+  const c = S.carte; if (!c) return;
+  const b = $('cR').getBoundingClientRect(), x = ev.clientX - b.left - c.cx, y = c.cy - (ev.clientY - b.top);
+  if (y <= 0 && Math.abs(x) < 1) return;
+  const i = y <= 0 ? 90 : Math.atan2(Math.abs(x), y) / DEG;
+  pI.set(Math.min(90, i)); updateParametres();
+}
+$('cR').addEventListener('pointerdown', ev => { S.drag = true; $('cR').setPointerCapture(ev.pointerId); pointeur(ev); });
+$('cR').addEventListener('pointermove', ev => { if (S.drag) pointeur(ev); });
+for (const t of ['pointerup', 'pointercancel']) $('cR').addEventListener(t, () => { S.drag = false; });
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+function drawState() {
+  $('temps').textContent = `i = ${deg(S.i)}  |  ` + (S.tir ? 'réflexion totale' : `r = ${deg(S.r)}`);
+  drawGraphes();
+}
+function drawGraphes() { drawRapporteur(); drawCourbe(); drawBandeau(); }
+
+// Rapporteur : deux demi-disques gradués depuis la normale, comme dessine_rapporteur dans la version Python
+function drawRapporteur() {
+  const [g, W, H] = fitCanvas($('cR'));
+  g.clearRect(0, 0, W, H);
+  const mt = 26, R = Math.max(40, Math.min((W - 60) / 2, (H - mt - 34) / 2)), cx = W / 2, cy = mt + (H - mt) / 2;
+  S.carte = {cx, cy, R};
+  const P = (th, rr) => [cx + rr * Math.sin(th), cy - rr * Math.cos(th)];       // th mesuré depuis la normale « vers le haut »
+  const Q = (th, rr) => [cx + rr * Math.sin(th), cy + rr * Math.cos(th)];       // th mesuré depuis la normale « vers le bas »
+  // Milieux (plus foncé = plus réfringent)
+  g.fillStyle = `rgba(100,181,246,${opaMilieu(S.n1) * 1.6})`; g.fillRect(0, mt - 4, W, cy - mt + 4);
+  g.fillStyle = `rgba(100,181,246,${opaMilieu(S.n2) * 1.6})`; g.fillRect(0, cy, W, H - cy);
+  g.strokeStyle = 'rgba(100,181,246,0.9)'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(0, cy); g.lineTo(W, cy); g.stroke();
+  // Graduations
+  g.strokeStyle = 'rgba(232,234,237,0.35)'; g.lineWidth = 1; g.beginPath(); g.arc(cx, cy, R, 0, 2 * Math.PI); g.stroke();
+  g.font = '11px "Source Sans 3", sans-serif'; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (let a = -90; a <= 90; a += 5) for (const F of [P, Q]) {
+    const l = a % 10 ? 6 : 11, [x0, y0] = F(a * DEG, R), [x1, y1] = F(a * DEG, R - l);
+    g.strokeStyle = 'rgba(232,234,237,0.45)'; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+    if (a % 30 === 0 && Math.abs(a) < 90) { const [xt, yt] = F(a * DEG, R + 12); g.fillText(String(Math.abs(a)), xt, yt + 4); }
+  }
+  g.fillText('90', cx - R - 13, cy - 5); g.fillText('90', cx + R + 13, cy - 5);
+  // Normale
+  g.setLineDash([5, 4]); g.strokeStyle = 'rgba(232,234,237,0.6)'; g.beginPath(); g.moveTo(cx, cy - R); g.lineTo(cx, cy + R); g.stroke(); g.setLineDash([]);
+  // Direction critique
+  if ($('cCrit').checked && !isNaN(S.ic)) {
+    const [x, y] = P(-S.ic, R);
+    g.setLineDash([4, 4]); g.strokeStyle = COL.vert; g.lineWidth = 1.5; g.beginPath(); g.moveTo(cx, cy); g.lineTo(x, y); g.stroke(); g.setLineDash([]);
+    g.fillStyle = COL.vert; g.font = '13px "Source Sans 3", sans-serif'; g.textAlign = 'right'; g.fillText('ic', x - 4, y - 4);
+  }
+  // Rayons avec flèche au milieu
+  const fleche = (xa, ya, xb, yb, col, opa) => {
+    g.globalAlpha = opa; g.strokeStyle = g.fillStyle = col; g.lineWidth = 2.5;
+    g.beginPath(); g.moveTo(xa, ya); g.lineTo(xb, yb); g.stroke();
+    const a = Math.atan2(yb - ya, xb - xa), xm = xa + 0.55 * (xb - xa), ym = ya + 0.55 * (yb - ya);
+    g.beginPath(); g.moveTo(xm + 7 * Math.cos(a), ym + 7 * Math.sin(a));
+    g.lineTo(xm + 7 * Math.cos(a + 2.5), ym + 7 * Math.sin(a + 2.5)); g.lineTo(xm + 7 * Math.cos(a - 2.5), ym + 7 * Math.sin(a - 2.5)); g.closePath(); g.fill();
+    g.globalAlpha = 1;
+  };
+  const LR2 = R * 1.08;
+  fleche(...P(-S.i, LR2), cx, cy, COL.jaune, 1);
+  fleche(cx, cy, ...P(S.i, LR2), COL.orange, 0.25 + 0.75 * Math.sqrt(S.R));
+  if (!S.tir) fleche(cx, cy, ...Q(S.r, LR2), COL.jaune, 0.25 + 0.75 * Math.sqrt(1 - S.R));
+  // Arcs des angles
+  g.font = '15px "Source Sans 3", sans-serif'; g.lineWidth = 1.5;
+  const arc = (a0, a1, rad, txt, col) => {
+    if (Math.abs(a1 - a0) < 0.5 * DEG) return;
+    g.strokeStyle = g.fillStyle = col; g.beginPath(); g.arc(cx, cy, rad, Math.min(a0, a1), Math.max(a0, a1)); g.stroke();
+    const am = (a0 + a1) / 2; g.textAlign = 'center'; g.fillText(txt, cx + (rad + 12) * Math.cos(am), cy + (rad + 12) * Math.sin(am) + 5);
+  };
+  const ra = Math.min(0.32 * R, 70);
+  arc(-Math.PI / 2 - S.i, -Math.PI / 2, ra, 'i', COL.jaune);
+  arc(-Math.PI / 2, -Math.PI / 2 + S.i, ra * 0.82, 'i′', COL.orange);
+  if (!S.tir) arc(Math.PI / 2 - S.r, Math.PI / 2, ra, 'r', COL.jaune);
+  // Légendes des milieux
+  g.font = '13px "Source Sans 3", sans-serif'; g.textAlign = 'left';
+  g.fillStyle = COL.ink; g.fillText(`Milieu 1 : n₁ = ${fr(S.n1, 3)}`, 8, mt + 12);
+  g.fillText(`Milieu 2 : n₂ = ${fr(S.n2, 3)}`, 8, H - 10);
+  if (S.tir) { g.fillStyle = COL.rose; g.textAlign = 'right'; g.font = '600 14px "Source Sans 3", sans-serif'; g.fillText('Réflexion totale', W - 8, H - 10); }
+}
+
+// Courbe r(i), coupée à l'angle critique
+function drawCourbe() {
+  const xs = [], ys = [], iMax = isNaN(S.ic) ? 90 : S.ic / DEG;
+  for (let k = 0; k <= 360; k++) { const i = k / 4; if (i > iMax) break; xs.push(i); ys.push(refraction(S.n1, S.n2, i * DEG) / DEG); }
+  if (!isNaN(S.ic)) { xs.push(iMax); ys.push(90); }
+  const vlines = [{x:S.i / DEG, color:COL.jaune}];
+  if ($('cCrit').checked && !isNaN(S.ic)) vlines.push({x:iMax, color:COL.vert, dash:[3, 3]});
+  const {g, X, Y} = plot2D($('cG1'), {xlim:[0, 90], ylim:[0, 95], xticks:[0, 10, 20, 30, 40, 50, 60, 70, 80, 90], yticks:[0, 30, 60, 90],
+    xlabel:'Angle d\'incidence i (°)', ylabel:'r (°)', zero:false, vlines,
+    series:[{x:[0, 90], y:[0, 90], color:'rgba(154,163,173,0.6)', dash:[5, 4], label:'r = i (n₁ = n₂)'},
+            {x:xs, y:ys, color:COL.bleu, label:'Réfraction r(i)'}]});
+  g.font = '13px "Source Sans 3", sans-serif';
+  if ($('cCrit').checked && !isNaN(S.ic)) { g.fillStyle = COL.vert; g.textAlign = 'left'; g.fillText(`ic = ${deg(S.ic)}`, X(iMax) + 5, Y(8)); }
+  if (!S.tir) { g.fillStyle = COL.jaune; g.beginPath(); g.arc(X(S.i / DEG), Y(S.r / DEG), 5, 0, 2 * Math.PI); g.fill(); }
+}
+
+// Bandeau : part de la lumière réfléchie et transmise (Fresnel, lumière non polarisée)
+function drawBandeau() {
+  const [g, W, H] = fitCanvas($('cG2'));
+  const ml = 20, mr = 20, w = W - ml - mr, y = 30, h = 22, f = S.R;
+  g.clearRect(0, 0, W, H); g.font = '13px "Source Sans 3", sans-serif';
+  g.fillStyle = COL.orange; g.fillRect(ml, y, w * f, h);
+  g.fillStyle = COL.jaune; g.globalAlpha = 0.85; g.fillRect(ml + w * f, y, w * (1 - f), h); g.globalAlpha = 1;
+  g.fillStyle = COL.ink; g.textAlign = 'left'; g.fillText(`Lumière réfléchie R = ${fr(100 * f, 1)} %`, ml, y - 8);
+  g.textAlign = 'right'; g.fillText(`Lumière transmise T = ${fr(100 * (1 - f), 1)} %`, W - mr, y - 8);
+  g.fillStyle = COL.mute; g.textAlign = 'center'; g.fillText('Coefficients de Fresnel, lumière non polarisée', W / 2, y + h + 17);
+}
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+bStart.addEventListener('click', () => { S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', () => { S.running = false; bStart.classList.remove('on'); });
+$('bInit').addEventListener('click', () => { pI.set(I_INIT); S.dir = 1; updateParametres(); });
+$('bCam').addEventListener('click', V.reset);
+
+const ro = new ResizeObserver(() => { V.resize(); drawGraphes(); });
+for (const id of ['v3d', 'vR', 'vG1', 'vG2']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running && !S.drag) {   // balayage aller-retour de l'angle d'incidence entre 0° et 90°
+    let i = pI.value + S.dir * V_BAL * dt;
+    if (i >= 90) { i = 90; S.dir = -1; } else if (i <= 0) { i = 0; S.dir = 1; }
+    pI.set(i); updateParametres();
+  }
+  V.render(); majEtiquettes();
+  requestAnimationFrame(loop);
+}
+updateParametres();
+V.resize();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

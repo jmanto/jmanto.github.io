@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rotation – Collision bille et tige</title>
+<meta name="claude:search" content="Simulation three.js d'une bille qui frappe une tige sur une table sans frottement, tige pivotée ou libre. Conservation du moment cinétique, quantité de mouvement non conservée avec pivot (impulsion du pivot), choc élastique, partiellement élastique ou mou, centre de percussion et point immobile juste après le choc.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     ROTATION – COLLISION BILLE ET TIGE (three.js) — Jean-Marie Antonietti, 2026
+     Construit sur claude/Canevas-Simulation.html, complète Dynamique-Collision-2D.html.
+     Ne modifier que les sections marquées [À ADAPTER].
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+/* Rangée de plusieurs figures côte à côte : colonnes réglées par --cols ; .col empile des figures dans une colonne */
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+/* Notation vectorielle : flèche dessinée au-dessus de la lettre (le caractère combinant U+20D7 s'affiche mal selon les polices) */
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Règles propres à cette simulation ---------- */
+.chk{display:flex;align-items:center;gap:8px;margin:4px 0 8px;font-weight:600;cursor:pointer}
+.chk input{width:18px;height:18px;accent-color:var(--acc);margin:0}
+.cap.g{left:58px;right:auto;max-width:calc(100% - 240px)}
+.cap.g span{background:rgba(23,26,30,.85);padding:0 4px;border-radius:3px}
+.leg i{font-style:normal;font-weight:700}
+.alerte{color:var(--rose)}
+.ok{color:var(--vert)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres ---------- -->
+  <aside class="box">
+    <h1>Collision bille – tige</h1>
+    <div class="row">
+      <label for="selMode">Tige (sur une table horizontale sans frottement)</label>
+      <select id="selMode">
+        <option value="pivot" selected>Tige tournant autour d'un pivot fixe</option>
+        <option value="libre">Tige libre</option>
+      </select>
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sm">Masse de la bille m</label><span class="val" id="vm"></span></div>
+      <input type="range" id="sm" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sV">Vitesse de la bille v₀</label><span class="val" id="vV"></span></div>
+      <input type="range" id="sV" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sM">Masse de la tige M (longueur 1 m)</label><span class="val" id="vM"></span></div>
+      <input type="range" id="sM" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sS">Point d'impact (depuis l'extrémité gauche)</label><span class="val" id="vS"></span></div>
+      <input type="range" id="sS" min="0" max="200" step="1">
+    </div>
+    <div class="row" id="rowP">
+      <div class="lab"><label for="sP">Position du pivot (depuis l'extrémité gauche)</label><span class="val" id="vP"></span></div>
+      <input type="range" id="sP" min="0" max="200" step="1">
+    </div>
+    <div class="row" id="rowE">
+      <div class="lab"><label for="sE">Coefficient de restitution e</label><span class="val" id="vE"></span></div>
+      <input type="range" id="sE" min="0" max="200" step="1">
+    </div>
+    <label class="chk"><input type="checkbox" id="cbColle">La bille reste collée à la tige (choc mou)</label>
+    <button id="bPerc">Frapper au centre de percussion</button>
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <button id="bCam">Vue initiale de la caméra</button>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p><p id="l5"></p></div>
+    <p class="hint" id="hint1"></p>
+    <p class="hint">Vue 3D : glisser pour tourner, molette pour zoomer, clic droit pour déplacer.</p>
+  </aside>
+  <!-- ---------- Zone des résultats : vue 3D, puis bilans et second graphique ---------- -->
+  <main class="box res" style="--rows:minmax(330px,2.5fr) minmax(210px,1.5fr); --rows-m:340px auto">
+    <div class="fig" id="v3d"><div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+    <div class="multi" style="--cols:1fr 1fr">
+      <div class="fig" id="vG1"><canvas id="cG1"></canvas></div>
+      <div class="fig" id="vG2"><canvas id="cG2"></canvas><div class="cap g"><span id="titreG2"></span></div></div>
+    </div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');          // équivalent de :.3g, virgule décimale
+const fr = (x, d) => x.toFixed(d).replace('.', ',');                            // nombre fixe de décimales
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1;
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke(); g.setLineDash([]);
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+function scene3D(container, {cam, target, fov = 34, fovNarrow = 58}) {
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0x171a1e);
+  container.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(fov, 2, 0.1, 100);
+  const C0 = new THREE.Vector3(...cam), T0 = new THREE.Vector3(...target);
+  camera.position.copy(C0); camera.lookAt(T0);
+  let controls = null;
+  if (THREE.OrbitControls) { controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.copy(T0); controls.enableDamping = true; }
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(-2, 4, 5); scene.add(dl);
+  const resize = () => { const w = container.clientWidth, h = container.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.fov = w / h < 1.4 ? fovNarrow : fov; camera.updateProjectionMatrix(); };
+  const reset = () => { camera.position.copy(C0); if (controls) controls.target.copy(T0); camera.lookAt(T0); };
+  return {renderer, scene, camera, controls, resize, reset, render(){ if (controls) controls.update(); renderer.render(scene, camera); }};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et physique du choc (impulsion J perpendiculaire à la tige)
+// Origine O : le pivot (tige pivotée) ou le centre de masse initial de la tige (tige libre).
+// La bille (vitesse v₀ selon y) frappe la tige au point d'abscisse d (mesurée depuis O).
+// Restitution : (vitesse du point touché − vitesse de la bille) après = e v₀.
+//   pivot : J = (1 + e) v₀ / (1/m + d²/I_O),        ω = J d / I_O,  J_O = M ω x_G − J (choc au pivot)
+//   libre : J = (1 + e) v₀ / (1/m + 1/M + d²/I_G),  V_G = J / M,  ω = J d / I_G
+// Bille collée (e = 0) : ensuite, la bille et la tige forment un seul solide.
+// =====================================================================================
+const L = 1;                  // m, longueur de la tige
+const LARG = 0.05;            // m, largeur de la tige
+const RB = 0.035;             // m, rayon de la bille
+const D_DEPART = 0.9;         // m, distance parcourue par la bille avant le choc
+const T_APRES = 4;            // s, durée affichée après le choc
+const K_P = 0.35;             // m par (kg·m/s), échelle des flèches de quantité de mouvement
+const VIOLET = '#b388ff';
+const S = {t:0, running:false};
+const P = {mode:'pivot'};
+const V3 = (x, y, z = 0) => new THREE.Vector3(x, y, z);
+
+function choc() {
+  const m = pm.value, v0 = pV.value, M = pM.value, e = $('cbColle').checked ? 0 : pE.value, pivot = P.mode === 'pivot';
+  const p = pivot ? pP.value : L / 2;          // position de O sur la tige (depuis l'extrémité gauche)
+  const xG = L / 2 - p;                        // centre de masse de la tige, depuis O
+  const IG = M * L * L / 12, IO = IG + M * xG * xG;
+  const d = pS.value - p;                      // point d'impact, depuis O
+  const J = pivot ? (1 + e) * v0 / (1 / m + d * d / IO) : (1 + e) * v0 / (1 / m + 1 / M + d * d / IG);
+  const w = pivot ? J * d / IO : J * d / IG, VG = pivot ? w * xG : J / M, vb = v0 - J / m;
+  const JO = pivot ? M * VG - J : 0;           // impulsion exercée par le pivot pendant le choc
+  // Bilans (moment cinétique par rapport à O, composante z ; quantité de mouvement selon y)
+  const L0 = m * v0 * d, L1 = m * vb * d + (pivot ? IO * w : IG * w);
+  const p0 = m * v0, p1 = m * vb + M * VG;
+  const E0 = 0.5 * m * v0 * v0, E1 = 0.5 * m * vb * vb + (pivot ? 0.5 * IO * w * w : 0.5 * M * VG * VG + 0.5 * IG * w * w);
+  const xPerc = pivot && Math.abs(xG) > 1e-9 ? IO / (M * xG) : null;   // centre de percussion (depuis O)
+  Object.assign(P, {m, v0, M, e, p, xG, IG, IO, d, J, w, VG, vb, JO, L0, L1, p0, p1, E0, E1, xPerc, colle:$('cbColle').checked});
+  // Mouvement après le choc : solide (tige, ou tige + bille) en rotation ω autour d'un point G' qui avance à V_G'
+  if (pivot) { P.G0 = [0, 0]; P.VG2 = [0, 0]; }
+  else if (P.colle) { const xc = m * d / (M + m); P.G0 = [xc, 0]; P.VG2 = [0, VG + w * xc]; }
+  else { P.G0 = [0, 0]; P.VG2 = [0, VG]; }
+  P.tc = D_DEPART / v0;
+}
+// Position d'un point lié à la tige (r0 = position au moment du choc) à l'instant t
+function lie(r0, t) {
+  const tau = Math.max(0, t - P.tc), th = P.w * tau, c = Math.cos(th), s = Math.sin(th), dx = r0[0] - P.G0[0], dy = r0[1] - P.G0[1];
+  return [P.G0[0] + P.VG2[0] * tau + c * dx - s * dy, P.G0[1] + P.VG2[1] * tau + s * dx + c * dy, th];
+}
+const Y_C = -(LARG / 2 + RB);   // ordonnée du centre de la bille au contact
+function bille(t) {
+  if (t <= P.tc) return [P.d, Y_C - P.v0 * (P.tc - t)];
+  if (P.colle) { const [x, y] = lie([P.d, Y_C], t); return [x, y]; }
+  return [P.d, Y_C + P.vb * (t - P.tc)];
+}
+
+// =====================================================================================
+// [À ADAPTER] Scène 3D : table dans le plan (x, y) de la simulation, vue de dessus en biais
+// =====================================================================================
+const V = scene3D($('v3d'), {cam:[0.1, 1.85, 1.25], target:[0.1, 0, -0.15]});
+const labo = new THREE.Group();
+labo.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(V3(1, 0, 0), V3(0, 0, -1), V3(0, 1, 0)));   // x → x, y → −z, z → y
+V.scene.add(labo);
+function etiquette(txt, color, h = 0.085) {
+  const cv = document.createElement('canvas'), g0 = cv.getContext('2d'); g0.font = '600 44px "Source Sans 3", sans-serif';
+  const w = Math.max(64, Math.ceil(g0.measureText(txt).width) + 16); cv.width = w; cv.height = 64;
+  const g = cv.getContext('2d'); g.font = '600 44px "Source Sans 3", sans-serif'; g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(txt, w / 2, 34);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(cv), depthTest:false, transparent:true}));
+  sp.scale.set(h * w / 64, h, 1); sp.renderOrder = 10; return sp;
+}
+function fleche(color, txt = '', r = 0.008) {
+  const grp = new THREE.Group(), mat = new THREE.MeshStandardMaterial({color, roughness:0.45});
+  const tige = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 1, 10), mat), tete = new THREE.Mesh(new THREE.ConeGeometry(2.8 * r, 1, 14), mat);
+  grp.add(tige, tete); const lab = txt ? etiquette(txt, color) : null; if (lab) grp.add(lab);
+  const Yv = V3(0, 1, 0);
+  grp.set = (x, y, dx, dy, show = true) => {
+    const len = Math.hypot(dx, dy); grp.visible = show && len > 0.01; if (!grp.visible) return;
+    const hl = Math.min(0.3 * len, 0.05);
+    tige.scale.y = Math.max(len - hl, 1e-4); tige.position.y = (len - hl) / 2; tete.scale.y = hl; tete.position.y = len - hl / 2;
+    if (lab) lab.position.y = len + 0.05;
+    grp.position.set(x, y, 0.06); grp.quaternion.setFromUnitVectors(Yv, V3(dx / len, dy / len, 0));
+  };
+  return grp;
+}
+// Table
+{
+  const table = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.6, 0.04), new THREE.MeshStandardMaterial({color:0x2f4a3a, roughness:0.9}));
+  table.position.set(0, 0.1, -0.03); labo.add(table);
+  const g = new THREE.GridHelper(3.2, 16, 0x3e5e4b, 0x3e5e4b); g.rotation.x = Math.PI / 2; g.position.set(0, 0.1, -0.009); labo.add(g);
+}
+const tige = new THREE.Mesh(new THREE.BoxGeometry(L, LARG, 0.03), new THREE.MeshStandardMaterial({color:0xa1887f, roughness:0.6}));
+tige.position.z = 0.015; labo.add(tige);
+const reperes = new THREE.Group(); tige.add(reperes);   // graduations tous les 10 cm
+{
+  const pts = []; for (let k = 0; k <= 10; k++) { const x = -L / 2 + k * L / 10, h = k % 5 === 0 ? LARG : LARG * 0.5; pts.push(V3(x, -LARG / 2, 0.016), V3(x, -LARG / 2 + h, 0.016)); }
+  reperes.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({color:0x2b2f36})));
+}
+const marqG = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.035, 16), new THREE.MeshStandardMaterial({color:0xe8eaed})); marqG.rotation.x = Math.PI / 2; labo.add(marqG);
+const pivot = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.12, 20), new THREE.MeshStandardMaterial({color:0xffd54f})); pivot.rotation.x = Math.PI / 2; pivot.position.z = 0.04; labo.add(pivot);
+const labO = etiquette('O (pivot)', COL.jaune, 0.07); labo.add(labO);
+const billeM = new THREE.Mesh(new THREE.SphereGeometry(RB, 24, 16), new THREE.MeshStandardMaterial({color:0x64b5f6, roughness:0.3})); labo.add(billeM);
+const marqPerc = new THREE.Mesh(new THREE.RingGeometry(0.018, 0.028, 24), new THREE.MeshBasicMaterial({color:0x81c784, side:THREE.DoubleSide})); labo.add(marqPerc);
+const labPerc = etiquette('centre de percussion', COL.vert, 0.075); labo.add(labPerc);
+const flVb = fleche(COL.bleu, 'p bille'), flVG = fleche(COL.orange, 'M V_G'), flJO = fleche(COL.rose, 'J_O (pivot)', 0.01);
+labo.add(flVb, flVG, flJO);
+// Indicateur du sens de rotation (arc + pointe) autour du point fixe ou du centre de masse
+const arcGeo = new THREE.BufferGeometry(); arcGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * 50), 3));
+const arcW = new THREE.Line(arcGeo, new THREE.LineBasicMaterial({color:0xb388ff})); arcW.frustumCulled = false; labo.add(arcW);
+const coneW = new THREE.Mesh(new THREE.ConeGeometry(0.025, 0.06, 14), new THREE.MeshStandardMaterial({color:0xb388ff})); labo.add(coneW);
+const labW = etiquette('ω', VIOLET, 0.08); labo.add(labW);
+// Traces : bille et centre de masse de la tige
+function trace(color) { const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * 600), 3)); const l = new THREE.Line(geo, new THREE.LineBasicMaterial({color, transparent:true, opacity:0.6})); l.frustumCulled = false; labo.add(l); return l; }
+const trB = trace(0x64b5f6), trG = trace(0xffb74d);
+function majTrace(l, f, t) {
+  const a = l.geometry.attributes.position.array, n = 600, t0 = 0, t1 = Math.max(t, 1e-6);
+  for (let i = 0; i < n; i++) { const [x, y] = f(t0 + (t1 - t0) * i / (n - 1)); a[3 * i] = x; a[3 * i + 1] = y; a[3 * i + 2] = 0.003; }
+  l.geometry.attributes.position.needsUpdate = true;
+}
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+const pm = slider('sm', 'vm', [0.05, 2], {init:0.3, format:y => `${fr(y, 2)} kg`, onChange:updateParametres});
+const pV = slider('sV', 'vV', [0.5, 3], {init:1.5, format:y => `${fr(y, 2)} m/s`, onChange:updateParametres});
+const pM = slider('sM', 'vM', [0.2, 3], {init:1, format:y => `${fr(y, 2)} kg`, onChange:updateParametres});
+const pS = slider('sS', 'vS', [0, L], {init:0.85, format:y => `${fr(y, 2)} m`, onChange:updateParametres});
+const pP = slider('sP', 'vP', [0, 0.45], {init:0, format:y => `${fr(y, 2)} m`, onChange:updateParametres});
+const pE = slider('sE', 'vE', [0, 1], {init:1, format:y => fr(y, 2), onChange:updateParametres});
+$('selMode').addEventListener('change', () => { P.mode = $('selMode').value; updateParametres(); });
+$('cbColle').addEventListener('change', updateParametres);
+$('bPerc').addEventListener('click', () => { if (P.xPerc !== null && P.xPerc !== undefined) { const s = P.p + P.xPerc; if (s >= 0 && s <= L) { pS.set(s); updateParametres(); } } });
+
+function updateParametres() {
+  const pv = P.mode === 'pivot';
+  $('rowP').hidden = !pv; $('bPerc').hidden = !pv; $('rowE').hidden = $('cbColle').checked;
+  choc();
+  const nom = pv ? 'I_O' : 'I_G', I = pv ? P.IO : P.IG;
+  $('l1').textContent = `Impulsion du choc : J = (1 + e) v₀ / (1/m${pv ? '' : ' + 1/M'} + d²/${nom}) = ${fmt3(P.J)} N·s  (d = ${fr(P.d, 3)} m, ${nom} = ${fmt3(I)} kg·m²)`;
+  $('l2').textContent = `Après le choc : ω = ${fmt3(P.w)} rad/s, vitesse du centre de masse de la tige V_G = ${fmt3(P.VG)} m/s, vitesse de la bille ${fmt3(P.colle ? P.VG + P.w * (P.d - P.xG) : P.vb)} m/s`;
+  $('l3').innerHTML = `Moment cinétique par rapport à O : avant ${fmt3(P.L0)}, après ${fmt3(P.L1)} kg·m²/s → <span class="ok">conservé</span>` +
+    (pv ? ` ; quantité de mouvement : avant ${fmt3(P.p0)}, après ${fmt3(P.p1)} kg·m/s → <span class="alerte">non conservée</span> (le pivot exerce J_O = ${fmt3(P.JO)} N·s)`
+        : ` ; quantité de mouvement : avant ${fmt3(P.p0)}, après ${fmt3(P.p1)} kg·m/s → <span class="ok">conservée</span>`);
+  $('l4').textContent = `Énergie cinétique : avant ${fmt3(P.E0)} J, après ${fmt3(P.E1)} J` + (P.E0 - P.E1 > 1e-6 ? ` (perte ${fr(100 * (1 - P.E1 / P.E0), 1)} %)` : ' (conservée : choc élastique)');
+  if (pv) {
+    const s = P.xPerc !== null ? P.p + P.xPerc : null;
+    $('l5').innerHTML = s !== null && s <= L + 1e-9 ? `Centre de percussion : à ${fr(P.xPerc, 3)} m du pivot (s = ${fr(s, 3)} m) — un choc à cet endroit ne fait subir aucune impulsion au pivot` : `Centre de percussion hors de la tige (pivot trop proche du centre)`;
+  } else {
+    const x0 = Math.abs(P.w) > 1e-9 ? -P.VG / P.w : null;
+    $('l5').textContent = x0 !== null ? `Juste après le choc, le point de la tige d'abscisse x = −V_G/ω = ${fr(x0, 3)} m (depuis le centre) est immobile : la tige tourne d'abord autour de ce point` : 'Choc au centre de masse : la tige part en translation, sans tourner';
+  }
+  $('hint1').textContent = pv ? 'Pendant le choc, le pivot exerce une force (impulsion J_O) : la quantité de mouvement n\'est pas conservée, mais le moment de cette force par rapport au pivot est nul, donc le moment cinétique par rapport au pivot est conservé.'
+    : 'Aucune force extérieure horizontale (table sans frottement) : la quantité de mouvement et le moment cinétique sont conservés. Après le choc, le centre de masse de la tige avance en ligne droite pendant qu\'elle tourne autour de lui.';
+  initPlot();
+}
+function initPlot() {
+  S.t = 0;
+  $('titreG2').textContent = P.mode === 'pivot' ? 'Impulsion au pivot selon le point d\'impact' : 'Vitesse des points de la tige juste après le choc';
+  $('titre').innerHTML = `<b>Collision bille – tige</b> &nbsp;<span class="leg">(vue de dessus ; <i style="color:${COL.bleu}">p</i> de la bille, <i style="color:${COL.orange}">M V_G</i> de la tige, <i style="color:${VIOLET}">ω</i>${P.mode === 'pivot' ? `, <i style="color:${COL.rose}">J_O</i> choc au pivot` : ''})</span>`;
+  drawState();
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+function drawState() {
+  const t = S.t, apres = t > P.tc, pv = P.mode === 'pivot';
+  const [gx, gy, th] = lie([P.xG, 0], t);
+  tige.position.set(gx, gy, 0.015); tige.rotation.z = th; marqG.position.set(gx, gy, 0.035);
+  pivot.visible = labO.visible = pv; labO.position.set(-0.05, -0.1, 0.1);
+  // Centre de percussion (sur la tige, tige pivotée)
+  const sp = P.xPerc !== null ? P.xPerc : null, okPerc = pv && sp !== null && P.p + sp <= L + 1e-9;
+  marqPerc.visible = labPerc.visible = okPerc;
+  if (okPerc) { const [x, y] = lie([sp, 0], t); marqPerc.position.set(x, y, 0.033); labPerc.position.set(x, y + 0.09, 0.06); }
+  const [bx, by] = bille(t); billeM.position.set(bx, by, RB);
+  // Flèches : quantité de mouvement de la bille, de la tige ; impulsion du pivot (après le choc)
+  const vb = !apres ? P.v0 : P.colle ? null : P.vb;
+  if (vb !== null) flVb.set(bx, by, 0, K_P * P.m * vb); else flVb.visible = false;
+  const VGv = [0, 0]; if (apres) { const rx = (gx - P.G0[0] - P.VG2[0] * (t - P.tc)), ry = (gy - P.G0[1] - P.VG2[1] * (t - P.tc)); VGv[0] = P.VG2[0] - P.w * ry; VGv[1] = P.VG2[1] + P.w * rx; }
+  flVG.set(gx, gy, K_P * P.M * VGv[0], K_P * P.M * VGv[1], apres);
+  flJO.set(0, 0, 0, K_P * P.JO, pv && apres && t - P.tc < 1.2);
+  // Sens de rotation
+  const showW = apres && Math.abs(P.w) > 1e-3, cx = pv ? 0 : gx, cy = pv ? 0 : gy;
+  arcW.visible = coneW.visible = labW.visible = showW;
+  if (showW) {
+    const a = arcGeo.attributes.position.array, sg = Math.sign(P.w), r = 0.12;
+    for (let i = 0; i < 50; i++) { const u = sg * 1.5 * Math.PI * i / 49 + th; a[3 * i] = cx + r * Math.cos(u); a[3 * i + 1] = cy + r * Math.sin(u); a[3 * i + 2] = 0.05; }
+    arcGeo.attributes.position.needsUpdate = true;
+    const uf = sg * 1.5 * Math.PI + th; coneW.position.set(cx + r * Math.cos(uf), cy + r * Math.sin(uf), 0.05);
+    coneW.quaternion.setFromUnitVectors(V3(0, 1, 0), V3(-sg * Math.sin(uf), sg * Math.cos(uf), 0));
+    labW.position.set(cx - 0.17, cy + 0.12, 0.08);
+  }
+  majTrace(trB, bille, t); majTrace(trG, tt => { const [x, y] = lie([P.xG, 0], tt); return [x, y]; }, t);
+  $('temps').textContent = `t = ${fr(t, 2)} s  |  ` + (apres ? `après le choc : ω = ${fr(P.w, 2)} rad/s, tige ${fr(th / (2 * Math.PI), 2)} tour` : `avant le choc (impact à t = ${fr(P.tc, 2)} s)`);
+  drawGraphes();
+}
+function drawGraphes() {
+  // Bilans : après / avant, en % (moment cinétique par rapport à O, quantité de mouvement, énergie cinétique)
+  const [g, W, H] = fitCanvas($('cG1'));
+  g.clearRect(0, 0, W, H);
+  g.font = '600 14px "Source Sans 3", sans-serif'; g.fillStyle = COL.ink; g.textAlign = 'left'; g.fillText('Bilans du choc : après / avant', 12, 22);
+  const rows = [['Moment cinétique L_O', P.L0, P.L1, VIOLET], ['Quantité de mouvement p', P.p0, P.p1, COL.orange], ['Énergie cinétique', P.E0, P.E1, COL.vert]];
+  const xl = 170, xr = W - 70, X = v => xl + v / 150 * (xr - xl), top = 40, bot = H - 30, rh = (bot - top) / rows.length;
+  g.strokeStyle = COL.grid; g.lineWidth = 1; g.font = '13px "Source Sans 3", sans-serif'; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (let v = 0; v <= 150; v += 25) { g.beginPath(); g.moveTo(X(v), top - 4); g.lineTo(X(v), bot); g.stroke(); g.fillText(`${v} %`, X(v), bot + 16); }
+  g.strokeStyle = 'rgba(255,255,255,.6)'; g.setLineDash([4, 3]); g.beginPath(); g.moveTo(X(100), top - 4); g.lineTo(X(100), bot); g.stroke(); g.setLineDash([]);
+  rows.forEach(([nom, a, b, c], i) => {
+    const yc = top + (i + 0.5) * rh, hb = Math.min(20, rh * 0.55), pc = Math.abs(a) > 1e-12 ? 100 * b / a : 100;
+    g.fillStyle = c; g.globalAlpha = 0.85; g.fillRect(X(0), yc - hb / 2, Math.max(0, X(Math.min(pc, 150)) - X(0)), hb); g.globalAlpha = 1;
+    g.fillStyle = COL.ink; g.textAlign = 'left'; g.fillText(nom, 10, yc + 4);
+    g.fillStyle = Math.abs(pc - 100) < 0.05 ? COL.vert : COL.rose; g.fillText(`${fr(pc, 1)} %`, xr + 6, yc + 4);
+  });
+  // Second graphique
+  if (P.mode === 'pivot') {
+    const ss = Array.from({length:101}, (_, i) => i * L / 100), m = P.m, v0 = P.v0, e = P.e;
+    const JO = ss.map(s => { const d = s - P.p, J = (1 + e) * v0 / (1 / m + d * d / P.IO), w = J * d / P.IO; return P.M * w * P.xG - J; });
+    const mx = Math.max(0.2, ...JO.map(Math.abs)), st = mx > 1 ? 0.5 : mx > 0.4 ? 0.2 : 0.1, ym = Math.ceil(mx / st) * st;
+    const p = plot2D($('cG2'), {xlim:[0, L], ylim:[-ym, ym], xticks:[0, 0.2, 0.4, 0.6, 0.8, 1], yticks:Array.from({length:Math.round(2 * ym / st) + 1}, (_, i) => +(-ym + i * st).toFixed(2)),
+      xlabel:'Point d\'impact s (m)', ylabel:'J_O (N·s)', vlines:[{x:pS.value}, {x:P.p, color:COL.jaune, dash:[2, 3]}], series:[{x:ss, y:JO, color:COL.rose, label:'J_O(s)'}]});
+    p.g.fillStyle = COL.rose; p.g.beginPath(); p.g.arc(p.X(pS.value), p.Y(P.JO), 5, 0, 2 * Math.PI); p.g.fill();
+    if (P.xPerc !== null && P.p + P.xPerc <= L) { p.g.fillStyle = COL.vert; p.g.beginPath(); p.g.arc(p.X(P.p + P.xPerc), p.Y(0), 5, 0, 2 * Math.PI); p.g.fill(); }
+  } else {
+    const xs = [-0.5, 0.5], vs = xs.map(x => P.VG + P.w * x), mx = Math.max(0.2, ...vs.map(Math.abs), Math.abs(P.VG)), st = mx > 1 ? 0.5 : mx > 0.4 ? 0.2 : 0.1, ym = Math.ceil(mx / st) * st;
+    const p = plot2D($('cG2'), {xlim:[-0.5, 0.5], ylim:[-ym, ym], xticks:[-0.4, -0.2, 0, 0.2, 0.4], yticks:Array.from({length:Math.round(2 * ym / st) + 1}, (_, i) => +(-ym + i * st).toFixed(2)),
+      xlabel:'Position sur la tige depuis le centre x (m)', ylabel:'v_y (m/s)', vlines:[{x:P.d}], series:[{x:xs, y:vs, color:COL.orange, label:'V_G + ω x'}]});
+    if (Math.abs(P.w) > 1e-9) { const x0 = -P.VG / P.w; if (x0 >= -0.5 && x0 <= 0.5) { p.g.fillStyle = VIOLET; p.g.beginPath(); p.g.arc(p.X(x0), p.Y(0), 5, 0, 2 * Math.PI); p.g.fill(); } }
+  }
+}
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+const stop = () => { S.running = false; bStart.classList.remove('on'); };
+bStart.addEventListener('click', () => { if (S.t >= P.tc + T_APRES) S.t = 0; S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', stop);
+$('bInit').addEventListener('click', initPlot);
+$('bCam').addEventListener('click', V.reset);
+
+const ro = new ResizeObserver(() => { V.resize(); drawGraphes(); });
+for (const id of ['v3d', 'vG1', 'vG2']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) { S.t += dt; if (S.t >= P.tc + T_APRES) { S.t = P.tc + T_APRES; stop(); } drawState(); }
+  V.render();
+  requestAnimationFrame(loop);
+}
+updateParametres();
+V.resize();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

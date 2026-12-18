@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fluides – Écoulement de Poiseuille</title>
+<meta name="claude:search" content="Simulation three.js de l'écoulement laminaire de Poiseuille dans un tuyau : profil parabolique des vitesses, front de colorant qui se déforme en paraboloïde, particules colorées par la vitesse, tubes piézométriques montrant la chute linéaire de pression, débit proportionnel à R⁴, résistance hydraulique, comparaison avec un fluide parfait et nombre de Reynolds.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     CANEVAS DES SIMULATIONS WEB (three.js) — Jean-Marie Antonietti, 2026
+     Simulation : écoulement de Poiseuille (profil parabolique, loi en R⁴).
+     Ne modifier que les sections marquées [À ADAPTER].
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Règles propres à cette simulation ---------- */
+.calc p.alerte{color:var(--orange)}
+.calc p.alerte:empty{display:none}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres ---------- -->
+  <aside class="box">
+    <h1>Écoulement de Poiseuille</h1>
+    <div class="row">
+      <label for="selFluide">Fluide</label>
+      <select id="selFluide">
+        <option value="eau">Eau à 20 °C (η = 1,0 mPa·s)</option>
+        <option value="sang">Sang (η ≈ 3,5 mPa·s)</option>
+        <option value="huile">Huile d'olive (η ≈ 80 mPa·s)</option>
+        <option value="glycerine">Glycérine (η ≈ 1,4 Pa·s)</option>
+        <option value="miel">Miel (η ≈ 10 Pa·s)</option>
+      </select>
+    </div>
+    <div class="row">
+      <label for="selProfil">Profil des vitesses</label>
+      <select id="selProfil">
+        <option value="poiseuille">Fluide visqueux (Poiseuille)</option>
+        <option value="comparer">Comparer au fluide parfait (même débit)</option>
+      </select>
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sR">Rayon du tuyau R</label><span class="val" id="vR"></span></div>
+      <input type="range" id="sR" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sL">Longueur du tuyau L</label><span class="val" id="vL"></span></div>
+      <input type="range" id="sL" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sP">Différence de pression Δp</label><span class="val" id="vP"></span></div>
+      <input type="range" id="sP" min="0" max="200" step="1">
+    </div>
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <button id="bCam">Vue initiale de la caméra</button>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p><p id="l5"></p><p id="l6" class="alerte"></p></div>
+    <p class="hint">Vue 3D : glisser pour tourner, molette pour zoomer, clic droit pour déplacer.<br>
+      Écoulement laminaire établi dans un tuyau cylindrique horizontal. Le diamètre affiché est agrandi et le temps adapté pour que le mouvement reste visible ; les niveaux des tubes piézométriques sont proportionnels à la pression.</p>
+  </aside>
+  <main class="box res" style="--rows-m:300px auto 92px">
+    <div class="fig" id="v3d"><div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+    <div class="multi" style="--cols:1fr 1fr">
+      <div class="fig" id="vG1"><canvas id="cG1"></canvas></div>
+      <div class="fig" id="vG2"><canvas id="cG2"></canvas></div>
+    </div>
+    <div class="fig" id="vG3"><canvas id="cG3"></canvas></div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');          // équivalent de :.3g, virgule décimale
+const fr = (x, d) => x.toFixed(d).replace('.', ',');                            // nombre fixe de décimales
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);                     // slider → valeur (linéaire)
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1; // Aléatoire reproductible (équivalent de np.random.default_rng(1))
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke();
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+function scene3D(container, {cam, target, fov = 34, fovNarrow = 58}) {
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0x171a1e);
+  container.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(fov, 2, 0.1, 100);
+  const C0 = new THREE.Vector3(...cam), T0 = new THREE.Vector3(...target);
+  camera.position.copy(C0); camera.lookAt(T0);
+  let controls = null;
+  if (THREE.OrbitControls) { controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.copy(T0); controls.enableDamping = true; }
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(-2, 4, 5); scene.add(dl);
+  const resize = () => { const w = container.clientWidth, h = container.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.fov = w / h < 1.4 ? fovNarrow : fov; camera.updateProjectionMatrix(); };
+  const reset = () => { camera.position.copy(C0); if (controls) controls.target.copy(T0); camera.lookAt(T0); };
+  return {renderer, scene, camera, controls, resize, reset, render(){ if (controls) controls.update(); renderer.render(scene, camera); }};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et physique de la simulation
+// Poiseuille : v(r) = Δp (R² − r²) / (4ηL) ; Q = π R⁴ Δp / (8ηL) ; v_max = 2 v_moy
+// =====================================================================================
+const FLUIDES = {eau:{eta:1.0e-3, rho:1000}, sang:{eta:3.5e-3, rho:1060}, huile:{eta:0.08, rho:910}, glycerine:{eta:1.41, rho:1260}, miel:{eta:10, rho:1420}};
+const R_MAX = 10e-3;                      // m, rayon maximal du curseur
+const LD = 7;                             // longueur affichée du tuyau (unités three.js)
+const X0 = 0.4;                           // position d'injection du colorant (unités affichées)
+const S = {t:0, running:false};
+const rayonAffiche = R => 0.25 + 0.75 * R / R_MAX;   // diamètre agrandi, mais croissant avec R
+const vPoiseuille = r => S.vmax * (1 - (r / S.R) ** 2);
+const vitesse = r => S.compare === 'bouchon' ? S.vmoy : vPoiseuille(r);
+function niceTicks(a, b, n = 5) {
+  if (!(b - a > 1e-12)) { a -= 0.5; b += 0.5; }
+  const raw = (b - a) / n, e = 10 ** Math.floor(Math.log10(raw)), m = raw / e;
+  const st = (m < 1.5 ? 1 : m < 3 ? 2 : m < 7 ? 5 : 10) * e;
+  const lo = Math.floor(a / st) * st, hi = Math.ceil(b / st) * st, ticks = [];
+  for (let t = lo; t <= hi + st / 2; t += st) ticks.push(+t.toPrecision(6));
+  return {lo, hi, ticks};
+}
+// Graduations avec décimales adaptées (plot2D n'en affiche qu'une)
+function plotTicks(cv, opt) { const r = plot2D(cv, {...opt, yticks:[]}); const {g, Y} = r;
+  g.fillStyle = COL.mute; g.textAlign = 'right'; g.font = '13px "Source Sans 3", sans-serif';
+  for (const t of opt.yticks) g.fillText(fmt3(t), (opt.ylabel ? 52 : 40) - 6, Y(t) + 4); return r; }
+const SEQ = [[0.13, 0.28, 0.52], [0.39, 0.71, 0.96], [0.90, 0.91, 0.93], [1.0, 0.84, 0.31], [1.0, 0.55, 0.15]];
+function sequentiel(u) {
+  u = Math.min(Math.max(u, 0), 1) * (SEQ.length - 1); const i = Math.min(Math.floor(u), SEQ.length - 2), w = u - i;
+  return [0, 1, 2].map(j => SEQ[i][j] + (SEQ[i + 1][j] - SEQ[i][j]) * w);
+}
+
+// =====================================================================================
+// [À ADAPTER] Scène 3D : tuyau, particules, front de colorant, flèches de vitesse, piézomètres
+// =====================================================================================
+const V = scene3D($('v3d'), {cam:[3.0, 2.6, 10.2], target:[3.5, 1.3, 0]});
+const tuyau = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, LD, 48, 1, true), new THREE.MeshStandardMaterial({color:0x9fb3c8, transparent:true, opacity:0.16, side:THREE.DoubleSide, depthWrite:false}));
+tuyau.rotation.z = Math.PI / 2; tuyau.position.x = LD / 2; tuyau.renderOrder = 3; V.scene.add(tuyau);
+const matBord = new THREE.LineBasicMaterial({color:0x9fb3c8, transparent:true, opacity:0.7});
+const anneaux = [0, LD].map(x => { const pts = []; for (let i = 0; i <= 64; i++) { const a = 2 * Math.PI * i / 64; pts.push(new THREE.Vector3(x, Math.cos(a), Math.sin(a))); }
+  const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), matBord); V.scene.add(l); return l; });
+const bords = [1, -1].map(s => { const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, s, 0), new THREE.Vector3(LD, s, 0)]), matBord); V.scene.add(l); return l; });
+// Particules réparties uniformément dans le volume
+const NP = 2500, PX = new Float32Array(NP), PR = new Float32Array(NP), PA = new Float32Array(NP);
+for (let i = 0; i < NP; i++) { PX[i] = LD * rnd(); PR[i] = 0.96 * Math.sqrt(rnd()); PA[i] = 2 * Math.PI * rnd(); }
+const partGeo = new THREE.BufferGeometry();
+partGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * NP), 3));
+partGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(3 * NP), 3));
+const disque = (() => { const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d');
+  g.fillStyle = '#fff'; g.beginPath(); g.arc(32, 32, 30, 0, 2 * Math.PI); g.fill(); return new THREE.CanvasTexture(cv); })();
+const particules = new THREE.Points(partGeo, new THREE.PointsMaterial({size:0.045, vertexColors:true, map:disque, alphaTest:0.5}));
+particules.frustumCulled = false; V.scene.add(particules);
+// Front de colorant : disque injecté à t = 0, déformé par le profil des vitesses
+const NRF = 24, NAF = 48;
+const frontGeo = new THREE.BufferGeometry();
+frontGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * (NRF + 1) * (NAF + 1)), 3));
+{ const idx = []; for (let i = 0; i < NRF; i++) for (let j = 0; j < NAF; j++) { const a = i * (NAF + 1) + j, b = a + 1, c = a + NAF + 1, d = c + 1; idx.push(a, c, b, b, c, d); } frontGeo.setIndex(idx); }
+const front = new THREE.Mesh(frontGeo, new THREE.MeshStandardMaterial({color:0xf48fb1, transparent:true, opacity:0.55, side:THREE.DoubleSide, roughness:0.5, depthWrite:false}));
+front.frustumCulled = false; V.scene.add(front);
+const front2 = new THREE.Mesh(frontGeo.clone(), new THREE.MeshStandardMaterial({color:0x81c784, transparent:true, opacity:0.7, side:THREE.DoubleSide, depthWrite:false}));
+front2.frustumCulled = false; V.scene.add(front2);
+// Flèches du profil de vitesse dans le plan z = 0, au milieu du tuyau
+const XF = LD * 0.72, NFL = 11;
+const fleches = Array.from({length:NFL}, () => { const a = new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(), 1, 0xffd54f, 0.12, 0.08); V.scene.add(a); return a; });
+const enveloppe = new THREE.Line(new THREE.BufferGeometry().setFromPoints(Array.from({length:41}, () => new THREE.Vector3())), new THREE.LineBasicMaterial({color:0xffd54f}));
+enveloppe.frustumCulled = false; V.scene.add(enveloppe);
+// Tubes piézométriques
+const XPZ = [0.8, 2.6, 4.4, 6.2], HPZ = 2.6;
+const matVerre = new THREE.MeshStandardMaterial({color:0xcfe3f5, transparent:true, opacity:0.22, depthWrite:false, side:THREE.DoubleSide});
+const matLiq = new THREE.MeshStandardMaterial({color:0x64b5f6, transparent:true, opacity:0.85});
+const PZ = XPZ.map(x => { const v = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 1, 16, 1, true), matVerre), l = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 1, 16), matLiq);
+  v.position.x = l.position.x = x; V.scene.add(v, l); return {v, l}; });
+const lignePz = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), new THREE.LineDashedMaterial({color:0xf48fb1, dashSize:0.12, gapSize:0.08}));
+V.scene.add(lignePz);
+
+function majGeometrie() {
+  const Rd = S.Rd;
+  tuyau.scale.set(Rd, 1, Rd);
+  for (const a of anneaux) a.scale.set(1, Rd, Rd);
+  bords[0].position.y = 0; bords[0].scale.y = Rd; bords[1].scale.y = Rd;
+  // Piézomètres : niveau proportionnel à la pression locale (sortie à la pression atmosphérique)
+  PZ.forEach((o, i) => { const base = Rd, haut = Rd + HPZ + 0.3, niv = Rd + HPZ * (1 - XPZ[i] / LD);
+    o.v.scale.y = haut - base; o.v.position.y = (base + haut) / 2; o.l.scale.y = niv - base; o.l.position.y = (base + niv) / 2; });
+  lignePz.geometry.setFromPoints([new THREE.Vector3(0, Rd + HPZ, 0), new THREE.Vector3(LD, Rd, 0)]); lignePz.computeLineDistances();
+  // Flèches : longueur maximale 1,6 unité pour v_max
+  const k = 1.6 / S.vmax;
+  fleches.forEach((a, i) => { const s = -1 + 2 * (i + 0.5) / NFL, r = Math.abs(s) * S.R, len = Math.max(vitesse(r) * k, 0.02);
+    a.position.set(XF, s * Rd, 0); a.setLength(len, Math.min(0.12, len * 0.5), 0.08); });
+  const env = enveloppe.geometry.attributes.position.array;
+  for (let i = 0; i <= 40; i++) { const s = -1 + 2 * i / 40; env[3*i] = XF + vitesse(Math.abs(s) * S.R) * k; env[3*i+1] = s * Rd; env[3*i+2] = 0; }
+  enveloppe.geometry.attributes.position.needsUpdate = true;
+}
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+const pR = slider('sR', 'vR', [0.5e-3, R_MAX], {log:true, init:2e-3, format:y => `${fmt3(y * 1000)} mm`, onChange:updateParametres});
+const pL = slider('sL', 'vL', [0.1, 2], {init:1, format:y => `${fr(y, 2)} m`, onChange:updateParametres});
+const pP = slider('sP', 'vP', [10, 1e5], {log:true, init:1000, format:y => siFormat(y, 'Pa'), onChange:updateParametres});
+$('selFluide').addEventListener('change', updateParametres);
+$('selProfil').addEventListener('change', updateParametres);
+
+function puissance10(x, u) { const e = Math.floor(Math.log10(Math.abs(x))), m = x / 10 ** e;
+  return e >= -2 && e <= 3 ? `${fmt3(x)} ${u}` : `${fr(m, 2)}·10${String(e).replace('-', '⁻').split('').map(c => '⁰¹²³⁴⁵⁶⁷⁸⁹'[c] || c).join('')} ${u}`; }
+function updateParametres() {
+  const fl = FLUIDES[$('selFluide').value];
+  Object.assign(S, {R:pR.value, L:pL.value, dp:pP.value, eta:fl.eta, rho:fl.rho, mode:$('selProfil').value});
+  S.vmax = S.dp * S.R ** 2 / (4 * S.eta * S.L); S.vmoy = S.vmax / 2;
+  S.Q = Math.PI * S.R ** 4 * S.dp / (8 * S.eta * S.L);
+  S.Rd = rayonAffiche(S.R); S.compare = 'poiseuille';
+  // Échelle de temps : le point le plus rapide parcourt la longueur affichée en ~3,5 s
+  S.f = (LD / S.L) * S.vmax > 0 ? 2.0 / ((LD / S.L) * S.vmax) : 1;
+  const Re = S.rho * S.vmoy * 2 * S.R / S.eta, Rh = 8 * S.eta * S.L / (Math.PI * S.R ** 4);
+  $('l1').textContent = `Vitesse au centre : v_max = ΔpR²/(4ηL) = ${puissance10(S.vmax, 'm/s')} ; vitesse moyenne v_moy = v_max/2`;
+  $('l2').textContent = `Débit : Q = πR⁴Δp/(8ηL) = ${puissance10(S.Q * 1e6, 'mL/s')}`;
+  $('l3').textContent = `Résistance hydraulique : R_h = 8ηL/(πR⁴) = ${puissance10(Rh, 'Pa·s/m³')} (Δp = R_h·Q, comme U = R·I)`;
+  $('l4').textContent = `Contrainte de frottement à la paroi : τ = RΔp/(2L) = ${puissance10(S.R * S.dp / (2 * S.L), 'Pa')}`;
+  $('l5').textContent = `Nombre de Reynolds : Re = ρ·v_moy·2R/η = ${puissance10(Re, '')}`;
+  $('l6').textContent = Re > 2300 ? `Re > 2300 : l'écoulement réel devient turbulent (en pratique entre 2000 et 4000) et la loi de Poiseuille ne s'applique plus ; le débit réel serait plus faible.` : '';
+  majGeometrie();
+  initPlot();
+  drawGraphes();
+}
+function initPlot() {
+  S.t = 0;
+  $('titre').innerHTML = `<b>Tuyau vu en perspective</b> &nbsp;(rose : colorant injecté à t = 0${S.mode === 'comparer' ? ' ; vert : fluide parfait au même débit' : ''} ; jaune : profil des vitesses)`;
+  drawState(0);
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+function majFront(geo, profil, visible, mesh) {
+  mesh.visible = visible; if (!visible) return;
+  const p = geo.attributes.position.array, k = LD / S.L * S.t;
+  let n = 0;
+  for (let i = 0; i <= NRF; i++) { const s = i / NRF, r = s * S.R, x = Math.min(X0 + profil(r) * k, LD);
+    for (let j = 0; j <= NAF; j++) { const a = 2 * Math.PI * j / NAF; p[n++] = x; p[n++] = s * S.Rd * 0.99 * Math.cos(a); p[n++] = s * S.Rd * 0.99 * Math.sin(a); } }
+  geo.attributes.position.needsUpdate = true; geo.computeVertexNormals();
+}
+function drawState(dt) {
+  // Le colorant est réinjecté quand sa pointe atteint la sortie
+  if (X0 + S.vmax * LD / S.L * S.t > LD) S.t = 0;
+  const k = LD / S.L, pos = partGeo.attributes.position.array, col = partGeo.attributes.color.array;
+  for (let i = 0; i < NP; i++) {
+    const r = PR[i] * S.R, v = vPoiseuille(r);
+    PX[i] += v * k * dt * S.f; if (PX[i] > LD) PX[i] -= LD;
+    const rr = PR[i] * S.Rd; pos[3*i] = PX[i]; pos[3*i+1] = rr * Math.cos(PA[i]); pos[3*i+2] = rr * Math.sin(PA[i]);
+    const c = sequentiel(v / S.vmax); col[3*i] = c[0]; col[3*i+1] = c[1]; col[3*i+2] = c[2];
+  }
+  partGeo.attributes.position.needsUpdate = true; partGeo.attributes.color.needsUpdate = true;
+  majFront(frontGeo, vPoiseuille, true, front);
+  majFront(front2.geometry, () => S.vmoy, S.mode === 'comparer', front2);
+  const ech = S.f >= 1 ? `accéléré ×${fmt3(S.f)}` : `ralenti ×${fmt3(1 / S.f)}`;
+  $('temps').textContent = `t = ${puissance10(S.t, 's')} depuis l'injection (temps ${ech})`;
+}
+function drawGraphes() {
+  if (!S.vmax) return;
+  // 1) Profil des vitesses v(r)
+  const rs = [], vs = [];
+  for (let i = 0; i <= 80; i++) { const r = -S.R + 2 * S.R * i / 80; rs.push(r * 1000); vs.push(vPoiseuille(Math.abs(r))); }
+  const tv = niceTicks(0, S.vmax * 1.35, 4), Rm = S.R * 1000;
+  const ser = [{x:rs, y:vs, color:COL.bleu, label:'Poiseuille v(r)'}, {x:[-Rm, Rm], y:[S.vmoy, S.vmoy], color:COL.jaune, dash:[5, 4], label:'Vitesse moyenne'}];
+  if (S.mode === 'comparer') ser.push({x:[-Rm, -Rm, Rm, Rm], y:[0, S.vmoy, S.vmoy, 0], color:COL.vert, label:'Fluide parfait'});
+  const xt = niceTicks(-Rm, Rm, 4).ticks.filter(t => Math.abs(t) <= Rm + 1e-9);
+  plotTicks($('cG1'), {xlim:[-Rm, Rm], ylim:[0, tv.hi], xticks:xt, yticks:tv.ticks, xlabel:'Position r (mm)', ylabel:'v (m/s)', series:ser});
+  // 2) Débit en fonction du rayon (les autres paramètres fixés) : loi en R⁴
+  const Rx = [], Qy = [], c = Math.PI * S.dp / (8 * S.eta * S.L) * 1e6;
+  for (let i = 0; i <= 100; i++) { const r = R_MAX * i / 100; Rx.push(r * 1000); Qy.push(c * r ** 4); }
+  const tq = niceTicks(0, c * R_MAX ** 4 * 1.25, 4);
+  const res = plotTicks($('cG2'), {xlim:[0, R_MAX * 1000], ylim:[0, tq.hi], xticks:[0, 2, 4, 6, 8, 10], yticks:tq.ticks, xlabel:'Rayon R (mm)', ylabel:'Q (mL/s)',
+    vlines:[{x:Rm}], series:[{x:Rx, y:Qy, color:COL.rose, label:'Q ∝ R⁴'}]});
+  res.g.fillStyle = COL.jaune; res.g.beginPath(); res.g.arc(res.X(Rm), res.Y(S.Q * 1e6), 5, 0, 2 * Math.PI); res.g.fill();
+  res.g.fillStyle = COL.mute; res.g.textAlign = 'left'; res.g.fillText('R doublé → Q × 16', res.X(0.3), res.Y(tq.hi) + 16);
+  // 3) Bandeau : chute de pression linéaire le long du tuyau
+  const [g, W] = fitCanvas($('cG3')), ml = 30, w = W - 60, y = 30, h = 18;
+  g.clearRect(0, 0, W, 200); g.font = '13px "Source Sans 3", sans-serif';
+  const grad = g.createLinearGradient(ml, 0, ml + w, 0); grad.addColorStop(0, 'rgb(181,5,38)'); grad.addColorStop(0.5, 'rgb(222,222,222)'); grad.addColorStop(1, 'rgb(59,76,191)');
+  g.fillStyle = grad; g.fillRect(ml, y, w, h);
+  const etroit = W < 640;
+  g.fillStyle = COL.ink; g.textAlign = 'left';
+  g.fillText(etroit ? 'Pression : chute linéaire le long du tuyau' : 'Pression relative le long du tuyau : elle diminue linéairement (la viscosité dissipe l’énergie)', ml, y - 10);
+  g.fillStyle = COL.mute;
+  for (let i = 0; i <= 4; i += etroit ? 2 : 1) { g.textAlign = i === 0 ? 'left' : i === 4 ? 'right' : 'center';
+    g.fillText(etroit ? siFormat(S.dp * (1 - i / 4), 'Pa') : `${siFormat(S.dp * (1 - i / 4), 'Pa')} (x = ${fr(S.L * i / 4, 2)} m)`, ml + w * i / 4, y + h + 16); }
+}
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+bStart.addEventListener('click', () => { S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', () => { S.running = false; bStart.classList.remove('on'); });
+$('bInit').addEventListener('click', initPlot);
+$('bCam').addEventListener('click', V.reset);
+
+const ro = new ResizeObserver(() => { V.resize(); drawGraphes(); });
+for (const id of ['v3d', 'vG1', 'vG2', 'vG3']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) { S.t += dt * S.f; drawState(dt); }   // S.f : facteur d'échelle du temps (ralenti ou accéléré)
+  V.render();
+  requestAnimationFrame(loop);
+}
+updateParametres();
+V.resize();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

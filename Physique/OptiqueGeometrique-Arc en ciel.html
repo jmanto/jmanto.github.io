@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Optique géométrique – Arc-en-ciel</title>
+<meta name="claude:search" content="Simulation three.js de l'arc-en-ciel : trajet des rayons dans une goutte d'eau sphérique avec une, deux ou trois réflexions internes, rayon de Descartes au minimum de déviation, et paysage 3D où un observateur voit l'arc primaire (42°), l'arc secondaire aux couleurs inversées et la bande sombre d'Alexandre, calculés par lancer de rayons. On règle la longueur d'onde, la lumière blanche, le nombre de rayons et la hauteur du Soleil ; le cône de l'arc se montre sous l'horizon.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     SIMULATION WEB (three.js) — Arc-en-ciel
+     Tirée de OptiqueGeometrique-ArcenCiel.py (trajet dans la goutte, indice de l'eau n(λ)),
+     complétée par un ciel calculé par lancer de rayons. Construite à partir de claude/Canevas-Simulation.html.
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+/* Rangée de plusieurs figures côte à côte : colonnes réglées par --cols ; .col empile des figures dans une colonne */
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+/* Notation vectorielle : flèche dessinée au-dessus de la lettre (le caractère combinant U+20D7 s'affiche mal selon les polices) */
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Styles propres à cette simulation ---------- */
+.chk{display:flex;align-items:center;gap:8px;margin:2px 0 8px;font-weight:600;cursor:pointer}
+.chk input{width:18px;height:18px;accent-color:var(--acc);margin:0}
+.ok{color:var(--vert)} .ko{color:var(--rose)}
+.lbl3d{position:absolute;font-size:13px;color:var(--ink);background:rgba(23,26,30,.72);padding:1px 6px;border-radius:4px;pointer-events:none;white-space:nowrap;z-index:1;transform:translate(8px,-50%)}
+.lbl3d.j{color:var(--jaune)}
+@media(max-width:900px){.multi .fig#vR{min-height:360px}.multi .fig#v3d{min-height:340px}}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres (même ordre que dans les apps PyQt) ---------- -->
+  <aside class="box">
+    <h1>Arc-en-ciel</h1>
+    <div class="row">
+      <label for="selN">Ordre (réflexions dans la goutte)</label>
+      <select id="selN"><option value="1">1 réflexion : arc primaire</option><option value="2">2 réflexions : arc secondaire</option><option value="3">3 réflexions : arc tertiaire</option></select>
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sWl">Longueur d'onde λ</label><span class="val" id="vWl"></span></div>
+      <input type="range" id="sWl" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sNr">Nombre de rayons</label><span class="val" id="vNr"></span></div>
+      <input type="range" id="sNr" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sSol">Hauteur du Soleil</label><span class="val" id="vSol"></span></div>
+      <input type="range" id="sSol" min="0" max="200" step="1">
+    </div>
+    <label class="chk"><input type="checkbox" id="cBlanc"> Lumière blanche dans la goutte</label>
+    <label class="chk"><input type="checkbox" id="cDesc" checked> Rayon de Descartes</label>
+    <label class="chk"><input type="checkbox" id="cCone"> Cône de l'arc (paysage)</label>
+    <button id="bStart">Démarrer : le Soleil monte et descend</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <button id="bCam">Vue initiale de la caméra</button>
+    <button id="bCote">Vue de côté</button>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p><p id="l5"></p><p id="l6"></p></div>
+    <p class="hint">Le ciel du paysage est calculé par lancer de rayons dans des gouttes sphériques, de 400 à 700 nm, en tenant compte des coefficients de Fresnel et du diamètre apparent du Soleil (0,5°). Les effets ondulatoires (arcs surnuméraires) ne sont pas représentés.</p>
+    <p class="hint">Vue 3D : glisser pour tourner, molette pour zoomer, clic droit pour déplacer.</p>
+  </aside>
+  <!-- ---------- [COMMUN] Zone des résultats : paysage 3D et goutte côte à côte, graphique, bandeau ---------- -->
+  <main class="box res" style="--rows: minmax(360px,3fr) minmax(180px,1.3fr) 92px; --rows-m: auto 230px 92px">
+    <div class="multi" style="--cols:1.15fr 1fr">
+      <div class="fig" id="v3d"><div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+      <div class="fig" id="vR"><div class="cap"><span id="titreR"></span></div><canvas id="cR"></canvas></div>
+    </div>
+    <div class="fig" id="vG1"><canvas id="cG1"></canvas></div>
+    <div class="fig" id="vG2"><canvas id="cG2"></canvas></div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');          // équivalent de :.3g, virgule décimale
+const fr = (x, d) => x.toFixed(d).replace('.', ',');                            // nombre fixe de décimales
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+// Notation vectorielle en HTML (à insérer avec innerHTML) : vec('p', '₁') → p₁ surmonté d'une flèche.
+// Dans les canvas 2D (graphiques), écrire simplement « p₁ » : la flèche CSS n'y est pas disponible.
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);                     // slider → valeur (linéaire)
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1; // Aléatoire reproductible (équivalent de np.random.default_rng(1))
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+// Slider : relie un <input range>, son label de valeur et une grandeur physique
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+// Canvas 2D net quelle que soit la densité de l'écran
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+// Graphique 2D standard (équivalent d'un axe matplotlib avec le style apps.mplstyle)
+// opt = {xlim, ylim, xticks, yticks, xlabel, ylabel, series:[{x, y, color, label, dash}], vlines:[{x, color, dash}], zero:true}
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke();
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+// Scène three.js standard : fond, caméra, lumières, contrôle orbital, redimensionnement
+function scene3D(container, {cam, target, fov = 34, fovNarrow = 58}) {
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0x171a1e);
+  container.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(fov, 2, 0.1, 100);
+  const C0 = new THREE.Vector3(...cam), T0 = new THREE.Vector3(...target);
+  camera.position.copy(C0); camera.lookAt(T0);
+  let controls = null;
+  if (THREE.OrbitControls) { controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.copy(T0); controls.enableDamping = true; }
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(-2, 4, 5); scene.add(dl);
+  const resize = () => { const w = container.clientWidth, h = container.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.fov = w / h < 1.4 ? fovNarrow : fov; camera.updateProjectionMatrix(); };
+  const reset = () => { camera.position.copy(C0); if (controls) controls.target.copy(T0); camera.lookAt(T0); };
+  return {renderer, scene, camera, controls, resize, reset, render(){ if (controls) controls.update(); renderer.render(scene, camera); }};
+}
+
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et physique de la simulation
+// =====================================================================================
+const DEG = Math.PI / 180;
+const WL_RANGE = [380, 780], WL_INIT = 580;     // nm, curseur de la version Python
+const NR_RANGE = [5, 100], NR_INIT = 20;        // nombre de rayons (20 dans la version Python : h = 0 ; 0,05 ; … ; 0,95)
+const SOL_RANGE = [0, 60], SOL_INIT = 20;       // °, hauteur du Soleil
+const V_SOL = 4;                                // °/s, vitesse du Soleil pendant l'animation
+const L_SORTIE = 2;                             // longueur du rayon émergent (self.longueur de la version Python)
+const WL_BLANC = [400, 440, 480, 520, 560, 600, 640, 680];   // rayons tracés en lumière blanche
+const S = {running:false, dir:1};
+
+// Indice de l'eau à 20 °C (λ en nm), même polynôme que la version Python
+const nEau = l => { l /= 1000; return 1.428752825641948 - 0.3841328845855708 * l + 0.5282311338593066 * l ** 2 - 0.2581226944270076 * l ** 3; };
+
+// Déviation totale (rotation horaire du rayon) après N réflexions internes, pour le paramètre d'impact b
+function deviation(b, n, N) { const i = Math.asin(b), r = Math.asin(b / n); return 2 * (i - r) + N * (Math.PI - 2 * r); }
+// Angle φ entre le rayon émergent (vu par l'observateur) et la direction du point antisolaire
+const phiDe = D => Math.acos(-Math.cos(D));
+// Rayon de Descartes (extremum de déviation) : cos² i = (n² − 1) / ((N + 1)² − 1)
+function descartes(n, N) {
+  const i = Math.acos(Math.sqrt((n * n - 1) / ((N + 1) ** 2 - 1))), b = Math.sin(i), r = Math.asin(b / n), D = deviation(b, n, N);
+  return {i, b, r, D, phi:phiDe(D)};
+}
+// Coefficients de réflexion de Fresnel (s et p) à l'entrée dans la goutte ; ce sont les mêmes à chaque réflexion interne
+function fresnel(i, n) {
+  const r = Math.asin(Math.sin(i) / n), ci = Math.cos(i), ct = Math.cos(r);
+  const rs = (ci - n * ct) / (ci + n * ct), rp = (n * ci - ct) / (n * ci + ct);
+  return [rs * rs, rp * rp];
+}
+// Part de l'énergie incidente qui ressort après N réflexions internes (lumière non polarisée)
+function transmisN(b, n, N) { const [Rs, Rp] = fresnel(Math.asin(b), n); return 0.5 * ((1 - Rs) ** 2 * Rs ** N + (1 - Rp) ** 2 * Rp ** N); }
+
+// Trajet d'un rayon (coordonnées de la version Python : goutte de rayon 1, lumière venant de la gauche)
+function trajet(b, n, N) {
+  const i = Math.asin(b), r = Math.asin(b / n), pts = [[-2, b]];
+  for (let k = 0; k <= N + 1; k++) { const a = i + k * (Math.PI - 2 * r); pts.push([-Math.cos(a), Math.sin(a)]); }
+  const D = deviation(b, n, N), [xs, ys] = pts[pts.length - 1];
+  pts.push([xs + L_SORTIE * Math.cos(D), ys - L_SORTIE * Math.sin(D)]);
+  return {pts, D};
+}
+
+// Couleur d'une longueur d'onde (wl2rgb dans defs_optique), composantes entre 0 et 1
+function wl2rgb(wl) {
+  let r = 0, g = 0, b = 0;
+  if (wl >= 380 && wl < 440) { r = -(wl - 440) / 60; b = 1; }
+  else if (wl < 490) { g = (wl - 440) / 50; b = 1; }
+  else if (wl < 510) { g = 1; b = -(wl - 510) / 20; }
+  else if (wl < 580) { r = (wl - 510) / 70; g = 1; }
+  else if (wl < 645) { r = 1; g = -(wl - 645) / 65; }
+  else if (wl < 781) { r = 1; }
+  const f = wl < 380 || wl >= 781 ? 0 : wl < 420 ? 0.3 + 0.7 * (wl - 380) / 40 : wl < 701 ? 1 : 0.3 + 0.7 * (780 - wl) / 80;
+  return [r, g, b].map(c => c ? Math.round(255 * (c * f) ** 0.8) / 255 : 0);
+}
+const css = c => `rgb(${c.map(v => Math.round(255 * v)).join(',')})`;
+
+// ---------- Ciel vu par l'observateur : intensité en fonction de l'angle φ au point antisolaire ----------
+// Lancer de rayons dans une goutte : pour chaque λ et chaque ordre, on répartit l'énergie (poids b·db, Fresnel)
+// dans des classes de 0,1°, on divise par sin φ (angle solide), puis on lisse sur le diamètre apparent du Soleil.
+const NB = 1800;                                // classes de 0,1° entre 0 et 180°
+const CIEL = (() => {
+  const rgb = [new Float64Array(NB), new Float64Array(NB), new Float64Array(NB)], M = 6000;
+  for (let wl = 400; wl <= 700; wl += 5) {
+    const n = nEau(wl), c = wl2rgb(wl), acc = new Float64Array(NB);
+    for (const N of [1, 2]) for (let k = 0; k < M; k++) {
+      const b = (k + 0.5) / M, phi = phiDe(deviation(b, n, N)) / DEG;
+      acc[Math.min(NB - 1, Math.floor(phi * 10))] += b / M * transmisN(b, n, N);
+    }
+    for (let j = 0; j < NB; j++) { const I = acc[j] / Math.max(Math.sin((j + 0.5) / 10 * DEG), 0.03); for (let q = 0; q < 3; q++) rgb[q][j] += I * c[q]; }
+  }
+  const sig = 2.5, K = [];   // lissage gaussien (σ = 0,25°, Soleil de 0,5° de diamètre)
+  for (let d = -8; d <= 8; d++) K.push(Math.exp(-d * d / (2 * sig * sig)));
+  const sK = K.reduce((a, b) => a + b), lis = rgb.map(a => a.map((_, j) => { let s = 0; for (let d = -8; d <= 8; d++) s += a[Math.min(NB - 1, Math.max(0, j + d))] * K[d + 8]; return s / sK; }));
+  let mx = 0; for (let j = 380; j < 440; j++) mx = Math.max(mx, lis[0][j], lis[1][j], lis[2][j]);   // maximum de l'arc primaire
+  const out = new Uint8Array(4 * NB), lum = new Float64Array(NB);
+  for (let j = 0; j < NB; j++) {
+    for (let q = 0; q < 3; q++) out[4 * j + q] = Math.round(255 * Math.min(1, lis[q][j] / mx) ** 0.75);
+    out[4 * j + 3] = 255; lum[j] = (lis[0][j] + lis[1][j] + lis[2][j]) / (3 * mx);
+  }
+  return {rgba:out, lum};
+})();
+const couleurCiel = phi => { const j = Math.min(NB - 1, Math.max(0, Math.round(phi * 10))); return `rgb(${CIEL.rgba[4 * j]},${CIEL.rgba[4 * j + 1]},${CIEL.rgba[4 * j + 2]})`; };
+
+// =====================================================================================
+// [À ADAPTER] Scène 3D : paysage, observateur, Soleil, ciel calculé, cône de l'arc
+// =====================================================================================
+const V = scene3D($('v3d'), {cam:[0, 2.6, -7.5], target:[0, 4.2, 6], fov:58, fovNarrow:80});
+if (V.controls) { V.controls.maxDistance = 26; V.controls.maxPolarAngle = Math.PI / 2 - 0.03; }
+const RC = 40, E = new THREE.Vector3(0, 1.6, 0);   // rayon de la voûte céleste, œil de l'observateur
+
+const lut = new THREE.DataTexture(CIEL.rgba, NB, 1, THREE.RGBAFormat);
+lut.magFilter = lut.minFilter = THREE.LinearFilter; lut.generateMipmaps = false; lut.needsUpdate = true;
+const matCiel = new THREE.ShaderMaterial({
+  uniforms:{uAnti:{value:new THREE.Vector3(0, 0, 1)}, uSol:{value:new THREE.Vector3(0, 0, -1)}, uLut:{value:lut}},
+  vertexShader:`varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader:`uniform vec3 uAnti; uniform vec3 uSol; uniform sampler2D uLut; varying vec3 vDir;
+    void main(){
+      vec3 d = normalize(vDir);
+      float a = degrees(acos(clamp(dot(d, uAnti), -1.0, 1.0)));
+      vec3 arc = texture2D(uLut, vec2(a / 180.0, 0.5)).rgb;
+      vec3 fond = mix(vec3(0.24, 0.26, 0.30), vec3(0.12, 0.14, 0.18), clamp(d.y * 1.4, 0.0, 1.0));
+      float s = max(dot(d, uSol), 0.0);
+      vec3 halo = vec3(1.0, 0.92, 0.7) * (pow(s, 30.0) * 0.35 + pow(s, 600.0) * 1.2);
+      gl_FragColor = vec4(fond + 0.85 * arc + halo, 1.0);
+    }`,
+  side:THREE.BackSide, depthWrite:false});
+const ciel = new THREE.Mesh(new THREE.SphereGeometry(RC, 160, 90, 0, 2 * Math.PI, 0, Math.PI / 2 + 0.12), matCiel);
+ciel.position.copy(E); ciel.renderOrder = 0; V.scene.add(ciel);
+
+const matSol = new THREE.MeshStandardMaterial({color:0x4a5a3f, roughness:0.95, transparent:true, opacity:1});
+const sol = new THREE.Mesh(new THREE.CircleGeometry(RC * 1.05, 96), matSol);
+sol.rotation.x = -Math.PI / 2; sol.renderOrder = 4; V.scene.add(sol);
+// Observateur (corps et tête)
+const matObs = new THREE.MeshStandardMaterial({color:0xa1887f, roughness:0.7});
+const corps = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.26, 1.35, 20), matObs); corps.position.y = 0.68; V.scene.add(corps);
+const tete = new THREE.Mesh(new THREE.SphereGeometry(0.17, 20, 14), matObs); tete.position.copy(E); V.scene.add(tete);
+// Soleil et axe Soleil – œil – point antisolaire
+const soleil = new THREE.Mesh(new THREE.SphereGeometry(1.3, 24, 16), new THREE.MeshBasicMaterial({color:0xffe082})); V.scene.add(soleil);
+const axeGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+const axe = new THREE.Line(axeGeo, new THREE.LineDashedMaterial({color:0xffd54f, dashSize:0.5, gapSize:0.35, transparent:true, opacity:0.8}));
+axe.renderOrder = 6; V.scene.add(axe);
+// Cône de l'arc (sommet dans l'œil) et cercle complet de l'arc
+const grpCone = new THREE.Group(); V.scene.add(grpCone);
+const cone = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({color:0xffd54f, transparent:true, opacity:0.09, side:THREE.DoubleSide, depthWrite:false}));
+cone.renderOrder = 5; grpCone.add(cone);
+const cercle = new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({color:0xffffff, transparent:true, opacity:0.75}));
+cercle.renderOrder = 6; grpCone.add(cercle);
+const gen = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({color:0xffd54f, transparent:true, opacity:0.6}));
+gen.renderOrder = 6; grpCone.add(gen);
+
+const Y_DOWN = new THREE.Vector3(0, -1, 0);
+function majScene3D() {
+  const h = S.hSol;
+  S.sDir = new THREE.Vector3(0, Math.sin(h), -Math.cos(h));       // direction du Soleil (derrière l'observateur)
+  S.aDir = S.sDir.clone().negate();                                // direction du point antisolaire (sous l'horizon)
+  matCiel.uniforms.uAnti.value.copy(S.aDir); matCiel.uniforms.uSol.value.copy(S.sDir);
+  soleil.position.copy(E).addScaledVector(S.sDir, RC * 0.93);
+  const p = axeGeo.attributes.position.array, A = E.clone().addScaledVector(S.sDir, RC * 0.93), B = E.clone().addScaledVector(S.aDir, RC * 0.98);
+  p.set([A.x, A.y, A.z, B.x, B.y, B.z]); axeGeo.attributes.position.needsUpdate = true; axe.computeLineDistances();
+  // Cône : autour de l'axe antisolaire (arcs 1 et 2) ou autour du Soleil (arc 3, φ > 90°)
+  grpCone.visible = $('cCone').checked;
+  matSol.opacity = grpCone.visible ? 0.55 : 1; matSol.depthWrite = !grpCone.visible;
+  if (grpCone.visible) {
+    const ax = S.desc.phi < Math.PI / 2 ? S.aDir : S.sDir, dem = S.desc.phi < Math.PI / 2 ? S.desc.phi : Math.PI - S.desc.phi;
+    const L = RC * 0.97, hc = L * Math.cos(dem), rc = L * Math.sin(dem), q = new THREE.Quaternion().setFromUnitVectors(Y_DOWN, ax);
+    cone.geometry.dispose(); cone.geometry = new THREE.ConeGeometry(rc, hc, 96, 1, true).translate(0, -hc / 2, 0).applyMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(q)).translate(E.x, E.y, E.z);
+    const pts = [], seg = [];
+    for (let k = 0; k < 180; k++) { const t = 2 * Math.PI * k / 180; pts.push(new THREE.Vector3(rc * Math.cos(t), -hc, rc * Math.sin(t)).applyQuaternion(q).add(E)); }
+    for (let k = 0; k < 180; k += 15) seg.push(E.clone(), pts[k]);
+    cercle.geometry.dispose(); cercle.geometry = new THREE.BufferGeometry().setFromPoints(pts);
+    gen.geometry.dispose(); gen.geometry = new THREE.BufferGeometry().setFromPoints(seg);
+  }
+}
+
+// Étiquettes HTML accrochées à des points 3D
+const etiquettes = [];
+function etiquette(texte, pos, cls = '') { const el = document.createElement('div'); el.className = 'lbl3d ' + cls; el.textContent = texte; $('v3d').appendChild(el); const e = {el, pos}; etiquettes.push(e); return e; }
+const dirElev = el => new THREE.Vector3(0, Math.sin(el), Math.cos(el));   // direction vers l'avant, à la hauteur el
+etiquette('Soleil', () => soleil.position.clone(), 'j');
+etiquette('Observateur', () => new THREE.Vector3(0.3, 1.9, 0));
+const eAS = etiquette('Point antisolaire (sous l\'horizon)', () => E.clone().addScaledVector(S.aDir, RC * 0.9), 'j');
+const eA1 = etiquette('Arc primaire', () => E.clone().addScaledVector(dirElev(S.phi1 - S.hSol), RC * 0.9));
+const eA2 = etiquette('Arc secondaire', () => E.clone().addScaledVector(dirElev(S.phi2 - S.hSol), RC * 0.9));
+function majEtiquettes() {
+  const w = $('v3d').clientWidth, h = $('v3d').clientHeight;
+  for (const e of etiquettes) {
+    let vis = true;
+    if (e === eAS) vis = grpCone.visible; if (e === eA1) vis = S.phi1 > S.hSol; if (e === eA2) vis = S.phi2 > S.hSol;
+    const p = e.pos().project(V.camera);
+    vis = vis && p.z < 1 && Math.abs(p.x) < 1.05 && Math.abs(p.y) < 1.05;
+    e.el.style.display = vis ? '' : 'none';
+    if (vis) { e.el.style.left = `${(p.x + 1) / 2 * w}px`; e.el.style.top = `${(1 - p.y) / 2 * h}px`; }
+  }
+}
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+const pWl = slider('sWl', 'vWl', WL_RANGE, {init:WL_INIT, format:y => `${fr(y, 0)} nm`, onChange:updateParametres});
+const pNr = slider('sNr', 'vNr', NR_RANGE, {init:NR_INIT, format:y => String(Math.round(y)), onChange:updateParametres});
+const pSol = slider('sSol', 'vSol', SOL_RANGE, {init:SOL_INIT, format:y => `${fr(y, 1)}°`, onChange:updateParametres});
+for (const id of ['selN', 'cBlanc', 'cDesc', 'cCone']) $(id).addEventListener('change', updateParametres);
+
+const deg = (a, d = 1) => `${fr(a / DEG, d)}°`;
+function updateParametres() {
+  S.N = +$('selN').value; S.wl = pWl.value; S.nr = Math.round(pNr.value); S.hSol = pSol.value * DEG; S.blanc = $('cBlanc').checked;
+  S.n = nEau(S.wl); S.desc = descartes(S.n, S.N);
+  S.phi1 = descartes(nEau(589), 1).phi; S.phi2 = descartes(nEau(589), 2).phi;
+  const dR = descartes(nEau(700), S.N), dV = descartes(nEau(400), S.N), N = S.N, d = S.desc;
+  $('l1').textContent = `Indice de l'eau pour λ = ${fr(S.wl, 0)} nm : n = ${fr(S.n, 4)}`;
+  $('l2').textContent = `Rayon de Descartes : cos² i = (n² − 1)/((N + 1)² − 1), soit b = sin i = ${fr(d.b, 3)}, i = ${deg(d.i)}, r = ${deg(d.r)}`;
+  $('l3').textContent = `Déviation ${N === 1 ? 'minimale' : 'extrémale'} : D = 2(i − r) + N(180° − 2r) = ${deg(d.D)}, angle au point antisolaire φ = ${deg(d.phi)}`
+    + (N === 3 ? ` (soit ${deg(Math.PI - d.phi)} du Soleil)` : '');
+  const larg = (dR.phi - dV.phi) / DEG, ext = N === 3 ? (larg > 0 ? 'violet' : 'rouge') : (larg > 0 ? 'rouge' : 'violet');
+  $('l4').textContent = `Largeur de l'arc (400 à 700 nm) : ${fr(Math.abs(larg), 2)}°, ${ext} à l'extérieur`;
+  if (N === 3) $('l5').innerHTML = `Arc tertiaire : du côté du Soleil, à ${deg(Math.PI - d.phi)} de lui, <span class="ko">noyé dans son éclat</span>`;
+  else { const hh = d.phi - S.hSol; $('l5').innerHTML = hh > 0 ? `Sommet de l'arc : ${deg(hh)} au-dessus de l'horizon (φ − hauteur du Soleil)`
+    : `<span class="ko">Arc invisible : le Soleil est plus haut que ${deg(d.phi)}</span>`; }
+  $('l6').textContent = `Énergie du rayon de Descartes qui ressort après ${N} réflexion${N > 1 ? 's' : ''} : ${fr(100 * transmisN(d.b, S.n, N), 2)} %`;
+  majScene3D();
+  initPlot();
+}
+function initPlot() {
+  $('titre').innerHTML = `<b>Paysage</b> &nbsp;(le Soleil est derrière l'observateur)`;
+  $('titreR').innerHTML = `<b>Rayons dans une goutte</b> &nbsp;(${S.N} réflexion${S.N > 1 ? 's' : ''} interne${S.N > 1 ? 's' : ''})`;
+  drawState();
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+function drawState() {
+  $('temps').textContent = `Hauteur du Soleil : ${deg(S.hSol)}`;
+  drawGraphes();
+}
+function drawGraphes() { drawGoutte(); drawCourbe(); drawBandeau(); }
+
+// Goutte et rayons (fonction trace de la version Python)
+function drawGoutte() {
+  const [g, W, H] = fitCanvas($('cR'));
+  g.clearRect(0, 0, W, H);
+  const sc = Math.min(W / 3.7, (H - 30) / 4.8), X = x => W / 2 + (x + 0.4) * sc, Y = y => 30 + (H - 30) / 2 - y * sc;
+  g.save(); g.beginPath(); g.rect(0, 24, W, H - 24); g.clip();
+  g.fillStyle = `rgba(100,181,246,${0.8 * (S.n - 1)})`; g.strokeStyle = 'rgba(100,181,246,0.9)'; g.lineWidth = 1.5;
+  g.beginPath(); g.arc(X(0), Y(0), sc, 0, 2 * Math.PI); g.fill(); g.stroke();
+  const poly = (pts, col, w, a) => { g.globalAlpha = a; g.strokeStyle = col; g.lineWidth = w; g.beginPath(); pts.forEach(([x, y], k) => k ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y))); g.stroke(); };
+  const wls = S.blanc ? WL_BLANC : [S.wl];
+  g.globalCompositeOperation = S.blanc ? 'lighter' : 'source-over';
+  for (let k = 0; k < S.nr; k++) { const b = k / S.nr; for (const wl of wls) poly(trajet(b, nEau(wl), S.N).pts, css(wl2rgb(wl)), 1.3, S.blanc ? 0.7 : 0.9); }
+  // Rayon(s) de Descartes, plus épais
+  if ($('cDesc').checked) for (const wl of wls) poly(trajet(descartes(nEau(wl), S.N).b, nEau(wl), S.N).pts, css(wl2rgb(wl)), 3.2, 1);
+  g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+  // Angle φ entre le rayon émergent et la direction du point antisolaire (vers la gauche, sens de la lumière incidente inversé)
+  if ($('cDesc').checked) {
+    const t = trajet(S.desc.b, S.n, S.N), [xs, ys] = t.pts[t.pts.length - 2], L = 1.05;
+    g.setLineDash([5, 4]); g.strokeStyle = 'rgba(232,234,237,0.7)'; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(X(xs), Y(ys)); g.lineTo(X(xs - L), Y(ys)); g.stroke(); g.setLineDash([]);
+    const aE = Math.atan2(Math.sin(t.D), Math.cos(t.D));   // direction émergente en coordonnées canvas (y vers le bas)
+    let dl = aE - Math.PI; while (dl <= -Math.PI) dl += 2 * Math.PI; while (dl > Math.PI) dl -= 2 * Math.PI;
+    g.strokeStyle = g.fillStyle = COL.jaune; g.lineWidth = 1.5; g.beginPath(); g.arc(X(xs), Y(ys), 0.55 * sc, Math.PI, Math.PI + dl, dl < 0); g.stroke();
+    const am = Math.PI + dl / 2; g.font = '15px "Source Sans 3", sans-serif'; g.textAlign = 'center';
+    g.fillText(`φ = ${deg(S.desc.phi)}`, X(xs) + (0.55 * sc + 30) * Math.cos(am), Y(ys) + (0.55 * sc + 18) * Math.sin(am) + 5);
+  }
+  g.restore();
+  g.font = '13px "Source Sans 3", sans-serif'; g.fillStyle = COL.ink; g.textAlign = 'left';
+  g.fillText('Lumière du Soleil →', 8, 46);
+  g.fillStyle = COL.mute; g.fillText(`Goutte d'eau : n = ${fr(S.n, 4)}`, 8, H - 10);
+}
+
+// Courbe φ(b) : angle au point antisolaire en fonction du paramètre d'impact
+function drawCourbe() {
+  const wls = S.blanc ? WL_BLANC : [400, 700, S.wl], M = 300, series = [];
+  let ymin = 180, ymax = 0;
+  for (const wl of wls) {
+    const n = nEau(wl), x = [], y = [];
+    for (let k = 0; k <= M; k++) { const b = Math.min(k / M, 0.9999), p = phiDe(deviation(b, n, S.N)) / DEG; x.push(b); y.push(p); ymin = Math.min(ymin, p); ymax = Math.max(ymax, p); }
+    const lab = S.blanc ? (wl === 400 || wl === 680 ? `λ = ${wl} nm` : '') : `λ = ${fr(wl, 0)} nm`;
+    series.push({x, y, color:css(wl2rgb(wl)), label:lab});
+  }
+  const pas = ymax - ymin > 100 ? 30 : ymax - ymin > 40 ? 10 : 5;
+  const y0 = Math.max(0, Math.floor(ymin / pas) * pas), y1 = Math.min(180, Math.ceil((ymax + 0.1 * (ymax - ymin)) / pas) * pas), yt = [];
+  for (let t = y0; t <= y1; t += pas) yt.push(t);
+  const {g, X, Y, W} = plot2D($('cG1'), {xlim:[0, 1], ylim:[y0, y1], xticks:[0, 0.2, 0.4, 0.6, 0.8, 1], yticks:yt,
+    xlabel:'Paramètre d\'impact b = sin i (rayon de la goutte = 1)', ylabel:'Angle φ (°)', series});
+  // Rayons tracés dans la goutte et rayon de Descartes
+  if (!S.blanc) { g.fillStyle = css(wl2rgb(S.wl)); for (let k = 0; k < S.nr; k++) { const b = k / S.nr; g.beginPath(); g.arc(X(b), Y(phiDe(deviation(b, S.n, S.N)) / DEG), 3, 0, 2 * Math.PI); g.fill(); } }
+  if ($('cDesc').checked) for (const wl of wls) {
+    const d = descartes(nEau(wl), S.N); g.fillStyle = css(wl2rgb(wl)); g.strokeStyle = '#fff'; g.lineWidth = 1.5;
+    g.beginPath(); g.arc(X(d.b), Y(d.phi / DEG), 5, 0, 2 * Math.PI); g.fill(); g.stroke();
+  }
+  g.font = '13px "Source Sans 3", sans-serif'; g.fillStyle = COL.ink; g.textAlign = 'left';
+  if (W > 760) g.fillText('Les rayons voisins du rayon de Descartes sortent presque tous sous le même angle : la lumière s\'y concentre.', 60, 26);
+}
+
+// Bandeau : ce que voit l'observateur en fonction de l'angle φ au point antisolaire
+function drawBandeau() {
+  const [g, W, H] = fitCanvas($('cG2'));
+  const ml = 20, mr = 20, y = 28, h = 24, P0 = 0, P1 = 65, X = p => ml + (p - P0) / (P1 - P0) * (W - ml - mr);
+  g.clearRect(0, 0, W, H); g.font = '13px "Source Sans 3", sans-serif';
+  g.fillStyle = '#3d4249'; g.fillRect(X(P0), y, X(P1) - X(P0), h);
+  for (let px = Math.floor(X(P0)); px < X(P1); px++) {
+    const p = P0 + (px - ml) / (W - ml - mr) * (P1 - P0), j = Math.round(p * 10);
+    g.fillStyle = `rgb(${[0, 1, 2].map(q => Math.min(255, 61 + CIEL.rgba[4 * j + q] * 0.85)).join(',')})`; g.fillRect(px, y, 1.5, h);
+  }
+  g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (let p = 0; p <= 60; p += 10) g.fillText(`${p}°`, X(p), y + h + 15);
+  g.fillStyle = COL.ink; g.textAlign = 'left'; g.fillText(W > 640 ? 'Ciel vu par l\'observateur, en fonction de l\'angle φ au point antisolaire' : 'Ciel selon l\'angle φ', ml, y - 9);
+  g.textAlign = 'center'; g.fillStyle = '#171a1e'; g.font = '600 12px "Source Sans 3", sans-serif';
+  if (X(S.phi2) - X(S.phi1) > 120) g.fillText('bande d\'Alexandre', (X(S.phi1) + X(S.phi2)) / 2 + 4, y + 16);
+  g.fillStyle = COL.jaune; g.font = '13px "Source Sans 3", sans-serif';
+  if (S.N < 3) { const xm = X(S.desc.phi / DEG); g.beginPath(); g.moveTo(xm - 6, y - 7); g.lineTo(xm + 6, y - 7); g.lineTo(xm, y); g.closePath(); g.fill(); }
+  g.textAlign = 'right'; g.fillText(S.N < 3 ? `φ = ${deg(S.desc.phi)}` : (W > 640 ? 'arc tertiaire : côté Soleil (φ > 90°)' : 'côté Soleil'), W - mr, y - 9);
+}
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+bStart.addEventListener('click', () => { S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', () => { S.running = false; bStart.classList.remove('on'); });
+$('bInit').addEventListener('click', () => { pWl.set(WL_INIT); pNr.set(NR_INIT); pSol.set(SOL_INIT); S.dir = 1; updateParametres(); });
+$('bCam').addEventListener('click', V.reset);
+$('bCote').addEventListener('click', () => { V.camera.position.set(-21, 7, 3); if (V.controls) V.controls.target.set(0, 2, 8); V.camera.lookAt(0, 2, 8); });
+
+const ro = new ResizeObserver(() => { V.resize(); drawGraphes(); });
+for (const id of ['v3d', 'vR', 'vG1', 'vG2']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) {   // le Soleil monte jusqu'à 60° puis redescend jusqu'à l'horizon
+    let h = pSol.value + S.dir * V_SOL * dt;
+    if (h >= SOL_RANGE[1]) { h = SOL_RANGE[1]; S.dir = -1; } else if (h <= SOL_RANGE[0]) { h = SOL_RANGE[0]; S.dir = 1; }
+    pSol.set(h); updateParametres();
+  }
+  V.render(); majEtiquettes();
+  requestAnimationFrame(loop);
+}
+updateParametres();
+V.resize();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

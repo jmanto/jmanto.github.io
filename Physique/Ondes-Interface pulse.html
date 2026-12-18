@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ondes – Réflexion et transmission à l'interface entre deux cordes</title>
+<meta name="claude:search" content="Simulation de la réflexion et de la transmission d'une onde transversale (pulse, train d'onde ou onde harmonique) à la jonction entre deux cordes tendues de masses linéiques μ₁ et μ₂ différentes, ou sur une extrémité fixe ou libre. La corde est une chaîne de masses et de ressorts intégrée avec le pas « magique » h = c·dt (sans dispersion). Vue 3D, profil y(x) avec ondes incidente et réfléchie, coefficients r et τ, bilan d'énergie.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     SIMULATION WEB — Réflexion et transmission à l'interface entre deux cordes.
+     Construite à partir de Canevas-Simulation.html ; physique reprise de Ondes-Interface-Pulse.pyw.
+     Jean-Marie Antonietti, 2026
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Règles propres à cette simulation ---------- */
+.chk{display:flex;align-items:center;gap:8px;margin:2px 0 10px;font-weight:600;cursor:pointer}
+.chk input{width:18px;height:18px;accent-color:var(--acc);margin:0}
+.row.off{opacity:.4}
+.calc sub{font-size:0.75em}
+.chks{display:flex;flex-wrap:wrap;gap:0 16px}
+/* Résultats à hauteur d'écran (le panneau de gauche, plus long, défile seul) */
+@media(min-width:901px){.res{height:calc(100vh - 28px);position:sticky;top:14px}}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres (même ordre que dans l'app PyQt) ---------- -->
+  <aside class="box">
+    <h1>Onde à l'interface entre deux cordes</h1>
+    <div class="row" id="rMu1">
+      <div class="lab"><label for="sMu1">Masse linéique μ₁</label><span class="val" id="vMu1"></span></div>
+      <input type="range" id="sMu1" min="0" max="200" step="1">
+    </div>
+    <div class="row" id="rMu2">
+      <div class="lab"><label for="sMu2">Masse linéique μ₂</label><span class="val" id="vMu2"></span></div>
+      <input type="range" id="sMu2" min="0" max="200" step="1">
+    </div>
+    <div class="row"><label for="selInt">Interface</label>
+      <select id="selInt">
+        <option value="0" selected>Deux cordes (corde 2 semi-infinie)</option>
+        <option value="1">Extrémité fixe (μ₂ → ∞)</option>
+        <option value="2">Extrémité libre (μ₂ → 0)</option>
+      </select></div>
+    <div class="row"><label for="selSig">Signal émis</label>
+      <select id="selSig">
+        <option value="0" selected>Pulse</option>
+        <option value="1">Train d'onde</option>
+        <option value="2">Onde harmonique (en continu)</option>
+      </select></div>
+    <div class="row"><label for="selGau">Extrémité excitée (gauche)</label>
+      <select id="selGau">
+        <option value="0" selected>Source sans réflexion (corde 1 semi-infinie)</option>
+        <option value="1">Vibreur (extrémité imposée, réfléchit l'onde de retour)</option>
+      </select></div>
+    <div class="row" id="rDur">
+      <div class="lab"><label for="sDur">Durée de l'émission Δt</label><span class="val" id="vDur"></span></div>
+      <input type="range" id="sDur" min="0" max="200" step="1">
+    </div>
+    <div class="row" id="rW">
+      <div class="lab"><label for="sW">Pulsation ω</label><span class="val" id="vW"></span></div>
+      <input type="range" id="sW" min="0" max="200" step="1">
+    </div>
+    <div class="row"><label for="selV">Vitesse de l'animation</label>
+      <select id="selV"><option value="0.25">Ralenti ×1/4</option><option value="0.5">Ralenti ×1/2</option><option value="1" selected>Temps réel</option><option value="2">Accéléré ×2</option><option value="4">Accéléré ×4</option></select></div>
+    <div class="chks"><label class="chk"><input type="checkbox" id="cIR"> Ondes incidente et réfléchie</label>
+    <label class="chk"><input type="checkbox" id="cPts"> Points de la corde</label></div>
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <button id="bCam">Vue initiale de la caméra</button>
+    <h2>Grandeurs calculées (tension F = 1 N)</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p><p id="l5"></p><p id="l6"></p></div>
+    <p class="hint">La corde est une chaîne de masses et de ressorts intégrée pas à pas : réflexion et transmission résultent du calcul, elles ne sont pas imposées. Au-delà d'une extrémité fixe ou libre, les tirets fins montrent l'onde incidente prolongée et l'onde « image » qui en émerge. Avec le vibreur, l'onde de retour est renvoyée vers l'interface : ondes stationnaires, et résonance possible en régime continu.</p>
+    <p class="hint">Vue 3D : glisser pour tourner, molette pour zoomer, clic droit pour déplacer.</p>
+  </aside>
+  <!-- ---------- Zone des résultats : vue 3D et profil y(x) ---------- -->
+  <main class="box res" style="--rows:minmax(280px,1.6fr) minmax(220px,1fr);--rows-m:280px 260px">
+    <div class="fig" id="v3d"><div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+    <div class="fig" id="vG1"><canvas id="cG1"></canvas></div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');
+const fr = (x, d) => x.toFixed(d).replace('.', ',');
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+// Graphique 2D standard (variante avec épaisseur de trait et largeur de légende réglables, cf. Ondes-Battements)
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = s.width || 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - (opt.legendW || 150); g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke(); g.setLineDash([]);
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H, ml, mr, mt, mb};
+}
+
+function scene3D(container, {cam, target, fov = 34, fovNarrow = 58}) {
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0x171a1e);
+  container.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(fov, 2, 0.1, 200);
+  const C0 = new THREE.Vector3(...cam), T0 = new THREE.Vector3(...target);
+  camera.position.copy(C0); camera.lookAt(T0);
+  let controls = null;
+  if (THREE.OrbitControls) { controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.copy(T0); controls.enableDamping = true; }
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(-2, 4, 5); scene.add(dl);
+  const resize = () => { const w = container.clientWidth, h = container.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.fov = w / h < 1.4 ? fovNarrow : fov; camera.updateProjectionMatrix(); };
+  const reset = () => { camera.position.copy(C0); if (controls) controls.target.copy(T0); camera.lookAt(T0); };
+  return {renderer, scene, camera, controls, resize, reset, render(){ if (controls) controls.update(); renderer.render(scene, camera); }};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et physique de la simulation
+// =====================================================================================
+// Corde = chaîne de masses m_j reliées par des ressorts de raideur k = F/h (F : tension, h : pas).
+// PFD transversal :  m_j ÿ_j = k_(j+1/2) (y_(j+1) − y_j) − k_(j−1/2) (y_j − y_(j−1))
+// Dans la corde i : c_i = √(F/μ_i), pas « magique » h_i = c_i·dt → schéma de Verlet exact (aucune dispersion).
+// À l'interface, la masse est partagée : (μ₁h₁ + μ₂h₂)/2. Réflexion et transmission résultent du calcul.
+// Extrémité gauche : onde incidente imposée, onde réfléchie évacuée sans réflexion (condition de Mur),
+// ou vibreur (déplacement imposé y = g(t), qui réfléchit l'onde de retour comme une extrémité fixe).
+// Extrémité droite : corde 2 semi-infinie (condition transparente), extrémité fixe ou extrémité libre.
+const L_VUE = 10;       // m, longueur visible de chaque côté de l'interface
+const DT = 0.01;        // s, pas de temps
+const TENSION = 1.0;    // N, tension commune aux deux cordes
+const AMPLITUDE = 1.0;  // m, amplitude du signal émis
+const MAX_AFF = 1000;   // nombre maximal de points affichés par corde
+const S = {t:0, acc:0, running:false, vitesse:1, ir:false, pts:false};
+
+function source(tau) {   // signal g(τ) émis par la source, nul pour τ < 0
+  if (tau < 0) return 0;
+  if (S.signal === 0) return tau <= S.duree ? AMPLITUDE * Math.sin(Math.PI * tau / S.duree) ** 2 : 0;
+  if (S.signal === 1) return tau <= S.duree ? AMPLITUDE * Math.sin(Math.PI * tau / S.duree) ** 2 * Math.sin(S.w * tau) : 0;
+  const Tm = 2 * Math.PI / S.w;   // onde harmonique : montée progressive sur une période
+  return AMPLITUDE * (tau < Tm ? Math.sin(0.5 * Math.PI * tau / Tm) ** 2 : 1) * Math.sin(S.w * tau);
+}
+const incidente = (x, t) => source(t - (x - S.x[0]) / S.c1);   // onde incidente sur une corde 1 infinie
+
+function buildChain() {
+  const h1 = S.c1 * DT, n1 = Math.round(L_VUE / h1);
+  const h2 = S.c2 * DT, n2 = S.interface === 0 ? Math.round(L_VUE / h2) : 0;
+  const N = n1 + 1 + n2;
+  S.x = new Float64Array(N); S.i0 = n1;
+  for (let j = 0; j <= n1; j++) S.x[j] = (j - n1) * h1;
+  for (let j = 1; j <= n2; j++) S.x[n1 + j] = j * h2;
+  S.k = new Float64Array(N - 1); S.m = new Float64Array(N);
+  for (let j = 0; j < N - 1; j++) {
+    const h = S.x[j + 1] - S.x[j], mu = j < n1 ? S.mu1 : S.mu2;
+    S.k[j] = TENSION / h; S.m[j] += 0.5 * mu * h; S.m[j + 1] += 0.5 * mu * h;
+  }
+  S.y = new Float64Array(N); S.yOld = new Float64Array(N); S.yNew = new Float64Array(N);
+  S.t = 0; S.acc = 0;
+}
+
+function step() {
+  const {y, yOld, yNew: yn, k, m, x} = S, N = y.length, dt2 = DT * DT;
+  for (let j = 1; j < N - 1; j++) yn[j] = 2 * y[j] - yOld[j] + dt2 * (k[j] * (y[j + 1] - y[j]) - k[j - 1] * (y[j] - y[j - 1])) / m[j];
+  const tn = S.t + DT;
+  if (S.gauche === 0) yn[0] = incidente(x[0], tn) + (y[1] - incidente(x[1], S.t));   // Mur (κ = 0 avec le pas magique)
+  else yn[0] = source(tn);                                                         // vibreur
+  if (S.interface === 0) yn[N - 1] = y[N - 2];                                     // corde 2 semi-infinie
+  else if (S.interface === 1) yn[N - 1] = 0;                                       // extrémité fixe
+  else yn[N - 1] = 2 * y[N - 1] - yOld[N - 1] - dt2 * k[N - 2] * (y[N - 1] - y[N - 2]) / m[N - 1];  // anneau sans masse
+  S.yOld = y; S.y = yn; S.yNew = yOld; S.t = tn;
+}
+
+// Indices affichés : au plus MAX_AFF points par corde, extrémités incluses
+function indices(a, b) {
+  const st = Math.max(1, Math.ceil((b - a) / MAX_AFF)), out = [];
+  for (let j = a; j < b; j += st) out.push(j);
+  out.push(b); return out;
+}
+
+// =====================================================================================
+// [À ADAPTER] Scène 3D
+// =====================================================================================
+const V = scene3D($('v3d'), {cam:[-1, 4, 17.5], target:[0, 0, 0]});
+
+// Tube de section octogonale, perpendiculaire à la tangente locale ; mis à jour sur place
+const SIDES = 8, MT = MAX_AFF + 2;
+function makeTube(color) {
+  const pos = new Float32Array(MT * SIDES * 3), nor = new Float32Array(MT * SIDES * 3), idx = [];
+  for (let i = 0; i < MT - 1; i++) for (let s = 0; s < SIDES; s++) {
+    const a = i * SIDES + s, b = i * SIDES + (s + 1) % SIDES, c = a + SIDES, d = b + SIDES;
+    idx.push(a, c, b, b, c, d);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  geo.setIndex(idx);
+  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({color, roughness:0.55, side:THREE.DoubleSide}));
+  mesh.frustumCulled = false; V.scene.add(mesh);
+  return {mesh, update(xs, ys, r) {
+    const n = xs.length;
+    for (let i = 0; i < n; i++) {
+      const ia = Math.max(0, i - 1), ib = Math.min(n - 1, i + 1);
+      let tx = xs[ib] - xs[ia], ty = ys[ib] - ys[ia]; const L = Math.hypot(tx, ty) || 1; tx /= L; ty /= L;
+      const nx = -ty, ny = tx;
+      for (let s = 0; s < SIDES; s++) {
+        const th = 2 * Math.PI * s / SIDES, c = Math.cos(th), sn = Math.sin(th), o = 3 * (i * SIDES + s);
+        nor[o] = c * nx; nor[o + 1] = c * ny; nor[o + 2] = sn;
+        pos[o] = xs[i] + r * c * nx; pos[o + 1] = ys[i] + r * c * ny; pos[o + 2] = r * sn;
+      }
+    }
+    geo.setDrawRange(0, Math.max(0, n - 1) * SIDES * 6);
+    geo.attributes.position.needsUpdate = true; geo.attributes.normal.needsUpdate = true;
+  }};
+}
+const tube1 = makeTube(0x64b5f6), tube2 = makeTube(0xf48fb1);
+
+// Ligne d'équilibre
+const eqGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-L_VUE, 0, 0), new THREE.Vector3(L_VUE, 0, 0)]);
+V.scene.add(new THREE.Line(eqGeo, new THREE.LineBasicMaterial({color:0xffffff, transparent:true, opacity:0.25})));
+
+// Plan repère de l'interface (jaune translucide)
+const plan = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 5), new THREE.MeshBasicMaterial({color:0xffd54f, transparent:true, opacity:0.15, side:THREE.DoubleSide, depthWrite:false}));
+plan.rotation.y = Math.PI / 2; V.scene.add(plan);
+const noeud = new THREE.Mesh(new THREE.SphereGeometry(0.14, 20, 14), new THREE.MeshStandardMaterial({color:0xffd54f, roughness:0.4}));
+V.scene.add(noeud);
+// Extrémité fixe : mur ; extrémité libre : tige verticale et anneau
+const mur = new THREE.Mesh(new THREE.BoxGeometry(0.3, 5, 2.4), new THREE.MeshStandardMaterial({color:0x6d7782, roughness:0.8}));
+mur.position.x = 0.15; V.scene.add(mur);
+const tige = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 5, 16), new THREE.MeshStandardMaterial({color:0x9aa3ad, roughness:0.4, metalness:0.3}));
+V.scene.add(tige);
+const anneau = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.04, 10, 28), new THREE.MeshStandardMaterial({color:0xffd54f, roughness:0.4}));
+anneau.rotation.x = Math.PI / 2; V.scene.add(anneau);
+// Source à gauche (brun)
+const vibreur = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.5, 0.7), new THREE.MeshStandardMaterial({color:0xa1887f, roughness:0.7}));
+V.scene.add(vibreur);
+const rail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 5, 0.08), new THREE.MeshStandardMaterial({color:0x6d7782, roughness:0.8}));
+rail.position.set(-L_VUE - 0.42, 0, 0); V.scene.add(rail);
+
+// Points matériels (environ 40 par corde)
+function texRonde() {
+  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.beginPath(); g.arc(32, 32, 28, 0, 2 * Math.PI); g.fill();
+  return new THREE.CanvasTexture(c);
+}
+const NPTS = 90, ptsGeo = new THREE.BufferGeometry();
+ptsGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * NPTS), 3));
+const points = new THREE.Points(ptsGeo, new THREE.PointsMaterial({color:0xffffff, size:0.32, map:texRonde(), transparent:true, alphaTest:0.5, depthTest:false}));
+points.renderOrder = 3; points.frustumCulled = false; V.scene.add(points);
+
+const rayon = mu => Math.min(0.22, Math.max(0.025, 0.06 * Math.sqrt(mu / 0.25)));   // épaisseur ∝ √μ (même matériau)
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+const pMu1 = slider('sMu1', 'vMu1', [0.04, 4], {log:true, init:0.25, format:y => `${fmt3(y)} kg/m`, onChange:updateParametres});
+const pMu2 = slider('sMu2', 'vMu2', [0.04, 4], {log:true, init:1, format:y => `${fmt3(y)} kg/m`, onChange:updateParametres});
+const pDur = slider('sDur', 'vDur', [0.5, 5], {init:2, format:y => `${fr(y, 2)} s`, onChange:updateParametres});
+const pW = slider('sW', 'vW', [2, 20], {init:6, format:y => `${fr(y, 1)} rad/s`, onChange:updateParametres});
+for (const id of ['selInt', 'selSig', 'selGau']) $(id).addEventListener('change', updateParametres);
+$('selV').addEventListener('change', e => { S.vitesse = +e.target.value; });
+$('cIR').addEventListener('change', e => { S.ir = e.target.checked; drawGraphes(); });
+$('cPts').addEventListener('change', e => { S.pts = e.target.checked; drawState(); });
+
+const pct = x => `${fr(100 * x, 1)} %`;
+function updateParametres() {
+  S.interface = +$('selInt').value; S.signal = +$('selSig').value; S.gauche = +$('selGau').value;
+  S.mu1 = pMu1.value; S.mu2 = pMu2.value; S.duree = pDur.value; S.w = pW.value;
+  S.c1 = Math.sqrt(TENSION / S.mu1); S.c2 = Math.sqrt(TENSION / S.mu2);
+  const Z1 = Math.sqrt(TENSION * S.mu1), Z2 = Math.sqrt(TENSION * S.mu2);
+  if (S.interface === 0) { S.r = (Z1 - Z2) / (Z1 + Z2); S.tau = 2 * Z1 / (Z1 + Z2); }
+  else { S.r = S.interface === 1 ? -1 : 1; S.tau = 0; }
+  // Activation des seuls contrôles pertinents
+  const act = (row, inp, on) => { $(row).classList.toggle('off', !on); $(inp).disabled = !on; };
+  act('rMu2', 'sMu2', S.interface === 0); act('rDur', 'sDur', S.signal !== 2); act('rW', 'sW', S.signal !== 0);
+  // Grandeurs calculées
+  const deux = S.interface === 0;
+  $('l1').innerHTML = `Célérités c = √(F/μ) : c₁ = ${fmt3(S.c1)} m/s` + (deux ? `, c₂ = ${fmt3(S.c2)} m/s` : '');
+  $('l2').innerHTML = deux ? `Impédances Z = √(Fμ) : Z₁ = ${fmt3(Z1)} kg/s, Z₂ = ${fmt3(Z2)} kg/s`
+                           : (S.interface === 1 ? 'Extrémité fixe : Z₂ → ∞ (y = 0 en x = 0)' : 'Extrémité libre : Z₂ → 0 (pente nulle en x = 0)');
+  $('l3').innerHTML = `Réflexion r = (Z₁ − Z₂)/(Z₁ + Z₂) = <span class="val">${S.r < 0 ? '−' : ''}${fr(Math.abs(S.r), 3)}</span>`;
+  $('l4').innerHTML = `Transmission τ = 2Z₁/(Z₁ + Z₂) = 1 + r = <span class="val">${fr(S.tau, 3)}</span>`;
+  $('l5').innerHTML = `Énergie : réfléchie r² = ${pct(S.r ** 2)}, transmise (Z₂/Z₁)τ² = ${pct(deux ? Z2 / Z1 * S.tau ** 2 : 0)}`;
+  if (S.signal === 0) $('l6').innerHTML = `Longueur du pulse : c₁Δt = ${fmt3(S.c1 * S.duree)} m` + (deux ? `, c₂Δt = ${fmt3(S.c2 * S.duree)} m` : '');
+  else { const f = S.w / (2 * Math.PI); $('l6').innerHTML = `f = ω/2π = ${fmt3(f)} Hz, λ₁ = c₁/f = ${fmt3(S.c1 / f)} m` + (deux ? `, λ₂ = ${fmt3(S.c2 / f)} m` : ''); }
+  initPlot();
+}
+
+function initPlot() {
+  buildChain();
+  const deux = S.interface === 0;
+  plan.visible = deux; noeud.visible = deux;
+  mur.visible = S.interface === 1; tige.visible = anneau.visible = S.interface === 2;
+  $('titre').innerHTML = deux ? `<b>Deux cordes tendues</b> &nbsp;(bleu : corde 1, μ₁ ; rose : corde 2, μ₂ ; épaisseur ∝ √μ)`
+    : `<b>Corde 1 terminée par une extrémité ${S.interface === 1 ? 'fixe' : 'libre'}</b>`;
+  S.r1 = rayon(S.mu1); S.r2 = rayon(S.mu2);
+  S.id1 = indices(0, S.i0); S.id2 = deux ? indices(S.i0, S.x.length - 1) : [];
+  // Points matériels régulièrement espacés (environ 1 tous les 0,5 m)
+  S.idPts = [];
+  for (let k = 0; k <= 40; k++) { const xx = -L_VUE + k * L_VUE / 40; S.idPts.push(Math.round((xx - S.x[0]) / (S.c1 * DT))); }
+  if (deux) for (let k = 1; k <= 40; k++) S.idPts.push(S.i0 + Math.round(k * L_VUE / 40 / (S.c2 * DT)));
+  S.idPts = S.idPts.filter(j => j >= 0 && j < S.x.length).slice(0, NPTS);
+  drawState();
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+const pick = (arr, id) => id.map(j => arr[j]);
+function drawState() {
+  const {x, y} = S;
+  tube1.update(pick(x, S.id1), pick(y, S.id1), S.r1);
+  if (S.id2.length) { tube2.mesh.visible = true; tube2.update(pick(x, S.id2), pick(y, S.id2), S.r2); } else tube2.mesh.visible = false;
+  noeud.position.set(0, y[S.i0], 0); anneau.position.set(0, y[S.i0], 0);
+  vibreur.position.set(x[0] - 0.2, y[0], 0);
+  const p = ptsGeo.attributes.position.array;
+  p.fill(0);
+  if (S.pts) S.idPts.forEach((j, n) => { p[3 * n] = x[j]; p[3 * n + 1] = y[j]; p[3 * n + 2] = 0; });
+  points.visible = S.pts; ptsGeo.setDrawRange(0, S.idPts.length); ptsGeo.attributes.position.needsUpdate = true;
+  $('temps').textContent = `t = ${fr(S.t, 2)} s`;
+  drawGraphes();
+}
+
+function drawGraphes() {
+  if (!S.x) return;
+  const {x, y} = S, x1 = pick(x, S.id1), y1 = pick(y, S.id1);
+  const series = [{x:x1, y:y1, color:COL.bleu, width:2.5, label:'Corde 1 (résultante)'}];
+  if (S.id2.length) series.push({x:pick(x, S.id2), y:pick(y, S.id2), color:COL.rose, width:2.5, label:'Corde 2 (transmise)'});
+  if (S.ir) {
+    const yi = x1.map(xx => incidente(xx, S.t));
+    series.push({x:x1, y:yi, color:COL.orange, width:1.5, dash:[6, 4], label:'Incidente'});
+    series.push({x:x1, y:y1.map((v, i) => v - yi[i]), color:COL.vert, width:1.5, dash:[6, 4], label:S.gauche === 1 ? 'Réfléchie (et renvoyée)' : 'Réfléchie'});
+    if (S.interface !== 0) {   // prolongement au-delà de l'extrémité (méthode des images)
+      const xf = Array.from({length:400}, (_, i) => i / 399 * L_VUE);
+      series.push({x:xf, y:xf.map(v => incidente(v, S.t)), color:COL.orange, width:1, dash:[2, 4]});
+      series.push({x:xf, y:xf.map(v => S.r * incidente(-v, S.t)), color:COL.vert, width:1, dash:[2, 4]});
+    }
+  }
+  const P = plot2D($('cG1'), {xlim:[-L_VUE, L_VUE], ylim:[-2.2, 2.2], xticks:[-10, -8, -6, -4, -2, 0, 2, 4, 6, 8, 10], yticks:[-2, -1, 0, 1, 2],
+    xlabel:'Position x (m)', ylabel:'Déplacement y (m)', legendW:170, series, vlines:[{x:0}]});
+  // Point de l'interface
+  const {g, X, Y} = P;
+  g.fillStyle = COL.jaune; g.beginPath(); g.arc(X(0), Y(Math.max(-2.2, Math.min(2.2, y[S.i0]))), 4.5, 0, 2 * Math.PI); g.fill();
+}
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+bStart.addEventListener('click', () => { S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', () => { S.running = false; bStart.classList.remove('on'); });
+$('bInit').addEventListener('click', initPlot);
+$('bCam').addEventListener('click', V.reset);
+
+const ro = new ResizeObserver(() => { V.resize(); drawGraphes(); });
+for (const id of ['v3d', 'vG1']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) {
+    S.acc += dt * S.vitesse;                       // pas de calcul fixes DT, en nombre adapté au temps écoulé
+    let n = 0; while (S.acc >= DT && n < 40) { step(); S.acc -= DT; n++; }
+    if (n === 40) S.acc = 0;
+    drawState();
+  }
+  V.render();
+  requestAnimationFrame(loop);
+}
+updateParametres();
+V.resize();
+requestAnimationFrame(loop);
+// Accès pour les tests automatiques (sans effet sur la simulation)
+window.__sim = {S, step, updateParametres};
+}
+</script>
+</body>
+</html>

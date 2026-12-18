@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rotation – Échelle contre un mur</title>
+<meta name="claude:search" content="Simulation three.js de l'équilibre d'une échelle appuyée contre un mur : frottements au sol et au mur, personne qui monte, forces de contact et cônes de frottement, angle minimal, hauteur maximale atteignable, taux de frottement mobilisé, puis glissement et chute calculés par la dynamique complète.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     ROTATION – ÉCHELLE CONTRE UN MUR (three.js) — Jean-Marie Antonietti, 2026
+     Construit sur claude/Canevas-Simulation.html, même famille que Rotation-Equilibre-Levier.html.
+     Ne modifier que les sections marquées [À ADAPTER].
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+/* Rangée de plusieurs figures côte à côte : colonnes réglées par --cols ; .col empile des figures dans une colonne */
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+/* Notation vectorielle : flèche dessinée au-dessus de la lettre (le caractère combinant U+20D7 s'affiche mal selon les polices) */
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Règles propres à cette simulation ---------- */
+.chk{display:flex;align-items:center;gap:8px;margin:4px 0 8px;font-weight:600;cursor:pointer}
+.chk input{width:18px;height:18px;accent-color:var(--acc);margin:0}
+.cap.g{left:58px;right:auto;max-width:calc(100% - 240px)}
+.cap.g span{background:rgba(23,26,30,.85);padding:0 4px;border-radius:3px}
+.leg i{font-style:normal;font-weight:700}
+.alerte{color:var(--rose)}
+.ok{color:var(--vert)}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres ---------- -->
+  <aside class="box">
+    <h1>Échelle contre un mur</h1>
+    <div class="row">
+      <label for="selMode">Démarrer</label>
+      <select id="selMode">
+        <option value="monte" selected>La personne monte l'échelle (0,5 m/s)</option>
+        <option value="fixe">La personne reste en place</option>
+      </select>
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sA">Angle de l'échelle avec le sol α</label><span class="val" id="vA"></span></div>
+      <input type="range" id="sA" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sMuS">Coefficient de frottement au sol μ_sol</label><span class="val" id="vMuS"></span></div>
+      <input type="range" id="sMuS" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sMuM">Coefficient de frottement au mur μ_mur</label><span class="val" id="vMuM"></span></div>
+      <input type="range" id="sMuM" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sME">Masse de l'échelle m</label><span class="val" id="vME"></span></div>
+      <input type="range" id="sME" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sMP">Masse de la personne M</label><span class="val" id="vMP"></span></div>
+      <input type="range" id="sMP" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sS">Position de la personne (depuis le pied)</label><span class="val" id="vS"></span></div>
+      <input type="range" id="sS" min="0" max="200" step="1">
+    </div>
+    <label class="chk"><input type="checkbox" id="cbForces" checked>Afficher les forces</label>
+    <label class="chk"><input type="checkbox" id="cbCones" checked>Afficher les cônes de frottement</label>
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <button id="bCam">Vue initiale de la caméra</button>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p></div>
+    <p class="hint">Équilibre : ΣF = 0 et ΣM = 0 (moments par rapport au pied de l'échelle). Sans frottement au mur, le problème est déterminé : N_mur = f_sol. Avec frottement aux deux contacts, il y a une inconnue de trop (problème hyperstatique) : on suppose que les deux frottements sont mobilisés dans la même proportion k. L'échelle glisse quand k atteint 1, c'est-à-dire quand la réaction totale sort d'un cône de frottement.</p>
+    <p class="hint">Vue 3D : glisser pour tourner, molette pour zoomer, clic droit pour déplacer.</p>
+  </aside>
+  <!-- ---------- Zone des résultats : vue 3D, puis deux graphiques ---------- -->
+  <main class="box res" style="--rows:minmax(330px,2.6fr) minmax(210px,1.5fr); --rows-m:360px auto">
+    <div class="fig" id="v3d"><div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+    <div class="multi" style="--cols:1fr 1fr">
+      <div class="fig" id="vG1"><canvas id="cG1"></canvas><div class="cap g"><span>Frottement mobilisé selon la position de la personne</span></div></div>
+      <div class="fig" id="vG2"><canvas id="cG2"></canvas></div>
+    </div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');          // équivalent de :.3g, virgule décimale
+const fr = (x, d) => x.toFixed(d).replace('.', ',');                            // nombre fixe de décimales
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1;
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke(); g.setLineDash([]);
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+function scene3D(container, {cam, target, fov = 34, fovNarrow = 58}) {
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0x171a1e);
+  container.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(fov, 2, 0.1, 100);
+  const C0 = new THREE.Vector3(...cam), T0 = new THREE.Vector3(...target);
+  camera.position.copy(C0); camera.lookAt(T0);
+  let controls = null;
+  if (THREE.OrbitControls) { controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.copy(T0); controls.enableDamping = true; }
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(-2, 4, 5); scene.add(dl);
+  const resize = () => { const w = container.clientWidth, h = container.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.fov = w / h < 1.4 ? fovNarrow : fov; camera.updateProjectionMatrix(); };
+  const reset = () => { camera.position.copy(C0); if (controls) controls.target.copy(T0); camera.lookAt(T0); };
+  return {renderer, scene, camera, controls, resize, reset, render(){ if (controls) controls.update(); renderer.render(scene, camera); }};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et physique
+// Échelle AB de longueur L : pied A = (L cos α, 0) sur le sol, sommet B = (0, L sin α) contre le mur (x = 0).
+// Forces : poids (échelle en L/2, personne en s), N_sol et f_sol en A, N_mur et f_mur en B.
+// Statique : f_sol = N_mur ; N_sol + f_mur = W ; N_mur L sin α + f_mur L cos α = W L h cos α
+//   (h : position relative du centre de masse le long de l'échelle). Hypothèse : f = k μ N aux deux contacts.
+// Glissement (k > 1) : un degré de liberté α(t) ; frottement cinétique f = μ N ; on résout à chaque pas
+//   le système linéaire (α'', N_sol, N_mur) formé de ΣFx, ΣFy et de l'équation de Lagrange en α.
+// =====================================================================================
+const deg = Math.PI / 180;
+const G = 9.81;
+const L = 5;                  // m, longueur de l'échelle
+const V_MONTEE = 0.5;         // m/s, vitesse de la personne
+const K_F = 0.0021;           // m/N, échelle des flèches
+const H_INT = 2e-4;
+const S = {t:0, running:false, phase:'repos', al:0, w:0, s:0, F:null, msg:''};
+const P = {};
+
+const hFrac = s => (P.m / 2 + P.M * s / L) / (P.m + P.M);
+// Taux de frottement mobilisé k (racine positive de a k² + b k + c = 0)
+function tauxK(al, s) {
+  if (P.ms < 1e-9) return Infinity;
+  const h = hFrac(s), c = Math.cos(al), sn = Math.sin(al);
+  const a = P.ms * P.mm * c * (h - 1), b = -P.ms * sn, cc = h * c;
+  return 2 * cc / (-b + Math.sqrt(b * b - 4 * a * cc));
+}
+// Forces statiques nécessaires (pour k donné) ; si μ_sol = 0, forces requises avec f_mur = 0
+function forcesStatiques(al, s) {
+  const W = (P.m + P.M) * G, k = tauxK(al, s);
+  if (!isFinite(k)) { const Nm = W * hFrac(s) / Math.tan(al); return {Ns:W, fs:Nm, Nm, fm:0, k}; }
+  const Nm = k * P.ms * W / (1 + k * k * P.ms * P.mm), fm = k * P.mm * Nm;
+  return {Ns:W - fm, fs:Nm, Nm, fm, k};
+}
+function resoudre(M, r) {
+  const a = M.map((row, i) => [...row, r[i]]);
+  for (let i = 0; i < 3; i++) {
+    let p = i; for (let k = i + 1; k < 3; k++) if (Math.abs(a[k][i]) > Math.abs(a[p][i])) p = k;
+    [a[i], a[p]] = [a[p], a[i]];
+    for (let k = 0; k < 3; k++) if (k !== i) { const f = a[k][i] / a[i][i]; for (let j = i; j < 4; j++) a[k][j] -= f * a[i][j]; }
+  }
+  return a.map((row, i) => row[3] / row[i]);
+}
+// Dynamique du glissement : renvoie [α'', N_sol, N_mur]
+function dynamique(al, w, s) {
+  const W = (P.m + P.M) * G, A1 = P.m * L / 2 + P.M * (L - s), B1 = P.m * L / 2 + P.M * s;
+  const c = Math.cos(al), sn = Math.sin(al);
+  const J = P.m * L * L / 3 + P.M * ((L - s) ** 2 * sn * sn + s * s * c * c), Jp = 2 * P.M * sn * c * ((L - s) ** 2 - s * s);
+  return resoudre([[A1 * sn, -P.ms, 1], [-B1 * c, 1, P.mm], [J, -L * P.ms * sn, -L * P.mm * c]],
+    [-A1 * c * w * w, W - B1 * sn * w * w, -G * B1 * c - 0.5 * Jp * w * w]);
+}
+function avancer(dt) {
+  if (S.phase === 'repos') {
+    if (P.mode === 'monte' && S.s < L - 0.3) { S.s = Math.min(L - 0.3, S.s + V_MONTEE * dt); pS.set(S.s); }
+    S.t += dt;
+    if (tauxK(S.al, S.s) > 1) { S.phase = 'glisse'; S.msg = 'l\'échelle glisse'; }
+    else { S.F = forcesStatiques(S.al, S.s); if (P.mode === 'fixe' || S.s >= L - 0.3) { S.msg = 'équilibre'; } return; }
+  }
+  if (S.phase !== 'glisse') return;
+  const n = Math.max(1, Math.round(dt / H_INT)), h = dt / n;
+  for (let i = 0; i < n; i++) {
+    const [aa, Ns, Nm] = dynamique(S.al, S.w, S.s);
+    if (Nm < 0) { S.phase = 'fin'; S.msg = 'le sommet quitte le mur'; break; }
+    S.w += aa * h; S.al += S.w * h; S.t += h;
+    S.F = {Ns, fs:P.ms * Ns, Nm, fm:P.mm * Nm, k:1};
+    if (S.al < 3 * deg) { S.al = 3 * deg; S.phase = 'fin'; S.msg = 'l\'échelle est tombée'; break; }
+  }
+}
+
+// =====================================================================================
+// [À ADAPTER] Scène 3D (coordonnées three.js : x vers la droite, y vers le haut ; mur en x = 0)
+// =====================================================================================
+const V = scene3D($('v3d'), {cam:[3.0, 2.6, 8.2], target:[2.3, 2.1, 0]});
+function etiquette(txt, color, h = 0.3) {
+  const cv = document.createElement('canvas'), g0 = cv.getContext('2d'); g0.font = '600 44px "Source Sans 3", sans-serif';
+  const w = Math.max(64, Math.ceil(g0.measureText(txt).width) + 16); cv.width = w; cv.height = 64;
+  const g = cv.getContext('2d'); g.font = '600 44px "Source Sans 3", sans-serif'; g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(txt, w / 2, 34);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(cv), depthTest:false, transparent:true}));
+  sp.scale.set(h * w / 64, h, 1); sp.renderOrder = 10; return sp;
+}
+function fleche(color, txt, r = 0.03, cote = false) {
+  const grp = new THREE.Group(), mat = new THREE.MeshStandardMaterial({color, roughness:0.45});
+  const tige = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 1, 12), mat), tete = new THREE.Mesh(new THREE.ConeGeometry(2.6 * r, 1, 16), mat);
+  const lab = etiquette(txt, color); grp.add(tige, tete, lab);
+  const Yv = new THREE.Vector3(0, 1, 0);
+  grp.set = (p, dx, dy, show) => {
+    const len = Math.hypot(dx, dy); grp.visible = show && len > 0.02; if (!grp.visible) return;
+    const hl = Math.min(0.3 * len, 0.22);
+    tige.scale.y = Math.max(len - hl, 1e-4); tige.position.y = (len - hl) / 2;
+    tete.scale.y = hl; tete.position.y = len - hl / 2; if (cote) lab.position.set(-0.32, 0.7 * len, 0); else lab.position.y = len + 0.22;
+    grp.position.set(p[0], p[1], 0.35); grp.quaternion.setFromUnitVectors(Yv, new THREE.Vector3(dx / len, dy / len, 0));
+  };
+  return grp;
+}
+// Mur et sol
+{
+  const mur = new THREE.Mesh(new THREE.BoxGeometry(0.3, 5.6, 2.6), new THREE.MeshStandardMaterial({color:0x6d7782, roughness:0.85}));
+  mur.position.set(-0.15, 2.8, 0); V.scene.add(mur);
+  const sol = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.1, 2.6), new THREE.MeshStandardMaterial({color:0x4e5560, roughness:0.9}));
+  sol.position.set(3.1, -0.05, 0); V.scene.add(sol);
+  const grille = new THREE.GridHelper(10, 20, 0x3a414b, 0x2c3238); grille.position.set(2.5, -0.11, 0); V.scene.add(grille);
+}
+// Échelle : deux montants et des barreaux tous les 30 cm, dans un groupe orienté de A vers B
+const echelle = new THREE.Group(); V.scene.add(echelle);
+{
+  const bois = new THREE.MeshStandardMaterial({color:0xa1887f, roughness:0.6});
+  for (const z of [-0.22, 0.22]) { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, L, 12), bois); m.rotation.z = -Math.PI / 2; m.position.set(L / 2, 0, z); echelle.add(m); }
+  for (let x = 0.3; x < L - 0.1; x += 0.3) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.44, 8), bois); b.rotation.x = Math.PI / 2; b.position.x = x; echelle.add(b); }
+}
+// Personne (silhouette simplifiée) : son poids est appliqué au point où elle se tient
+const personne = new THREE.Group(); V.scene.add(personne);
+{
+  const mat = new THREE.MeshStandardMaterial({color:0xf48fb1, roughness:0.55});
+  const corps = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.13, 1.25, 20), mat); corps.position.y = 0.72; personne.add(corps);
+  const tete = new THREE.Mesh(new THREE.SphereGeometry(0.14, 20, 14), mat); tete.position.y = 1.5; personne.add(tete);
+}
+// Forces et cônes de frottement
+const flPE = fleche(COL.vert, 'P échelle'), flPP = fleche(COL.rose, 'P personne');
+const flNs = fleche(COL.bleu, 'N sol'), flFs = fleche(COL.orange, 'f sol'), flNm = fleche(COL.bleu, 'N mur'), flFm = fleche(COL.orange, 'f mur');
+const VIOLET = '#b388ff', flRs = fleche(VIOLET, 'R sol', 0.022, true), flRm = fleche(VIOLET, 'R mur', 0.022, true);
+V.scene.add(flPE, flPP, flNs, flFs, flNm, flFm, flRs, flRm);
+function cone() {
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
+  const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({color:0xb388ff, transparent:true, opacity:0.16, side:THREE.DoubleSide, depthWrite:false}));
+  m.frustumCulled = false; V.scene.add(m);
+  m.set = (p, nx, ny, mu, len) => {   // secteur de demi-angle atan μ autour de la normale (nx, ny)
+    const a = Math.atan(mu), arr = geo.attributes.position.array, base = Math.atan2(ny, nx);
+    arr.set([p[0], p[1], 0.3, p[0] + len * Math.cos(base - a), p[1] + len * Math.sin(base - a), 0.3, p[0] + len * Math.cos(base + a), p[1] + len * Math.sin(base + a), 0.3]);
+    geo.attributes.position.needsUpdate = true;
+  };
+  return m;
+}
+const coneS = cone(), coneM = cone();
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+const pA = slider('sA', 'vA', [20, 85], {init:65, format:y => `${fr(y, 1)}°`, onChange:updateParametres});
+const pMuS = slider('sMuS', 'vMuS', [0, 1], {init:0.35, format:y => fr(y, 2), onChange:updateParametres});
+const pMuM = slider('sMuM', 'vMuM', [0, 1], {init:0, format:y => fr(y, 2), onChange:updateParametres});
+const pME = slider('sME', 'vME', [5, 30], {init:15, format:y => `${fr(y, 1)} kg`, onChange:updateParametres});
+const pMP = slider('sMP', 'vMP', [0, 120], {init:75, format:y => `${fr(y, 0)} kg`, onChange:updateParametres});
+const pS = slider('sS', 'vS', [0, L - 0.3], {init:0.6, format:y => `${fr(y, 2)} m`, onChange:updateParametres});
+$('selMode').addEventListener('change', updateParametres);
+$('cbForces').addEventListener('change', drawState);
+$('cbCones').addEventListener('change', drawState);
+
+function updateParametres() {
+  P.m = pME.value; P.M = pMP.value; P.ms = pMuS.value; P.mm = pMuM.value; P.mode = $('selMode').value;
+  majCalc(pA.value * deg, pS.value);
+  initPlot();
+}
+function majCalc(al, s) {
+  const h = hFrac(s), W = (P.m + P.M) * G;
+  // Angle minimal : tan α_min = (h (1 + μ_s μ_m) − μ_s μ_m) / μ_s
+  const num = h * (1 + P.ms * P.mm) - P.ms * P.mm;
+  const amin = P.ms < 1e-9 ? 90 : num <= 0 ? 0 : Math.atan(num / P.ms) / deg;
+  $('l1').innerHTML = `Angle minimal (personne à ${fr(s, 2)} m) : α_min = ${fr(amin, 1)}° → ` +
+    (al / deg >= amin - 1e-9 ? '<span class="ok">l\'échelle tient</span>' : '<span class="alerte">l\'échelle glisse</span>');
+  // Position la plus haute atteignable : h_max = μ_s (sin α + μ_m cos α) / ((1 + μ_s μ_m) cos α)
+  const hmax = P.ms * (Math.sin(al) + P.mm * Math.cos(al)) / ((1 + P.ms * P.mm) * Math.cos(al));
+  const smax = P.M > 0 ? L * ((P.m + P.M) * hmax - P.m / 2) / P.M : (hmax >= 0.5 ? L : -1);
+  P.smax = smax;
+  $('l2').innerHTML = smax >= L - 0.3 ? `La personne peut monter <span class="ok">jusqu'en haut</span>` :
+    smax < 0 ? `<span class="alerte">L'échelle glisse même sans personne dessus</span>` : `La personne peut monter jusqu'à s_max = ${fr(smax, 2)} m (hauteur ${fr(smax * Math.sin(al), 2)} m)`;
+  const F = forcesStatiques(al, s);
+  $('l3').textContent = `Poids total W = ${fmt3(W)} N ; N_sol = ${fmt3(F.Ns)} N, f_sol = N_mur = ${fmt3(F.Nm)} N, f_mur = ${fmt3(F.fm)} N`;
+  $('l4').innerHTML = `Frottement mobilisé : k = ${isFinite(F.k) ? fr(100 * F.k, 0) + ' %' : '∞'}` + (P.mm > 0 ? ' (hypothèse : même proportion aux deux contacts)' : ' (f_sol / μ_sol N_sol)');
+}
+function initPlot() {
+  S.t = 0; S.al = pA.value * deg; S.w = 0; S.s = pS.value; S.phase = 'repos'; S.msg = '';
+  S.F = forcesStatiques(S.al, S.s);
+  $('titre').innerHTML = `<b>Échelle contre un mur</b> &nbsp;<span class="leg">(<i style="color:${COL.bleu}">N</i> réactions normales, <i style="color:${COL.orange}">f</i> frottements, <i style="color:${VIOLET}">R</i> réactions totales et cônes de frottement)</span>`;
+  drawState();
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+function drawState() {
+  const al = S.al, c = Math.cos(al), sn = Math.sin(al), A = [L * c, 0], B = [0, L * sn], u = [-c, sn];
+  const pt = r => [A[0] + r * u[0], A[1] + r * u[1]];
+  echelle.position.set(A[0], 0.04, 0); echelle.rotation.z = Math.PI - al;
+  const pp = pt(S.s); personne.visible = P.M > 0; personne.position.set(pp[0] + 0.25, pp[1], -0.05);
+  const F = S.F, vF = $('cbForces').checked, vC = $('cbCones').checked;
+  const mid = pt(L / 2);
+  flPE.set(mid, 0, -K_F * P.m * G, vF);
+  flPP.set(pp, 0, -K_F * P.M * G, vF && P.M > 0);
+  flNs.set(A, 0, K_F * F.Ns, vF); flFs.set(A, -K_F * F.fs, 0, vF);
+  flNm.set(B, K_F * F.Nm, 0, vF); flFm.set(B, 0, K_F * F.fm, vF);
+  flRs.set(A, -K_F * F.fs, K_F * F.Ns, vC); flRm.set(B, K_F * F.Nm, K_F * F.fm, vC);
+  coneS.visible = coneM.visible = vC;
+  coneS.set(A, 0, 1, P.ms, 2.2); coneM.set(B, 1, 0, P.mm, 1.6);
+  if (S.phase === 'repos') majCalc(S.al, S.s);
+  const etat = S.phase === 'repos' ? (S.msg || 'immobile') : S.msg;
+  $('temps').textContent = `t = ${fr(S.t, 2)} s  |  α = ${fr(al / deg, 1)}°  |  s = ${fr(S.s, 2)} m  |  ${etat}`;
+  drawGraphes();
+}
+function drawGraphes() {
+  // Taux de frottement mobilisé k(s) pour l'angle actuel
+  const xs = [], ks = []; for (let i = 0; i <= 100; i++) { const s = i * L / 100; xs.push(s); ks.push(Math.min(tauxK(S.al, s), 10)); }
+  const kmax = Math.min(3, Math.max(1.5, ...ks.map(k => Math.min(k, 3)))), yt = kmax > 2 ? [0, 0.5, 1, 1.5, 2, 2.5, 3] : [0, 0.5, 1, 1.5, 2];
+  const yl = kmax > 2 ? 3 : 2;
+  const p = plot2D($('cG1'), {xlim:[0, L], ylim:[0, yl], xticks:[0, 1, 2, 3, 4, 5], yticks:yt, xlabel:'Position de la personne s (m)', ylabel:'k',
+    series:[{x:xs, y:ks, color:COL.bleu, label:'k(s)'}, {x:[0, L], y:[1, 1], color:COL.rose, dash:[5, 4], label:'glissement'}], vlines:[{x:S.s}]});
+  const kk = Math.min(tauxK(S.al, S.s), yl);
+  p.g.fillStyle = kk >= 1 ? COL.rose : COL.jaune; p.g.beginPath(); p.g.arc(p.X(S.s), p.Y(kk), 5, 0, 2 * Math.PI); p.g.fill();
+  // Forces de contact, avec les limites μN des frottements
+  const F = S.F, [g, W, H] = fitCanvas($('cG2'));
+  g.clearRect(0, 0, W, H);
+  g.font = '600 14px "Source Sans 3", sans-serif'; g.fillStyle = COL.ink; g.textAlign = 'left';
+  g.fillText(S.phase === 'glisse' || S.phase === 'fin' ? 'Forces de contact (N), glissement : f = μN' : 'Forces de contact (N)', 12, 22);
+  const rows = [{nom:'N sol', v:F.Ns, c:COL.bleu}, {nom:'f sol', v:F.fs, c:COL.orange, lim:P.ms * F.Ns}, {nom:'N mur', v:F.Nm, c:COL.bleu}, {nom:'f mur', v:F.fm, c:COL.orange, lim:P.mm * F.Nm}];
+  const Wt = (P.m + P.M) * G, mx = Math.max(Wt, ...rows.map(r => Math.max(r.v, r.lim || 0))), st = [50, 100, 200, 250, 500, 1000, 2000].find(s => s >= mx / 5) || 2000, lim = Math.ceil(mx / st) * st;
+  const xl = 70, xr = W - 70, X = v => xl + v / lim * (xr - xl), top = 40, bot = H - 30, rh = (bot - top) / rows.length;
+  g.strokeStyle = COL.grid; g.lineWidth = 1; g.font = '13px "Source Sans 3", sans-serif'; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (let v = 0; v <= lim + 1e-9; v += st) { g.beginPath(); g.moveTo(X(v), top - 4); g.lineTo(X(v), bot); g.stroke(); g.fillText(fr(v, 0), X(v), bot + 16); }
+  rows.forEach((r, i) => {
+    const yc = top + (i + 0.5) * rh, hb = Math.min(20, rh * 0.55), trop = r.lim !== undefined && r.v > r.lim + 1e-6;
+    g.fillStyle = r.c; g.globalAlpha = 0.85; g.fillRect(X(0), yc - hb / 2, Math.max(0, X(r.v) - X(0)), hb); g.globalAlpha = 1;
+    g.fillStyle = COL.ink; g.textAlign = 'left'; g.fillText(r.nom, 10, yc + 4);
+    g.fillStyle = trop ? COL.rose : COL.jaune; g.fillText(fr(r.v, 0), xr + 8, yc + 4);
+    if (r.lim !== undefined) {   // limite du frottement statique μN
+      g.strokeStyle = COL.rose; g.lineWidth = 2; g.beginPath(); g.moveTo(X(r.lim), yc - hb / 2 - 5); g.lineTo(X(r.lim), yc + hb / 2 + 5); g.stroke();
+      g.fillStyle = COL.rose; g.textAlign = 'center'; g.fillText('μN', X(r.lim), yc - hb / 2 - 8);
+    }
+  });
+}
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+const stop = () => { S.running = false; bStart.classList.remove('on'); };
+bStart.addEventListener('click', () => { if (S.phase === 'fin') initPlot(); S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', stop);
+$('bInit').addEventListener('click', () => { stop(); initPlot(); });
+$('bCam').addEventListener('click', V.reset);
+
+const ro = new ResizeObserver(() => { V.resize(); drawGraphes(); });
+for (const id of ['v3d', 'vG1', 'vG2']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) {
+    avancer(dt); drawState();
+    if (S.phase === 'fin' || (S.phase === 'repos' && S.msg === 'équilibre')) stop();
+  }
+  V.render();
+  requestAnimationFrame(loop);
+}
+updateParametres();
+V.resize();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

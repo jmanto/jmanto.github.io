@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rotation – Moment vectoriel</title>
+<meta name="claude:search" content="Simulation three.js du moment d'une force en 3D : M = r × F par rapport à un point, parallélogramme, règle de la main droite, droite d'action, bras de levier et composante utile de F ; porte sur ses gonds où seule la composante du moment selon l'axe fait tourner la porte, le reste étant repris par les gonds.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     ROTATION – MOMENT VECTORIEL (three.js) — Jean-Marie Antonietti, 2026
+     Construit sur claude/Canevas-Simulation.html, complète Rotation-Equilibre-Levier.html.
+     Ne modifier que les sections marquées [À ADAPTER].
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+/* Rangée de plusieurs figures côte à côte : colonnes réglées par --cols ; .col empile des figures dans une colonne */
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+/* Notation vectorielle : flèche dessinée au-dessus de la lettre (le caractère combinant U+20D7 s'affiche mal selon les polices) */
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Règles propres à cette simulation ---------- */
+.chk{display:flex;align-items:center;gap:8px;margin:4px 0 8px;font-weight:600;cursor:pointer}
+.chk input{width:18px;height:18px;accent-color:var(--acc);margin:0}
+.cap.g{left:58px;right:auto;max-width:calc(100% - 240px)}
+.cap.g span{background:rgba(23,26,30,.85);padding:0 4px;border-radius:3px}
+.leg i{font-style:normal;font-weight:700}
+.alerte{color:var(--rose)}
+.ok{color:var(--vert)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres ---------- -->
+  <aside class="box">
+    <h1>Moment d'une force</h1>
+    <div class="row">
+      <label for="selMode">Situation</label>
+      <select id="selMode">
+        <option value="point" selected>Moment par rapport à un point O</option>
+        <option value="porte">Porte sur ses gonds (moment par rapport à un axe)</option>
+      </select>
+    </div>
+    <div class="row"><div class="lab"><label for="s1" id="n1"></label><span class="val" id="v1"></span></div><input type="range" id="s1" min="0" max="200" step="1"></div>
+    <div class="row"><div class="lab"><label for="s2" id="n2"></label><span class="val" id="v2"></span></div><input type="range" id="s2" min="0" max="200" step="1"></div>
+    <div class="row"><div class="lab"><label for="s3" id="n3"></label><span class="val" id="v3"></span></div><input type="range" id="s3" min="0" max="200" step="1"></div>
+    <div class="row"><div class="lab"><label for="s4" id="n4"></label><span class="val" id="v4"></span></div><input type="range" id="s4" min="0" max="200" step="1"></div>
+    <div class="row"><div class="lab"><label for="s5" id="n5"></label><span class="val" id="v5"></span></div><input type="range" id="s5" min="0" max="200" step="1"></div>
+    <label class="chk" id="rowPara"><input type="checkbox" id="cbPara" checked>Parallélogramme et sens de rotation</label>
+    <label class="chk"><input type="checkbox" id="cbBras" checked>Droite d'action et bras de levier</label>
+    <label class="chk"><input type="checkbox" id="cbDec">Décomposition de F</label>
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <button id="bCam">Vue initiale de la caméra</button>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p></div>
+    <p class="hint" id="hint1"></p>
+    <p class="hint">Vue 3D : glisser pour tourner, molette pour zoomer, clic droit pour déplacer.</p>
+  </aside>
+  <!-- ---------- Zone des résultats : vue 3D, puis composantes de M et second graphique ---------- -->
+  <main class="box res" style="--rows:minmax(340px,2.5fr) minmax(200px,1.4fr); --rows-m:360px auto">
+    <div class="fig" id="v3d"><div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+    <div class="multi" style="--cols:1fr 1fr">
+      <div class="fig" id="vG1"><canvas id="cG1"></canvas></div>
+      <div class="fig" id="vG2"><canvas id="cG2"></canvas><div class="cap g"><span id="titreG2"></span></div></div>
+    </div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');          // équivalent de :.3g, virgule décimale
+const fr = (x, d) => x.toFixed(d).replace('.', ',');                            // nombre fixe de décimales
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1;
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke(); g.setLineDash([]);
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+function scene3D(container, {cam, target, fov = 34, fovNarrow = 58}) {
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0x171a1e);
+  container.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(fov, 2, 0.1, 100);
+  const C0 = new THREE.Vector3(...cam), T0 = new THREE.Vector3(...target);
+  camera.position.copy(C0); camera.lookAt(T0);
+  let controls = null;
+  if (THREE.OrbitControls) { controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.copy(T0); controls.enableDamping = true; }
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(-2, 4, 5); scene.add(dl);
+  const resize = () => { const w = container.clientWidth, h = container.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.fov = w / h < 1.4 ? fovNarrow : fov; camera.updateProjectionMatrix(); };
+  const reset = () => { camera.position.copy(C0); if (controls) controls.target.copy(T0); camera.lookAt(T0); };
+  return {renderer, scene, camera, controls, resize, reset, render(){ if (controls) controls.update(); renderer.render(scene, camera); }};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et physique
+// Point : r = |r| (cos φ_r, sin φ_r, 0), F = |F| (cos β cos φ_F, cos β sin φ_F, sin β), M = r × F.
+// Porte (largeur 0,9 m, masse 20 kg, axe z des gonds) : force appliquée en (d, e, h) dans le repère de la porte,
+//   F = |F| (cos β sin α, −cos β cos α, sin β) ; seule M_z = (r × F)·z fait tourner la porte :
+//   I ψ'' = M_z − c ψ' ,  I = m L²/3 ; les composantes horizontales de M sont reprises par les gonds.
+// =====================================================================================
+const deg = Math.PI / 180;
+const K_F = 0.02;             // m/N, échelle des forces
+const K_M = 0.025;            // m/(N·m), échelle des moments
+const L_P = 0.9, H_P = 2.0, E_P = 0.04, M_P = 20;   // porte : largeur, hauteur, épaisseur, masse
+const I_P = M_P * L_P * L_P / 3, AMORT = 3;          // kg·m², N·m·s
+const PSI_MAX = 100 * deg, T_FEN = 10;
+const VIOLET = '#b388ff';
+const S = {t:0, running:false, psi:0, w:0, hist:{t:[], a:[]}};
+const P = {mode:'point'};
+const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+
+// =====================================================================================
+// [À ADAPTER] Scène 3D. Repère de simulation (x, y, z vers le haut) → three.js (y vers le haut)
+// =====================================================================================
+const V = scene3D($('v3d'), {cam:[2.6, 1.9, 2.9], target:[0, 0.25, 0]});
+const labo = new THREE.Group();
+labo.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(V3(0, 0, 1), V3(1, 0, 0), V3(0, 1, 0)));
+V.scene.add(labo);
+function etiquette(txt, color, h = 0.11) {
+  const cv = document.createElement('canvas'), g0 = cv.getContext('2d'); g0.font = '600 44px "Source Sans 3", sans-serif';
+  const w = Math.max(64, Math.ceil(g0.measureText(txt).width) + 16); cv.width = w; cv.height = 64;
+  const g = cv.getContext('2d'); g.font = '600 44px "Source Sans 3", sans-serif'; g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(txt, w / 2, 34);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(cv), depthTest:false, transparent:true}));
+  sp.scale.set(h * w / 64, h, 1); sp.renderOrder = 10; return sp;
+}
+function fleche(color, txt = '', r = 0.016) {
+  const grp = new THREE.Group(), mat = new THREE.MeshStandardMaterial({color, roughness:0.45});
+  const tige = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 1, 12), mat), tete = new THREE.Mesh(new THREE.ConeGeometry(2.7 * r, 1, 16), mat);
+  grp.add(tige, tete); const lab = txt ? etiquette(txt, color) : null; if (lab) grp.add(lab);
+  const Yv = V3(0, 1, 0);
+  grp.set = (p, d, show = true) => {   // origine p, vecteur d (déjà mis à l'échelle)
+    const len = d.length(); grp.visible = show && len > 0.01; if (!grp.visible) return;
+    const hl = Math.min(0.3 * len, 0.1);
+    tige.scale.y = Math.max(len - hl, 1e-4); tige.position.y = (len - hl) / 2; tete.scale.y = hl; tete.position.y = len - hl / 2;
+    if (lab) lab.position.y = len + 0.08;
+    grp.position.copy(p); grp.quaternion.setFromUnitVectors(Yv, d.clone().normalize());
+  };
+  return grp;
+}
+function ligneVar(color, n, dash = false, opacity = 1) {
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * n), 3));
+  const mat = dash ? new THREE.LineDashedMaterial({color, dashSize:0.05, gapSize:0.04, transparent:true, opacity}) : new THREE.LineBasicMaterial({color, transparent:true, opacity});
+  const l = new THREE.Line(geo, mat); l.frustumCulled = false;
+  l.maj = pts => { const a = geo.attributes.position.array; pts.forEach((p, i) => { a[3 * i] = p.x; a[3 * i + 1] = p.y; a[3 * i + 2] = p.z; }); geo.setDrawRange(0, pts.length); geo.attributes.position.needsUpdate = true; if (dash) l.computeLineDistances(); };
+  return l;
+}
+
+// --- Scène « point » : axes, O, r, F, M, parallélogramme, arc de rotation, droite d'action, bras de levier
+const scPoint = new THREE.Group(); labo.add(scPoint);
+['x', 'y', 'z'].forEach((n, k) => { const f = fleche('#8a94a0', n, 0.007), d = V3(0, 0, 0); d.setComponent(k, 1); f.set(V3(0, 0, 0), d.multiplyScalar(1.6)); scPoint.add(f); });
+{
+  const o = new THREE.Mesh(new THREE.SphereGeometry(0.035, 20, 14), new THREE.MeshStandardMaterial({color:0xe8eaed})); scPoint.add(o);
+  const e = etiquette('O', COL.ink, 0.12); e.position.set(-0.08, -0.08, -0.05); scPoint.add(e);
+  const sol = new THREE.Mesh(new THREE.CircleGeometry(1.7, 72), new THREE.MeshBasicMaterial({color:0x9aa3ad, transparent:true, opacity:0.06, side:THREE.DoubleSide, depthWrite:false}));
+  scPoint.add(sol);
+}
+const flR = fleche(COL.bleu, 'r'), flF = fleche(COL.rose, 'F'), flM = fleche(COL.jaune, 'M = r × F', 0.022);
+const flFpar = fleche(COL.rose, 'F∥', 0.009), flFper = fleche(COL.orange, 'F⊥', 0.011);
+const ptA = new THREE.Mesh(new THREE.SphereGeometry(0.03, 16, 12), new THREE.MeshStandardMaterial({color:0x64b5f6})); const labA = etiquette('A', COL.bleu, 0.1);
+scPoint.add(flR, flF, flM, flFpar, flFper, ptA, labA);
+const paraGeo = new THREE.BufferGeometry(); paraGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(18), 3));
+const para = new THREE.Mesh(paraGeo, new THREE.MeshBasicMaterial({color:0xffd54f, transparent:true, opacity:0.16, side:THREE.DoubleSide, depthWrite:false}));
+para.frustumCulled = false; scPoint.add(para);
+const paraBord = ligneVar(0xffd54f, 5, false, 0.6); scPoint.add(paraBord);
+const arcRot = ligneVar(0xffd54f, 80); scPoint.add(arcRot);
+const coneRot = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.1, 16), new THREE.MeshStandardMaterial({color:0xffd54f})); scPoint.add(coneRot);
+const action = ligneVar(0xf48fb1, 2, true, 0.8), brasL = ligneVar(0x81c784, 2), labBras = etiquette('d', COL.vert, 0.11);
+scPoint.add(action, brasL, labBras);
+
+// --- Scène « porte » : sol, chambranle, porte (tourne autour de z), gonds, axe, force, moments
+const scPorte = new THREE.Group(); labo.add(scPorte);
+{
+  const grille = new THREE.GridHelper(4, 16, 0x3a414b, 0x2c3238); grille.rotation.x = Math.PI / 2; scPorte.add(grille);
+  const mat = new THREE.MeshStandardMaterial({color:0x6d7782, roughness:0.8, transparent:true, opacity:0.45, depthWrite:false});
+  const mur1 = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.2, H_P + 0.3), mat); mur1.position.set(-0.62, 0.12, (H_P + 0.3) / 2); scPorte.add(mur1);
+  const mur2 = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.2, H_P + 0.3), mat); mur2.position.set(L_P + 0.52, 0.12, (H_P + 0.3) / 2); scPorte.add(mur2);
+  const linteau = new THREE.Mesh(new THREE.BoxGeometry(L_P + 0.04, 0.2, 0.3), mat); linteau.position.set(L_P / 2, 0.12, H_P + 0.15); scPorte.add(linteau);
+}
+const porte = new THREE.Group(); scPorte.add(porte);
+{
+  const pan = new THREE.Mesh(new THREE.BoxGeometry(L_P, E_P, H_P), new THREE.MeshStandardMaterial({color:0xa1887f, roughness:0.6}));
+  pan.position.set(L_P / 2 + 0.01, 0, H_P / 2); porte.add(pan);
+  const poignee = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.13, 12), new THREE.MeshStandardMaterial({color:0xcfd8dc, metalness:0.6, roughness:0.3}));
+  poignee.rotation.z = Math.PI / 2; poignee.position.set(L_P - 0.15, E_P / 2 + 0.04, 1.0); porte.add(poignee);
+}
+for (const z of [0.3, H_P - 0.3]) { const g = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.14, 16), new THREE.MeshStandardMaterial({color:0xcfd8dc, metalness:0.6, roughness:0.3})); g.rotation.x = Math.PI / 2; g.position.set(0, 0, z); scPorte.add(g); }
+const axeP = ligneVar(0xffd54f, 2, true, 0.9); axeP.maj([V3(0, 0, -0.1), V3(0, 0, H_P + 0.5)]); scPorte.add(axeP);
+{ const e = etiquette('axe des gonds', COL.jaune, 0.1); e.position.set(0, 0, H_P + 0.62); scPorte.add(e); }
+const flFp = fleche(COL.rose, 'F'), flMz = fleche(COL.jaune, 'M_axe', 0.022), flMh = fleche('#9aa3ad', 'M⊥ (gonds)', 0.014);
+const flFperP = fleche(COL.orange, 'F⊥', 0.011), flFautre = fleche(COL.rose, '', 0.008);
+const ptAp = new THREE.Mesh(new THREE.SphereGeometry(0.03, 16, 12), new THREE.MeshStandardMaterial({color:0xffd54f}));
+const brasP = ligneVar(0x81c784, 2), labBrasP = etiquette('d', COL.vert, 0.11), actionP = ligneVar(0xf48fb1, 2, true, 0.8);
+scPorte.add(flFp, flMz, flMh, flFperP, flFautre, ptAp, brasP, labBrasP, actionP);
+
+// =====================================================================================
+// [À ADAPTER] Contrôles (les cinq curseurs changent de rôle selon la situation)
+// =====================================================================================
+const CFG = {
+  point:[['Longueur de r', [0.2, 1.5], 1.0, y => `${fr(y, 2)} m`], ['Direction de r (azimut φ_r)', [-180, 180], 0, y => `${fr(y, 0)}°`],
+    ['Intensité de F', [0, 50], 30, y => `${fr(y, 1)} N`], ['Direction de F (azimut φ_F)', [-180, 180], 70, y => `${fr(y, 0)}°`], ['Inclinaison de F (élévation β)', [-80, 80], 0, y => `${fr(y, 0)}°`]],
+  porte:[['Distance à l\'axe d', [0, 0.85], 0.75, y => `${fr(y, 2)} m`], ['Hauteur du point d\'application h', [0.1, 1.9], 1.0, y => `${fr(y, 2)} m`],
+    ['Intensité de F', [0, 50], 20, y => `${fr(y, 1)} N`], ['Angle de F avec la normale à la porte α', [-90, 90], 0, y => `${fr(y, 0)}°`], ['Inclinaison verticale de F β', [-80, 80], 0, y => `${fr(y, 0)}°`]]
+};
+const FMT = [0, 1, 2, 3, 4].map(() => y => fr(y, 2));   // format d'affichage de chaque curseur (dépend de la situation)
+const pS = [1, 2, 3, 4, 5].map(k => slider('s' + k, 'v' + k, [0, 1], {init:0, format:y => FMT[k - 1](y), onChange:updateParametres}));
+function majCurseurs() {
+  CFG[P.mode].forEach(([nom, rng, init, f], k) => { $('n' + (k + 1)).textContent = nom; FMT[k] = f; pS[k].setRange(rng); pS[k].set(init); });
+}
+$('selMode').addEventListener('change', () => { P.mode = $('selMode').value; majCurseurs(); updateParametres(); recadrer(); });
+for (const id of ['cbPara', 'cbBras', 'cbDec']) $(id).addEventListener('change', drawState);
+
+function vecteurs() {   // r, F (et M) dans le repère du labo
+  const v = pS.map(p => p.value);
+  if (P.mode === 'point') {
+    const r = V3(v[0] * Math.cos(v[1] * deg), v[0] * Math.sin(v[1] * deg), 0);
+    const b = v[4] * deg, F = V3(v[2] * Math.cos(b) * Math.cos(v[3] * deg), v[2] * Math.cos(b) * Math.sin(v[3] * deg), v[2] * Math.sin(b));
+    return {r, F, M:r.clone().cross(F), O:V3(0, 0, 0)};
+  }
+  const a = v[3] * deg, b = v[4] * deg, c = Math.cos(S.psi), s = Math.sin(S.psi);
+  const rot = u => V3(u.x * c - u.y * s, u.x * s + u.y * c, u.z);
+  const A = rot(V3(v[0], E_P / 2 + 0.002, v[1])), F = rot(V3(v[2] * Math.cos(b) * Math.sin(a), -v[2] * Math.cos(b) * Math.cos(a), v[2] * Math.sin(b)));
+  const O = V3(0, 0, v[1]), r = A.clone().sub(O);   // point O de l'axe à la hauteur de A
+  return {r, F, M:r.clone().cross(F), O, A};
+}
+function updateParametres() {
+  const {r, F, M} = vecteurs(), pt = P.mode === 'point';
+  $('rowPara').hidden = !pt;
+  const nr = r.length(), nF = F.length(), th = nr > 1e-9 && nF > 1e-9 ? Math.acos(Math.max(-1, Math.min(1, r.dot(F) / (nr * nF)))) : 0;
+  if (pt) {
+    $('l1').innerHTML = `${vec('M')} = ${vec('r')} × ${vec('F')} = (${fr(M.x, 2)} ; ${fr(M.y, 2)} ; ${fr(M.z, 2)}) N·m, |${vec('M')}| = ${fmt3(M.length())} N·m`;
+    $('l2').textContent = `Angle entre r et F : θ = ${fr(th / deg, 1)}° → |M| = r F sin θ = ${fmt3(nr)} · ${fmt3(nF)} · ${fr(Math.sin(th), 3)}`;
+    $('l3').textContent = `Bras de levier d = r sin θ = ${fr(nr * Math.sin(th), 3)} m ; composante utile F⊥ = F sin θ = ${fmt3(nF * Math.sin(th))} N (|M| = F·d = r·F⊥)`;
+    $('l4').innerHTML = M.length() < 1e-3 ? `<span class="alerte">M = 0 : la droite d'action de F passe par O (ou F = 0)</span>` : `${vec('M')} est perpendiculaire à ${vec('r')} et à ${vec('F')} ; son sens suit la règle de la main droite`;
+    $('hint1').textContent = `Le moment M = r × F a pour norme r F sin θ, l'aire du parallélogramme construit sur r et F. Il est perpendiculaire au plan (r, F) et orienté par la règle de la main droite : les doigts tournent de r vers F, le pouce donne M. Seule la composante de F perpendiculaire à r compte.`;
+  } else {
+    const Mz = M.z, Fh = Math.hypot(F.x, F.y), dEff = Fh > 1e-9 ? Math.abs(r.x * F.y - r.y * F.x) / Fh : 0, Mh = Math.hypot(M.x, M.y);
+    const ouvre = Mz < -1e-6;
+    $('l1').innerHTML = `Moment par rapport à l'axe des gonds : M_axe = ${fr(Mz, 2)} N·m → ` + (Math.abs(Mz) < 1e-3 ? '<span class="alerte">aucun effet de rotation</span>' : ouvre ? '<span class="ok">la porte s\'ouvre</span>' : '<span class="alerte">la porte est plaquée contre le chambranle</span>');
+    $('l2').textContent = `Bras de levier (distance de l'axe à la droite d'action de la composante horizontale) : d = ${fr(dEff, 3)} m ; F⊥ utile = F cos β cos α = ${fmt3(Math.abs(F.length() * Math.cos(pS[4].value * deg) * Math.cos(pS[3].value * deg)))} N`;
+    $('l3').textContent = `Moment perpendiculaire à l'axe : |M⊥| = ${fmt3(Mh)} N·m, repris par les gonds (il ne fait pas tourner la porte)`;
+    $('l4').textContent = `Accélération angulaire au départ : M_axe / I = ${fmt3(Math.abs(Mz) / I_P)} rad/s², avec I = mL²/3 = ${fmt3(I_P)} kg·m²`;
+    $('hint1').textContent = `Seule la composante du moment le long de l'axe de rotation (M_axe = (r × F)·z) fait tourner la porte. Pousser près des gonds, tirer parallèlement à la porte (α = ±90°) ou verticalement (β = ±90°) ne sert presque à rien. La force suit la porte quand elle tourne.`;
+  }
+  initPlot();
+}
+function initPlot() {
+  S.t = 0; S.psi = 0; S.w = 0; S.hist = {t:[], a:[]};
+  scPoint.visible = P.mode === 'point'; scPorte.visible = P.mode === 'porte';
+  $('titreG2').textContent = P.mode === 'point' ? '|M| en fonction de l\'angle entre r et F' : 'Ouverture de la porte';
+  $('titre').innerHTML = P.mode === 'point' ? `<b>Moment par rapport à O</b> &nbsp;<span class="leg">(<i style="color:${COL.bleu}">r</i>, <i style="color:${COL.rose}">F</i>, <i style="color:${COL.jaune}">M = r × F</i>, <i style="color:${COL.vert}">d</i> bras de levier)</span>`
+    : `<b>Porte sur ses gonds</b> &nbsp;<span class="leg">(<i style="color:${COL.rose}">F</i>, <i style="color:${COL.jaune}">M_axe</i> fait tourner, <i style="color:#9aa3ad">M⊥</i> repris par les gonds)</span>`;
+  drawState();
+}
+function avancer(dt) {
+  const n = Math.max(1, Math.round(dt / 1e-3)), h = dt / n;
+  for (let i = 0; i < n; i++) {
+    const Mz = vecteurs().M.z;
+    S.w += (Mz - AMORT * S.w) / I_P * h; S.psi += S.w * h; S.t += h;
+    if (S.psi > 0) { S.psi = 0; S.w = Math.min(0, S.w); }                         // chambranle
+    if (S.psi < -PSI_MAX) { S.psi = -PSI_MAX; S.w = Math.max(0, -0.2 * S.w); }   // butée contre le mur
+  }
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+function drawState() {
+  const {r, F, M, O, A} = vecteurs(), vB = $('cbBras').checked, vD = $('cbDec').checked;
+  const nr = r.length(), nF = F.length();
+  // Décomposition de F : parallèle et perpendiculaire à r
+  const ur = nr > 1e-9 ? r.clone().normalize() : V3(1, 0, 0), Fpar = ur.clone().multiplyScalar(F.dot(ur)), Fper = F.clone().sub(Fpar);
+  // Pied de la perpendiculaire abaissée de O sur la droite d'action de F
+  const P0 = O.clone().add(r), uF = nF > 1e-9 ? F.clone().normalize() : V3(1, 0, 0), pied = P0.clone().sub(uF.clone().multiplyScalar(r.dot(uF)));
+  if (P.mode === 'point') {
+    flR.set(O, r); flF.set(P0, F.clone().multiplyScalar(K_F)); flM.set(O, M.clone().multiplyScalar(K_M));
+    ptA.position.copy(P0); labA.position.copy(P0).add(V3(0.05, 0.05, -0.1));
+    flFpar.set(P0, Fpar.clone().multiplyScalar(K_F), vD); flFper.set(P0, Fper.clone().multiplyScalar(K_F), vD);
+    // Parallélogramme construit sur r et F (F à l'échelle des forces), arc de rotation autour de M
+    const vP = $('cbPara').checked, Fs = F.clone().multiplyScalar(K_F), q = [O, r, r.clone().add(Fs), Fs];
+    paraGeo.attributes.position.array.set([...q[0].toArray(), ...q[1].toArray(), ...q[2].toArray(), ...q[0].toArray(), ...q[2].toArray(), ...q[3].toArray()]);
+    paraGeo.attributes.position.needsUpdate = true; paraBord.maj([...q, q[0]]);
+    const ok = vP && M.length() > 1e-3; para.visible = paraBord.visible = arcRot.visible = coneRot.visible = ok;
+    if (ok) {
+      const uM = M.clone().normalize(), u = ur.clone(), w = uM.clone().cross(u), ra = 0.28, pts = [];
+      for (let i = 0; i < 80; i++) { const a = 1.6 * Math.PI * i / 79; pts.push(u.clone().multiplyScalar(ra * Math.cos(a)).add(w.clone().multiplyScalar(ra * Math.sin(a))).add(uM.clone().multiplyScalar(0.12))); }
+      arcRot.maj(pts);
+      const a1 = 1.6 * Math.PI, tg = u.clone().multiplyScalar(-Math.sin(a1)).add(w.clone().multiplyScalar(Math.cos(a1)));
+      coneRot.position.copy(pts[79]); coneRot.quaternion.setFromUnitVectors(V3(0, 1, 0), tg);
+    }
+    action.visible = brasL.visible = labBras.visible = vB && nF > 1e-9;
+    action.maj([P0.clone().sub(uF.clone().multiplyScalar(3)), P0.clone().add(uF.clone().multiplyScalar(3))]);
+    brasL.maj([O, pied]); labBras.position.copy(pied).multiplyScalar(0.5).add(V3(0, 0, 0.08));
+    $('temps').textContent = `|r| = ${fr(nr, 2)} m  |  |F| = ${fr(nF, 1)} N  |  |M| = ${fr(M.length(), 2)} N·m  |  d = ${fr(O.distanceTo(pied), 3)} m`;
+  } else {
+    porte.rotation.z = S.psi;
+    ptAp.position.copy(A); flFp.set(A.clone().sub(F.clone().multiplyScalar(K_F)), F.clone().multiplyScalar(K_F));   // la pointe arrive en A : on pousse la porte
+    flMz.set(O, V3(0, 0, M.z * K_M)); flMh.set(O, V3(M.x * K_M, M.y * K_M, 0));
+    // Composante utile de F : horizontale et perpendiculaire au rayon (direction tangentielle autour de l'axe)
+    const rh = V3(r.x, r.y, 0), uT = V3(0, 0, 1).cross(rh).normalize(), Ft = uT.clone().multiplyScalar(F.dot(uT));
+    const vt = Ft.multiplyScalar(K_F), va = F.clone().sub(uT.clone().multiplyScalar(F.dot(uT))).multiplyScalar(K_F);
+    flFperP.set(A.clone().sub(vt), vt, vD); flFautre.set(A.clone().sub(va), va, vD);
+    // Bras de levier : distance de l'axe à la droite d'action de la composante horizontale de F
+    const Fh = V3(F.x, F.y, 0), ok = Fh.length() > 1e-9;
+    brasP.visible = labBrasP.visible = actionP.visible = vB && ok;
+    if (ok) { const u = Fh.normalize(), pd = A.clone().sub(u.clone().multiplyScalar(V3(r.x, r.y, 0).dot(u))); actionP.maj([A.clone().sub(u.clone().multiplyScalar(2)), A.clone().add(u.clone().multiplyScalar(2))]); brasP.maj([O, pd]); labBrasP.position.copy(O).add(pd).multiplyScalar(0.5).add(V3(0, 0, 0.08)); }
+    $('temps').textContent = `t = ${fr(S.t, 2)} s  |  ouverture = ${fr(-S.psi / deg, 1)}°  |  ω = ${fr(-S.w, 2)} rad/s  |  M_axe = ${fr(M.z, 2)} N·m`;
+    S.hist.t.push(S.t); S.hist.a.push(-S.psi / deg);
+    while (S.hist.t.length && S.hist.t[0] < S.t - T_FEN) { S.hist.t.shift(); S.hist.a.shift(); }
+  }
+  drawGraphes();
+}
+function barres(cv, titre, rows, unite, sousTitre) {
+  const [g, W, H] = fitCanvas(cv);
+  g.clearRect(0, 0, W, H);
+  g.font = '600 14px "Source Sans 3", sans-serif'; g.fillStyle = COL.ink; g.textAlign = 'left'; g.fillText(titre, 12, 22);
+  if (sousTitre) { g.font = '13px "Source Sans 3", sans-serif'; g.fillStyle = COL.mute; g.textAlign = 'right'; g.fillText(sousTitre, W - 12, 22); }
+  const mx = Math.max(1, ...rows.map(r => Math.abs(r.v))), st = [1, 2, 5, 10, 20, 50].find(s => s >= mx / 3) || 100, lim = Math.ceil(mx / st) * st;
+  const xl = 110, xr = W - 82, x0 = (xl + xr) / 2, X = v => x0 + v / lim * (xr - xl) / 2;
+  const top = 40, bot = H - 30, rh = (bot - top) / rows.length;
+  g.strokeStyle = COL.grid; g.lineWidth = 1; g.font = '13px "Source Sans 3", sans-serif'; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (let v = -lim; v <= lim + 1e-9; v += st) { g.beginPath(); g.moveTo(X(v), top - 4); g.lineTo(X(v), bot); g.stroke(); g.fillText(fr(v, 0), X(v), bot + 16); }
+  g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(x0, top - 4); g.lineTo(x0, bot); g.stroke();
+  rows.forEach((r, i) => {
+    const yc = top + (i + 0.5) * rh, hb = Math.min(20, rh * 0.6);
+    g.fillStyle = r.c; g.globalAlpha = 0.85; g.fillRect(Math.min(x0, X(r.v)), yc - hb / 2, Math.abs(X(r.v) - x0), hb); g.globalAlpha = 1;
+    g.fillStyle = COL.ink; g.textAlign = 'left'; g.fillText(r.nom, 10, yc + 4);
+    g.fillStyle = COL.jaune; g.fillText(`${fr(r.v, 2)} ${unite}`, xr + 6, yc + 4);
+  });
+}
+function drawGraphes() {
+  const {r, F, M} = vecteurs();
+  if (P.mode === 'point') {
+    barres($('cG1'), 'Composantes de M = r × F', [{nom:'M_x', v:M.x, c:COL.bleu}, {nom:'M_y', v:M.y, c:COL.rose}, {nom:'M_z', v:M.z, c:COL.vert}, {nom:'|M|', v:M.length(), c:COL.jaune}], 'N·m');
+    const nr = r.length(), nF = F.length(), th = nr * nF > 1e-9 ? Math.acos(Math.max(-1, Math.min(1, r.dot(F) / (nr * nF)))) / deg : 0;
+    const xs = Array.from({length:181}, (_, i) => i), ys = xs.map(a => nr * nF * Math.sin(a * deg)), ym = Math.max(5, Math.ceil(nr * nF / 5) * 5);
+    const p = plot2D($('cG2'), {xlim:[0, 180], ylim:[0, ym], xticks:[0, 30, 60, 90, 120, 150, 180], yticks:Array.from({length:6}, (_, i) => +(i * ym / 5).toFixed(1)).filter(v => Number.isInteger(v) || v * 10 % 1 === 0),
+      xlabel:'Angle θ entre r et F (°)', ylabel:'|M| (N·m)', series:[{x:xs, y:ys, color:COL.jaune, label:'r F sin θ'}], vlines:[{x:th}]});
+    p.g.fillStyle = COL.jaune; p.g.beginPath(); p.g.arc(p.X(th), p.Y(M.length()), 5, 0, 2 * Math.PI); p.g.fill();
+  } else {
+    barres($('cG1'), 'Moment par rapport à O (sur l\'axe, à la hauteur de A)', [{nom:'M_axe (M_z)', v:M.z, c:COL.jaune}, {nom:'M⊥ (gonds)', v:Math.hypot(M.x, M.y), c:'#9aa3ad'}], 'N·m');
+    const h = S.hist, t0 = Math.max(0, S.t - T_FEN), xt = Array.from({length:11}, (_, i) => Math.ceil(t0) + i).filter(t => t <= t0 + T_FEN);
+    plot2D($('cG2'), {xlim:[t0, t0 + T_FEN], ylim:[0, 110], xticks:xt, yticks:[0, 20, 40, 60, 80, 100], xlabel:'Temps t (s)', ylabel:'Ouverture (°)',
+      series:[{x:h.t.length ? h.t : [0], y:h.a.length ? h.a : [0], color:COL.bleu, label:'ouverture'}, {x:[t0, t0 + T_FEN], y:[100, 100], color:COL.rose, dash:[5, 4], label:'butée'}]});
+  }
+}
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+const stop = () => { S.running = false; bStart.classList.remove('on'); };
+bStart.addEventListener('click', () => { if (P.mode === 'porte' && S.psi <= -PSI_MAX + 1e-6) initPlot(); S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', stop);
+$('bInit').addEventListener('click', initPlot);
+$('bCam').addEventListener('click', recadrer);
+function recadrer() {
+  const [c, t] = P.mode === 'point' ? [[2.6, 1.9, 2.9], [0, 0.25, 0]] : [[3.3, 2.5, 1.9], [-0.4, 0.9, 0.45]];   // coordonnées three.js
+  V.camera.position.set(...c); if (V.controls) V.controls.target.set(...t); V.camera.lookAt(...t);
+}
+
+const ro = new ResizeObserver(() => { V.resize(); drawGraphes(); });
+for (const id of ['v3d', 'vG1', 'vG2']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) {
+    if (P.mode === 'porte') { avancer(dt); drawState(); }
+    else { let a = pS[3].value + 25 * dt; if (a > 180) a -= 360; pS[3].set(a); updateParametres(); }   // F tourne lentement autour de la verticale
+  }
+  V.render();
+  requestAnimationFrame(loop);
+}
+majCurseurs();
+updateParametres();
+recadrer();
+V.resize();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

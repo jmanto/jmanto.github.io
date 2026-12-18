@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ondes – Battements</title>
+<meta name="claude:search" content="Simulation interactive du phénomène de battement : superposition de deux ondes acoustiques de fréquences proches. On règle l'écart de fréquence autour d'une fréquence de référence, le rapport des amplitudes et le déphasage ; on voit la représentation de Fresnel, un zoom stroboscopique, le signal résultant avec son enveloppe et l'intensité, dont la période est la période de battement 1/|f₂ − f₁|. Le son peut être écouté en temps réel.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     SIMULATION WEB — Battements acoustiques. Construite à partir de Canevas-Simulation.html.
+     Pas de vue 3D ici (rien de spatial à montrer) : la ligne du haut est une rangée .multi
+     (diagramme de Fresnel + zoom stroboscopique), three.js n'est donc pas chargé.
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Règles propres à cette simulation ---------- */
+.chk{display:flex;align-items:center;gap:8px;margin:2px 0 12px;font-weight:600;cursor:pointer}
+.chk input{width:18px;height:18px;accent-color:var(--acc);margin:0}
+.etat{color:var(--mute);font-size:13px;margin:4px 0 0;min-height:1.2em}
+.calc sub{font-size:0.75em}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres ---------- -->
+  <aside class="box">
+    <h1>Battements</h1>
+    <div class="row"><label for="selF1">Fréquence de référence f₁</label>
+      <select id="selF1"><option value="55">55 Hz (la₁)</option><option value="110">110 Hz (la₂)</option><option value="220">220 Hz (la₃)</option><option value="440" selected>440 Hz (la₄, diapason)</option><option value="880">880 Hz (la₅)</option></select></div>
+    <div class="row">
+      <div class="lab"><label for="sDf">Écart Δf = f₂ − f₁</label><span class="val" id="vDf"></span></div>
+      <input type="range" id="sDf" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sR">Amplitude relative A₂/A₁</label><span class="val" id="vR"></span></div>
+      <input type="range" id="sR" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sPhi">Déphasage φ de l'onde 2</label><span class="val" id="vPhi"></span></div>
+      <input type="range" id="sPhi" min="0" max="200" step="1">
+    </div>
+    <div class="row"><label for="selV">Vitesse de l'animation</label>
+      <select id="selV"><option value="1" selected>Temps réel (avec le son)</option><option value="0.5">Ralenti ×1/2</option><option value="0.2">Ralenti ×1/5</option><option value="0.1">Ralenti ×1/10</option><option value="0.05">Ralenti ×1/20</option></select></div>
+    <label class="chk"><input type="checkbox" id="cMod" checked> Afficher le facteur cos(πΔf·t + φ/2)</label>
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <button id="bSon">Activer le son</button>
+    <p class="etat" id="etatSon"></p>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p><p id="l5"></p><p id="l6"></p><p id="l7"></p></div>
+    <p class="hint">p₁ = A₁ cos(2πf₁t) et p₂ = A₂ cos(2πf₂t + φ). L'enveloppe E(t) est la longueur du vecteur résultant dans la représentation de Fresnel. L'oreille perçoit l'intensité I ∝ E², qui passe par un maximum à chaque tour complet de A₂ par rapport à A₁, donc à la fréquence |Δf|. Le facteur cos(πΔf·t + φ/2), qui varie à Δf/2, ne coïncide avec l'enveloppe que si A₂ = A₁.</p>
+  </aside>
+  <!-- ---------- Zone des résultats : Fresnel + zoom, signal, intensité ---------- -->
+  <main class="box res" style="--rows:minmax(230px,1.25fr) minmax(170px,1.1fr) minmax(150px,1fr);--rows-m:auto 230px 210px">
+    <div class="multi" style="--cols:1fr 1.6fr">
+      <div class="fig" id="vF"><div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div><canvas id="cF"></canvas></div>
+      <div class="fig" id="vZ"><canvas id="cZ"></canvas></div>
+    </div>
+    <div class="fig" id="vG1"><canvas id="cG1"></canvas></div>
+    <div class="fig" id="vG2"><canvas id="cG2"></canvas></div>
+  </main>
+</div>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');
+const fr = (x, d) => x.toFixed(d).replace('.', ',');
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = s.width || 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - (opt.legendW || 150); g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke(); g.setLineDash([]);
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H, ml, mr, mt, mb};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et physique de la simulation
+// =====================================================================================
+// p₁(t) = A₁ cos(2πf₁t),  p₂(t) = A₂ cos(2πf₂t + φ),  avec A₁ = 1 (unité d'amplitude)
+// Enveloppe : E(t) = √(A₁² + A₂² + 2A₁A₂ cos θ(t)),  θ(t) = 2πΔf·t + φ  (angle de A₂ par rapport à A₁)
+// Intensité moyenne sur une période de la porteuse : I ∝ E²  →  I/I₁ = E²/A₁²
+const TFEN_LISTE = [[0.5, 0.1], [1, 0.1], [2, 0.2], [5, 0.5], [10, 1]];   // [fenêtre (s), pas des graduations (s)]
+const GAIN_SON = 0.1;                                                      // amplitude audio pour A₁ = 1
+const S = {t:0, running:false, son:false, vitesse:1, modul:true};
+
+const TWO_PI = 2 * Math.PI;
+const theta = t => TWO_PI * S.df * t + S.phi;
+const p1 = t => Math.cos(TWO_PI * S.f1 * t);
+const p2 = t => S.r * Math.cos(TWO_PI * S.f2 * t + S.phi);
+const enveloppe = t => Math.sqrt(Math.max(0, 1 + S.r * S.r + 2 * S.r * Math.cos(theta(t))));
+const modulation = t => (1 + S.r) * Math.cos(Math.PI * S.df * t + S.phi / 2);  // facteur lent de la formule « somme → produit »
+
+// =====================================================================================
+// [À ADAPTER] Son (Web Audio) : deux oscillateurs synchronisés avec l'horloge de l'animation
+// =====================================================================================
+const AU = {ctx:null, nodes:null, t0:0};
+function audioStop() {
+  if (!AU.nodes) return;
+  const {o1, o2, g} = AU.nodes, now = AU.ctx.currentTime;
+  g.gain.cancelScheduledValues(now); g.gain.setValueAtTime(g.gain.value, now); g.gain.linearRampToValueAtTime(0, now + 0.03);
+  o1.stop(now + 0.05); o2.stop(now + 0.05);
+  AU.nodes = null;
+}
+function audioStart() {
+  if (!AU.ctx) { const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return; AU.ctx = new AC(); }
+  if (AU.ctx.state === 'suspended') AU.ctx.resume();
+  audioStop();
+  const c = AU.ctx, when = c.currentTime + 0.04;
+  const osc = (f, A, ph) => {   // A cos(2πf·t' + ph), t' compté depuis « when »
+    const o = c.createOscillator(); o.frequency.value = f;
+    o.setPeriodicWave(c.createPeriodicWave(new Float32Array([0, Math.cos(ph)]), new Float32Array([0, -Math.sin(ph)]), {disableNormalization:true}));
+    const g = c.createGain(); g.gain.value = A; o.connect(g); return [o, g];
+  };
+  // On reprend à l'instant S.t : phases 2πf·S.t (et + φ pour l'onde 2)
+  const ph1 = TWO_PI * ((S.f1 * S.t) % 1), ph2 = TWO_PI * ((S.f2 * S.t) % 1) + S.phi;
+  const [o1, g1] = osc(S.f1, 1, ph1), [o2, g2] = osc(S.f2, S.r, ph2);
+  const g = c.createGain(); g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(GAIN_SON, when + 0.03);
+  g1.connect(g); g2.connect(g); g.connect(c.destination);
+  o1.start(when); o2.start(when);
+  AU.nodes = {o1, o2, g}; AU.t0 = when - S.t;
+}
+function syncAudio() {
+  if (S.running && S.son && S.vitesse === 1) audioStart(); else audioStop();
+  $('etatSon').textContent = S.son ? (S.vitesse !== 1 ? 'Son coupé en mode ralenti (temps réel uniquement).' : S.running ? 'Son en cours : le curseur suit ce que vous entendez.' : 'Le son démarre avec l\'animation.') : '';
+}
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+const signe = y => (y > 0.0001 ? '+' : y < -0.0001 ? '−' : '');
+const pDf = slider('sDf', 'vDf', [-10, 10], {init:2, format:y => `${signe(y)}${fr(Math.abs(y), 1)} Hz`, onChange:updateParametres});
+const pR = slider('sR', 'vR', [0, 2], {init:1, format:y => fr(y, 2), onChange:updateParametres});
+const pPhi = slider('sPhi', 'vPhi', [-180, 180], {init:0, format:y => `${y < -0.01 ? '−' : ''}${fr(Math.abs(y), 0)}°`, onChange:updateParametres});
+$('selF1').addEventListener('change', updateParametres);
+$('selV').addEventListener('change', e => { S.vitesse = +e.target.value; syncAudio(); });
+$('cMod').addEventListener('change', e => { S.modul = e.target.checked; drawGraphes(); });
+
+function updateParametres() {
+  S.f1 = +$('selF1').value; S.df = Math.round(pDf.value * 10) / 10; S.f2 = S.f1 + S.df; S.fm = (S.f1 + S.f2) / 2;
+  S.r = pR.value; S.phi = pPhi.value * Math.PI / 180;
+  const fb = Math.abs(S.df);
+  // Fenêtre du signal : environ 3 périodes de battement
+  const besoin = fb > 0 ? 3 / fb : 1;
+  [S.Tfen, S.pasT] = TFEN_LISTE.find(([T]) => T >= besoin - 1e-9) || TFEN_LISTE[TFEN_LISTE.length - 1];
+  S.ym = Math.max(1.25, (1 + S.r) * 1.15);
+  const Emin = Math.abs(1 - S.r), Emax = 1 + S.r;
+  $('l1').innerHTML = `f₂ = f₁ + Δf = ${fr(S.f2, 1)} Hz`;
+  $('l2').innerHTML = `Fréquence moyenne f<sub>m</sub> = (f₁ + f₂)/2 = ${fr(S.fm, 2)} Hz`;
+  $('l3').innerHTML = fb > 0 ? `Battements : f<sub>b</sub> = |f₂ − f₁| = ${fr(fb, 1)} Hz, T<sub>b</sub> = 1/f<sub>b</sub> = ${fmt3(1 / fb)} s`
+                             : `Battements : aucun (f₂ = f₁)`;
+  $('l4').innerHTML = `Enveloppe E : de |A₁ − A₂| = ${fr(Emin, 2)} à A₁ + A₂ = ${fr(Emax, 2)} (en A₁)`;
+  $('l5').innerHTML = `Intensité I/I₁ : de ${fr(Emin ** 2, 2)} à ${fr(Emax ** 2, 2)}, moyenne 1 + (A₂/A₁)² = ${fr(1 + S.r ** 2, 2)}`;
+  $('l6').innerHTML = `Contraste (I<sub>max</sub> − I<sub>min</sub>)/(I<sub>max</sub> + I<sub>min</sub>) = ${fr(2 * S.r / (1 + S.r ** 2), 2)}`;
+  $('l7').innerHTML = `Facteur cos(πΔf·t + φ/2) : fréquence |Δf|/2 = ${fr(fb / 2, 2)} Hz`;
+  initPlot();
+}
+function initPlot() {
+  S.t = 0;
+  $('titre').innerHTML = `<b>Représentation de Fresnel</b> (tournant à f₁)`;
+  syncAudio();
+  drawState();
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+function drawState() {
+  $('temps').textContent = `t = ${fr(S.t, 2)} s`;
+  drawGraphes();
+}
+
+const grad = (a, b, st) => { const out = []; for (let k = Math.ceil(a / st - 1e-9); k * st <= b + 1e-9; k++) out.push(Math.round(k * st * 1000) / 1000); return out; };
+const ygrad = ym => ym >= 2 ? grad(-Math.floor(ym), Math.floor(ym), 1) : [-1, -0.5, 0, 0.5, 1];
+function fenetre() { const t0 = Math.max(0, S.t - 0.8 * S.Tfen); return [t0, t0 + S.Tfen]; }
+
+function fleche(g, x0, y0, x1, y1, col, w = 2) {
+  const L = Math.hypot(x1 - x0, y1 - y0);
+  g.strokeStyle = g.fillStyle = col; g.lineWidth = w; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+  if (L < 5) return;
+  const ux = (x1 - x0) / L, uy = (y1 - y0) / L, h = Math.min(11, 0.4 * L), b = h * 0.45;
+  g.beginPath(); g.moveTo(x1, y1); g.lineTo(x1 - h * ux - b * uy, y1 - h * uy + b * ux); g.lineTo(x1 - h * ux + b * uy, y1 - h * uy - b * ux); g.closePath(); g.fill();
+}
+
+// --- Représentation de Fresnel dans le référentiel tournant à f₁ : A₁ fixe, A₂ tourne à Δf
+function drawFresnel() {
+  const [g, W, H] = fitCanvas($('cF'));
+  g.clearRect(0, 0, W, H);
+  const r = S.r, th = theta(S.t), E = enveloppe(S.t);
+  const m = 0.15 * (1 + r) + 0.08;
+  const xa = Math.min(0, 1 - r) - m, xb = 1 + r + m, yb = r + m;
+  const top = 28, bot = 40, side = 10;
+  const sc = Math.min((W - 2 * side) / (xb - xa), (H - top - bot) / (2 * yb));
+  const X = x => W / 2 + (x - (xa + xb) / 2) * sc, Y = y => top + (H - top - bot) / 2 - y * sc;
+  // Axe de référence (direction de A₁)
+  g.strokeStyle = 'rgba(255,255,255,.25)'; g.lineWidth = 1; g.beginPath(); g.moveTo(X(xa), Y(0)); g.lineTo(X(xb), Y(0)); g.stroke();
+  // Cercle de E minimal (centré à l'origine) et trajectoire de l'extrémité de A₂
+  g.setLineDash([3, 4]);
+  g.strokeStyle = 'rgba(255,213,79,.35)';
+  for (const R of [Math.abs(1 - r)]) if (R * sc > 2) { g.beginPath(); g.arc(X(0), Y(0), R * sc, 0, TWO_PI); g.stroke(); }
+  g.strokeStyle = 'rgba(244,143,177,.5)'; g.beginPath(); g.arc(X(1), Y(0), r * sc, 0, TWO_PI); g.stroke();
+  g.setLineDash([]);
+  // Arc de l'angle θ
+  const thm = Math.atan2(Math.sin(th), Math.cos(th));
+  if (r * sc > 14) {
+    const ra = Math.min(0.35 * r, 0.3) * sc;
+    g.strokeStyle = g.fillStyle = COL.jaune; g.lineWidth = 1.5; g.beginPath(); g.arc(X(1), Y(0), ra, 0, -thm, thm > 0); g.stroke();
+    g.font = '13px "Source Sans 3", sans-serif'; g.textAlign = 'center';
+    g.fillText('θ', X(1) + (ra + 9) * Math.cos(thm / 2), Y(0) - (ra + 9) * Math.sin(thm / 2) + 4);
+  }
+  // Vecteurs
+  const xt = 1 + r * Math.cos(th), yt = r * Math.sin(th);
+  fleche(g, X(0), Y(0), X(1), Y(0), COL.bleu, 2.5);
+  fleche(g, X(1), Y(0), X(xt), Y(yt), COL.rose, 2.5);
+  fleche(g, X(0), Y(0), X(xt), Y(yt), COL.vert, 3);
+  g.fillStyle = COL.ink; g.beginPath(); g.arc(X(0), Y(0), 3, 0, TWO_PI); g.fill();
+  // Étiquettes
+  g.font = '600 13px "Source Sans 3", sans-serif'; g.textAlign = 'center';
+  g.fillStyle = COL.bleu; g.fillText('A₁', X(0.5), Y(0) + 17);
+  if (r * sc > 12) { g.fillStyle = COL.rose; g.fillText('A₂', X(1 + 0.55 * r * Math.cos(th)) + 12 * Math.sin(th), Y(0.55 * r * Math.sin(th)) + 12 * Math.cos(th) + 4); }
+  if (E * sc > 12) { g.fillStyle = COL.vert; const nx = -yt / (E || 1), ny = xt / (E || 1); g.fillText('E', X(xt / 2) + 12 * nx, Y(yt / 2) - 12 * ny + 4); }
+  // Texte du bas
+  g.font = '13px "Source Sans 3", sans-serif'; g.textAlign = 'left'; g.fillStyle = COL.ink;
+  const deg = thm * 180 / Math.PI;
+  g.fillText(`θ = 2πΔf·t + φ = ${deg < -0.5 ? '−' : ''}${fr(Math.abs(deg), 0)}°`, 10, H - 24);
+  g.fillText(`E = ${fr(E, 2)} A₁    I/I₁ = E² = ${fr(E * E, 2)}`, 10, H - 7);
+}
+
+// --- Zoom stroboscopique : fenêtre de 4 périodes de p₁ calée sur un multiple de T₁ (p₁ paraît immobile)
+function drawZoom() {
+  const T1 = 1 / S.f1, tk = Math.floor(S.t / T1 + 1e-9) * T1, span = 4 * T1 * 1000;
+  const pas = [0.5, 1, 2, 5, 10, 20].find(p => span / p <= 10);
+  const N = 400, x = [], y1 = [], y2 = [], y = [], ep = [], en = [];
+  for (let i = 0; i < N; i++) {
+    const tau = i / (N - 1) * 4 * T1, t = tk + tau, a = p1(t), b = p2(t), E = enveloppe(t);
+    x.push(tau * 1000); y1.push(a); y2.push(b); y.push(a + b); ep.push(E); en.push(-E);
+  }
+  plot2D($('cZ'), {xlim:[0, span], ylim:[-S.ym, S.ym], xticks:grad(0, span, pas), yticks:ygrad(S.ym),
+    xlabel:'Temps t − tₖ (ms), tₖ multiple de T₁ = 1/f₁', ylabel:'Surpression p/A₁', legendW:118,
+    series:[{x, y:ep, color:COL.jaune, width:1, dash:[4, 4]}, {x, y:en, color:COL.jaune, width:1, dash:[4, 4]},
+      {x, y:y1, color:COL.bleu, width:1.5, label:'p₁'}, {x, y:y2, color:COL.rose, width:1.5, label:'p₂'},
+      {x, y, color:COL.vert, width:2.5, label:'p = p₁ + p₂'}]});
+}
+
+// --- Signal résultant et enveloppe sur ~3 périodes de battement
+function drawSignal() {
+  const cv = $('cG1'), [t0, t1] = fenetre();
+  const plotW = Math.max(50, cv.getBoundingClientRect().width - 66);
+  const bande = plotW / (S.fm * S.Tfen) < 6;        // porteuse non résolue : on dessine une bande pleine
+  const Ne = Math.round(plotW), te = [], ep = [], en = [], md = [];
+  for (let i = 0; i <= Ne; i++) { const t = t0 + i / Ne * S.Tfen, E = enveloppe(t); te.push(t); ep.push(E); en.push(-E); md.push(modulation(t)); }
+  const sx = [], sy = [];
+  if (!bande) {   // échantillons sur une grille fixe (pas de scintillement pendant le défilement)
+    const h = 1 / (Math.max(S.f1, S.f2) * 24);
+    for (let k = Math.floor(t0 / h); k * h <= t1 + h; k++) { const t = k * h; sx.push(t); sy.push(p1(t) + p2(t)); }
+  }
+  const series = [{x:sx, y:sy, color:COL.vert, label:'p = p₁ + p₂'},
+    {x:te, y:ep, color:COL.jaune, width:1.5, label:'Enveloppe ±E(t)'}, {x:te, y:en, color:COL.jaune, width:1.5}];
+  if (S.modul && S.df !== 0) series.push({x:te, y:md, color:COL.orange, width:3, dash:[9, 6], label:'(A₁+A₂)cos(πΔf·t+φ/2)'});
+  const P = plot2D(cv, {xlim:[t0, t1], ylim:[-S.ym, S.ym], xticks:grad(t0, t1, S.pasT), yticks:ygrad(S.ym),
+    xlabel:'Temps t (s)', ylabel:'Surpression p/A₁', legendW:190, series, vlines:[{x:S.t, color:COL.ink, dash:[]}]});
+  if (bande) {    // bande de la porteuse dessinée sous les courbes
+    const {g, X, Y, W, H, ml, mr, mt, mb} = P;
+    g.save(); g.globalCompositeOperation = 'destination-over';
+    g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+    g.fillStyle = 'rgba(129,199,132,.55)'; g.beginPath();
+    te.forEach((t, i) => i ? g.lineTo(X(t), Y(ep[i])) : g.moveTo(X(t), Y(ep[i])));
+    for (let i = te.length - 1; i >= 0; i--) g.lineTo(X(te[i]), Y(en[i]));
+    g.closePath(); g.fill(); g.restore();
+    g.font = '13px "Source Sans 3", sans-serif'; g.fillStyle = COL.mute; g.textAlign = 'left';
+    g.fillText(W > 600 ? `porteuse à ${fr(S.fm, 1)} Hz trop serrée pour être résolue : voir le zoom` : 'porteuse non résolue (voir le zoom)', ml + 8, H - mb - 8);
+  }
+}
+
+// --- Intensité I/I₁ = E² : période T_b = 1/|Δf|
+function drawIntensite() {
+  const cv = $('cG2'), [t0, t1] = fenetre();
+  const plotW = Math.max(50, cv.getBoundingClientRect().width - 66), N = Math.round(plotW);
+  const x = [], I = [], Imoy = 1 + S.r ** 2;
+  for (let i = 0; i <= N; i++) { const t = t0 + i / N * S.Tfen, E = enveloppe(t); x.push(t); I.push(E * E); }
+  const Imax = (1 + S.r) ** 2, ytop = Math.max(1.3, Imax * 1.18);
+  const pasY = ytop <= 2.5 ? 0.5 : ytop <= 6 ? 1 : 2;
+  // Maxima d'intensité : θ = 2πk  →  t = (k − φ/2π)/Δf
+  const vl = [], maxima = [];
+  if (S.df !== 0 && S.r > 0) {
+    const Tb = 1 / Math.abs(S.df), toff = -S.phi / (TWO_PI * S.df);
+    for (let m = Math.ceil((t0 - toff) / Tb - 1e-9); toff + m * Tb <= t1 + 1e-9; m++) { maxima.push(toff + m * Tb); vl.push({x:toff + m * Tb}); }
+  }
+  vl.push({x:S.t, color:COL.ink, dash:[]});
+  const P = plot2D(cv, {xlim:[t0, t1], ylim:[0, ytop], xticks:grad(t0, t1, S.pasT), yticks:grad(0, ytop, pasY),
+    xlabel:'Temps t (s)', ylabel:'Intensité I/I₁', legendW:190, zero:false,
+    series:[{x:[t0, t1], y:[Imoy, Imoy], color:COL.mute, width:1.5, dash:[3, 4], label:'I₁ + I₂ (sans interférence)'},
+            {x, y:I, color:COL.orange, label:'I ∝ E² (perçue)'}], vlines:vl});
+  // Repère de la période de battement entre deux maxima successifs
+  if (maxima.length >= 2) {
+    const {g, X, Y} = P, xa = X(maxima[0]), xb = X(maxima[1]);
+    if (xb - xa > 46) {
+      const yy = Y(Imax) - 10 > 26 ? Y(Imax) - 10 : Y(Imax) + 14;
+      g.strokeStyle = g.fillStyle = COL.jaune; g.lineWidth = 1.2;
+      g.beginPath(); g.moveTo(xa, yy); g.lineTo(xb, yy); g.stroke();
+      for (const [xp, s] of [[xa, 1], [xb, -1]]) { g.beginPath(); g.moveTo(xp, yy); g.lineTo(xp + 7 * s, yy - 4); g.lineTo(xp + 7 * s, yy + 4); g.fill(); }
+      g.font = '600 13px "Source Sans 3", sans-serif'; g.textAlign = 'center';
+      g.fillText(`T_b = ${fmt3(1 / Math.abs(S.df))} s`, (xa + xb) / 2, yy - 5);
+    }
+  }
+}
+
+function drawGraphes() { drawFresnel(); drawZoom(); drawSignal(); drawIntensite(); }
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart'), bSon = $('bSon');
+bStart.addEventListener('click', () => { S.running = true; bStart.classList.add('on'); syncAudio(); });
+$('bStop').addEventListener('click', () => { S.running = false; bStart.classList.remove('on'); syncAudio(); });
+$('bInit').addEventListener('click', initPlot);
+bSon.addEventListener('click', () => {
+  S.son = !S.son; bSon.classList.toggle('on', S.son); bSon.textContent = S.son ? 'Couper le son' : 'Activer le son';
+  if (S.son && !AU.ctx) { const AC = window.AudioContext || window.webkitAudioContext; if (AC) AU.ctx = new AC(); }
+  syncAudio();
+});
+
+const ro = new ResizeObserver(() => drawGraphes());
+for (const id of ['vF', 'vZ', 'vG1', 'vG2']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) {
+    if (AU.nodes) { const ta = AU.ctx.currentTime - AU.t0; if (ta > S.t) S.t = ta; }  // horloge audio = horloge de l'animation
+    else S.t += dt * S.vitesse;
+    drawState();
+  }
+  requestAnimationFrame(loop);
+}
+updateParametres();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

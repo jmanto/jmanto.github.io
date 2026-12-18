@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Oscillations – Pendule double</title>
+<meta name="claude:search" content="Simulation de deux pendules doubles lancés avec des angles initiaux presque identiques, pour montrer la sensibilité aux conditions initiales (chaos). Vue 2D avec traces, comparaison des angles des deux pendules et écart en échelle logarithmique au cours du temps. Transcription de Oscillations-PenduleDouble.pyw.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     OSCILLATIONS – PENDULE DOUBLE — Jean-Marie Antonietti, 2026
+     Version web de Oscillations-PenduleDouble.pyw, construite sur Canevas-Simulation.html.
+     Pas de scène 3D : les pendules sont dessinés en 2D (canvas), comme dans la version Python.
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+/* Rangée de plusieurs figures côte à côte : colonnes réglées par --cols ; .col empile des figures dans une colonne */
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+/* Notation vectorielle : flèche dessinée au-dessus de la lettre (le caractère combinant U+20D7 s'affiche mal selon les polices) */
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Règles propres à cette simulation ---------- */
+.leg{display:inline-flex;gap:12px;flex-wrap:wrap}
+.leg i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+@media(max-width:900px){.multi #vSys{min-height:380px}}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres ---------- -->
+  <aside class="box">
+    <h1>Pendule double</h1>
+    <div class="row">
+      <label for="selCI">Conditions initiales</label>
+      <select id="selCI">
+        <option value="grand" selected>Grandes amplitudes (77°, 135°)</option>
+        <option value="petit">Petites amplitudes (10°, 15°)</option>
+      </select>
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sD">Écart initial δ sur θ₂</label><span class="val" id="vD"></span></div>
+      <input type="range" id="sD" min="0" max="200" step="1">
+    </div>
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <h2>Grandeurs calculées (L₁ = L₂ = 1 m, m₁ = m₂ = 1 kg)</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p></div>
+    <p class="hint">Le pendule vert part avec θ₂ augmenté de δ. Aux grandes amplitudes, l'écart croît exponentiellement (droite sur l'échelle logarithmique) : diviser δ par 10 ne retarde la divergence que de quelques secondes. Aux petites amplitudes, le mouvement est régulier et l'écart reste petit.</p>
+  </aside>
+  <!-- ---------- Zone des résultats : pendules et angles comparés ; écart (log) ---------- -->
+  <main class="box res" style="--rows:minmax(360px,1.9fr) minmax(180px,1fr);--rows-m:auto 220px">
+    <div class="multi" style="--cols:1.25fr 1fr">
+      <div class="fig" id="vSys"><canvas id="cSys"></canvas><div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+      <div class="col">
+        <div class="fig" id="vA1"><canvas id="cA1"></canvas></div>
+        <div class="fig" id="vA2"><canvas id="cA2"></canvas></div>
+      </div>
+    </div>
+    <div class="fig" id="vDiv"><canvas id="cD"></canvas></div>
+  </main>
+</div>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');          // équivalent de :.3g, virgule décimale
+const fr = (x, d) => x.toFixed(d).replace('.', ',');                            // nombre fixe de décimales
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);                     // slider → valeur (linéaire)
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+
+// Slider : relie un <input range>, son label de valeur et une grandeur physique
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+// Canvas 2D net quelle que soit la densité de l'écran
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+// Graphique 2D standard (équivalent d'un axe matplotlib avec le style apps.mplstyle)
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke();
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et physique (repris de Oscillations-PenduleDouble.pyw)
+// =====================================================================================
+const G_TERRE = 9.81, L1 = 1, L2 = 1, M1 = 1, M2 = 1;   // self.L1, self.L2, self.m1, self.m2
+const H_INT = 5e-4;                    // s, pas d'intégration (Runge-Kutta 4)
+const T_FEN = 30;                      // s, fenêtre du graphique de l'écart
+const T_TRACE = 2.5;                   // s, durée des traces des masses inférieures
+const N_NUAGE = 160;                   // points affichés dans les graphiques θ (pendule 1) / θ (pendule 2)
+const DEG = Math.PI / 180;
+const CI = {grand:[3 * Math.PI / 7, 3 * Math.PI / 4], petit:[10 * DEG, 15 * DEG]};
+const P1 = {barre:'#e8eaed', m1:'#448aff', m2:COL.bleu}, P2 = {barre:'#8a94a0', m1:COL.vert, m2:'#c5e1a5'};   // cs.bleufoncé/bleu, cs.vert/vertclair
+const S = {t:0, y:null, yp:null, running:false, hist:{t:[], d:[]}, nuage:[], traces:[[], []], tDiv:null};
+
+// Équations du mouvement (self.fun) : y = [θ1, ω1, θ2, ω2]
+function fun([th1, z1, th2, z2]) {
+  const c = Math.cos(th1 - th2), s = Math.sin(th1 - th2), den = M1 + M2 * s * s;
+  return [z1,
+    (M2 * G_TERRE * Math.sin(th2) * c - M2 * s * (L1 * z1 * z1 * c + L2 * z2 * z2) - (M1 + M2) * G_TERRE * Math.sin(th1)) / L1 / den,
+    z2,
+    ((M1 + M2) * (L1 * z1 * z1 * s - G_TERRE * Math.sin(th2) + G_TERRE * Math.sin(th1) * c) + M2 * L2 * z2 * z2 * s * c) / L2 / den];
+}
+function rk4(y, h) {
+  const add = (a, b, c) => a.map((v, i) => v + c * b[i]);
+  const k1 = fun(y), k2 = fun(add(y, k1, h / 2)), k3 = fun(add(y, k2, h / 2)), k4 = fun(add(y, k3, h));
+  return y.map((v, i) => v + h / 6 * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]));
+}
+function avance(dt) {
+  const n = Math.max(1, Math.ceil(dt / H_INT)), h = dt / n;
+  for (let i = 0; i < n; i++) { S.y = rk4(S.y, h); S.yp = rk4(S.yp, h); }
+  S.t += dt;
+}
+const cartesien = ([th1, , th2]) => { const x1 = L1 * Math.sin(th1), y1 = -L1 * Math.cos(th1); return [x1, y1, x1 + L2 * Math.sin(th2), y1 - L2 * Math.cos(th2)]; };
+function energie([th1, z1, th2, z2]) {
+  const v1 = L1 * z1, v2x = L1 * z1 * Math.cos(th1) + L2 * z2 * Math.cos(th2), v2y = L1 * z1 * Math.sin(th1) + L2 * z2 * Math.sin(th2);
+  const [, y1, , y2] = cartesien([th1, 0, th2]);
+  return 0.5 * M1 * v1 * v1 + 0.5 * M2 * (v2x * v2x + v2y * v2y) + G_TERRE * (M1 * y1 + M2 * y2);
+}
+const ecartAngle = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+// Écart entre les deux pendules dans l'espace des angles : d = √(Δθ1² + Δθ2²)
+const ecart = () => Math.hypot(ecartAngle(S.y[0], S.yp[0]), ecartAngle(S.y[2], S.yp[2]));
+const SUP = s => s.replace(/-/g, '⁻').replace(/\d/g, d => '⁰¹²³⁴⁵⁶⁷⁸⁹'[d]);
+const sci = x => { const [m, e] = x.toExponential(0).split('e'); return `${m}·10${SUP(String(+e))}`; };
+const mod360 = a => (((a / DEG) + 180) % 360 + 360) % 360 - 180;   // angle ramené dans [−180°, 180°[ (θ = 0 : vers le bas)
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+const pD = slider('sD', 'vD', [1e-6, 1], {log:true, init:1e-3, format:y => `${y >= 0.01 ? fr(y, 2) : sci(y)}°`, onChange:updateParametres});
+$('selCI').addEventListener('change', updateParametres);
+
+function updateParametres() { initPlot(); }
+
+function initPlot() {
+  const [a, b] = CI[$('selCI').value], d = pD.value * DEG;
+  S.t = 0; S.y = [a, 0, b, 0]; S.yp = [a, 0, b + d, 0];
+  S.hist = {t:[], d:[]}; S.nuage = []; S.traces = [[], []]; S.tDiv = null; S.E0 = energie(S.y);
+  $('l1').textContent = `Énergie mécanique : E = ${fmt3(S.E0)} J (zéro au point de suspension)`;
+  $('l2').textContent = `Écart initial : d₀ = ${fmt3(d)} rad`;
+  $('l3').textContent = `Divergence (d > 0,1 rad) : pas encore atteinte`;
+  $('titre').innerHTML = `<span class="leg"><span><i style="background:${P1.m2}"></i><b>Pendule 1</b></span><span><i style="background:${P2.m2}"></i><b>Pendule 2</b> (θ₂ + δ)</span></span>`;
+  drawState();
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+function drawState() {
+  const d = ecart();
+  S.hist.t.push(S.t); S.hist.d.push(Math.log10(Math.max(d, 1e-12)));
+  while (S.hist.t.length && S.hist.t[0] < S.t - T_FEN) { S.hist.t.shift(); S.hist.d.shift(); }
+  S.nuage.push([mod360(S.y[0]), mod360(S.yp[0]), mod360(S.y[2]), mod360(S.yp[2])]); if (S.nuage.length > N_NUAGE) S.nuage.shift();
+  [S.y, S.yp].forEach((y, i) => { const c = cartesien(y); S.traces[i].push([S.t, c[2], c[3]]); while (S.traces[i][0][0] < S.t - T_TRACE) S.traces[i].shift(); });
+  if (S.tDiv === null && d > 0.1) { S.tDiv = S.t; $('l3').textContent = `Divergence (d > 0,1 rad) : t = ${fr(S.t, 2)} s`; }
+  $('temps').textContent = `t = ${fr(S.t, 2)} s  |  ΔE/E = ${sci(Math.abs((energie(S.y) - S.E0) / S.E0) || 1e-16)}`;
+  drawSysteme(); drawGraphes();
+}
+
+function drawSysteme() {
+  const [g, W, H] = fitCanvas($('cSys'));
+  const R = L1 + L2 + 0.1, mt = 40, ech = Math.min(W, H - mt - 6) / (2 * R), ox = W / 2, oy = mt + (H - mt) / 2;
+  const X = x => ox + x * ech, Y = y => oy - y * ech;
+  g.clearRect(0, 0, W, H);
+  g.setLineDash([3, 5]); g.strokeStyle = 'rgba(255,255,255,.12)'; g.lineWidth = 1; g.beginPath(); g.arc(ox, oy, (L1 + L2) * ech, 0, 2 * Math.PI); g.stroke(); g.setLineDash([]);
+  // Traces des masses inférieures (estompées avec l'âge)
+  [P1, P2].forEach((P, i) => {
+    const tr = S.traces[i]; g.strokeStyle = P.m2; g.lineWidth = 2;
+    for (let k = 1; k < tr.length; k++) { g.globalAlpha = 0.6 * (1 - (S.t - tr[k][0]) / T_TRACE); g.beginPath(); g.moveTo(X(tr[k - 1][1]), Y(tr[k - 1][2])); g.lineTo(X(tr[k][1]), Y(tr[k][2])); g.stroke(); }
+    g.globalAlpha = 1;
+  });
+  const r = 0.07 * ech;
+  [[S.yp, P2], [S.y, P1]].forEach(([y, P]) => {
+    const [x1, y1, x2, y2] = cartesien(y);
+    g.strokeStyle = P.barre; g.lineWidth = 3; g.lineJoin = 'round'; g.beginPath(); g.moveTo(X(0), Y(0)); g.lineTo(X(x1), Y(y1)); g.lineTo(X(x2), Y(y2)); g.stroke();
+    g.fillStyle = P.m1; g.beginPath(); g.arc(X(x1), Y(y1), r, 0, 2 * Math.PI); g.fill();
+    g.fillStyle = P.m2; g.beginPath(); g.arc(X(x2), Y(y2), r, 0, 2 * Math.PI); g.fill();
+  });
+  g.fillStyle = '#fff'; g.beginPath(); g.arc(X(0), Y(0), 4, 0, 2 * Math.PI); g.fill();
+}
+
+function nuage(cv, i, nom) {   // θ (pendule 1) en abscisse, θ (pendule 2) en ordonnée, angles ramenés dans [−180°, 180°[
+  const P = plot2D(cv, {xlim:[-180, 180], ylim:[-180, 180], xticks:[-180, -90, 0, 90, 180], yticks:[-180, -90, 0, 90, 180], xlabel:`${nom} du pendule 1 (°)`, ylabel:`${nom} pendule 2 (°)`, zero:false,
+    series:[{x:[-180, 180], y:[-180, 180], color:'rgba(255,255,255,.4)', dash:[3, 4]}]});
+  const {g, X, Y} = P, n = S.nuage.length;
+  S.nuage.forEach((p, k) => { g.globalAlpha = 0.15 + 0.85 * (k + 1) / n; g.fillStyle = k === n - 1 ? COL.jaune : COL.bleu; g.beginPath(); g.arc(X(p[i]), Y(p[i + 1]), k === n - 1 ? 4.5 : 2.5, 0, 2 * Math.PI); g.fill(); });
+  g.globalAlpha = 1;
+}
+function drawGraphes() {
+  nuage($('cA1'), 0, 'θ₁'); nuage($('cA2'), 2, 'θ₂');
+  // Écart en échelle logarithmique : log10(d) tracé linéairement, graduations en puissances de 10
+  const t0 = Math.max(0, S.t - T_FEN), xt = []; for (let t = Math.ceil(t0 / 2) * 2; t <= t0 + T_FEN; t += 2) xt.push(t);
+  const P = plot2D($('cD'), {xlim:[t0, t0 + T_FEN], ylim:[-9, 1], xticks:xt, yticks:[], xlabel:'Temps t (s)', ylabel:'Écart d (rad)', zero:false,
+    series:[{x:S.hist.t, y:S.hist.d, color:COL.rose, label:'Écart entre les pendules'}], vlines:S.tDiv !== null ? [{x:S.tDiv}] : []});
+  const {g, X, Y} = P; g.font = '13px "Source Sans 3", sans-serif'; g.textAlign = 'right';
+  for (let e = -8; e <= 0; e += 2) {
+    g.strokeStyle = 'rgba(58,65,75,.8)'; g.beginPath(); g.moveTo(X(t0), Y(e)); g.lineTo(X(t0 + T_FEN), Y(e)); g.stroke();
+    g.fillStyle = COL.mute; g.fillText(e === 0 ? '1' : `10${SUP(String(e))}`, 46, Y(e) + 4);
+  }
+}
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+bStart.addEventListener('click', () => { S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', () => { S.running = false; bStart.classList.remove('on'); });
+$('bInit').addEventListener('click', initPlot);
+
+const ro = new ResizeObserver(() => { drawSysteme(); drawGraphes(); });
+for (const id of ['vSys', 'vA1', 'vA2', 'vDiv']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) { avance(dt); drawState(); }
+  requestAnimationFrame(loop);
+}
+updateParametres();
+requestAnimationFrame(loop);
+document.fonts && document.fonts.ready.then(() => { drawSysteme(); drawGraphes(); });
+}
+</script>
+</body>
+</html>

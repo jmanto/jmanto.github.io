@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Optique – Fibre optique</title>
+<meta name="claude:search" content="Simulation three.js du principe de la fibre optique : structure (cœur, gaine, gaine de protection), réflexion totale interne, angle critique, ouverture numérique et cône d'acceptance en 3D. L'angle d'injection, l'orientation du plan d'incidence et les indices sont réglables ; la puissance perdue par réflexion partielle (Fresnel) est montrée.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     SIMULATION WEB (three.js) — Principe de la fibre optique
+     Construit à partir de claude/Canevas-Simulation.html. Seules les sections [À ADAPTER] diffèrent.
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}}
+/* ---------- [À ADAPTER] Styles propres à cette simulation ---------- */
+.chk{display:flex;align-items:center;gap:8px;margin:2px 0 8px;font-weight:600;cursor:pointer}
+.chk input{width:18px;height:18px;accent-color:var(--acc);margin:0}
+.ok{color:var(--vert)} .ko{color:var(--rose)}
+.lbl3d{position:absolute;font-size:13px;color:var(--ink);background:rgba(23,26,30,.72);padding:1px 6px;border-radius:4px;pointer-events:none;white-space:nowrap;z-index:1;transform:translate(8px,-50%)}
+.lbl3d.g{color:var(--vert)}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres (même ordre que dans les apps PyQt) ---------- -->
+  <aside class="box">
+    <h1>Principe de la fibre optique</h1>
+    <div class="row">
+      <label for="selMilieu">Milieu extérieur</label>
+      <select id="selMilieu"></select>
+    </div>
+    <div class="row">
+      <label for="selFibre">Fibre</label>
+      <select id="selFibre"></select>
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sTh">Angle d'injection θ₀</label><span class="val" id="vTh"></span></div>
+      <input type="range" id="sTh" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sPsi">Orientation du plan d'incidence ψ</label><span class="val" id="vPsi"></span></div>
+      <input type="range" id="sPsi" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sN1">Indice du cœur n₁</label><span class="val" id="vN1"></span></div>
+      <input type="range" id="sN1" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sN2">Indice de la gaine n₂</label><span class="val" id="vN2"></span></div>
+      <input type="range" id="sN2" min="0" max="200" step="1">
+    </div>
+    <label class="chk"><input type="checkbox" id="cCone" checked> Cône d'acceptance</label>
+    <label class="chk"><input type="checkbox" id="cGP" checked> Gaine de protection</label>
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <button id="bCam">Vue initiale de la caméra</button>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p><p id="l5"></p><p id="l6"></p></div>
+    <p class="hint">Démarrer envoie une impulsion lumineuse dans la fibre. Les dimensions ne sont pas à l'échelle (cœur réel : 9 à 1000 µm). La lumière qui traverse la gaine est absorbée par la gaine de protection.</p>
+    <p class="hint">Vue 3D : glisser pour tourner, molette pour zoomer, clic droit pour déplacer.</p>
+  </aside>
+  <!-- ---------- [COMMUN] Zone des résultats : vue 3D, graphique, bandeau ---------- -->
+  <main class="box res" style="--rows: minmax(300px,3fr) minmax(190px,1.6fr) 92px; --rows-m: 300px 230px 92px">
+    <div class="fig" id="v3d"><div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+    <div class="fig" id="vG1"><div class="cap"><span id="titre2"></span></div><canvas id="cG1"></canvas></div>
+    <div class="fig" id="vG2"><canvas id="cG2"></canvas></div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');          // équivalent de :.3g, virgule décimale
+const fr = (x, d) => x.toFixed(d).replace('.', ',');                            // nombre fixe de décimales
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);                     // slider → valeur (linéaire)
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1; // Aléatoire reproductible (équivalent de np.random.default_rng(1))
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+// Slider : relie un <input range>, son label de valeur et une grandeur physique
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+// Canvas 2D net quelle que soit la densité de l'écran
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+// Graphique 2D standard (équivalent d'un axe matplotlib avec le style apps.mplstyle)
+// opt = {xlim, ylim, xticks, yticks, xlabel, ylabel, series:[{x, y, color, label, dash}], vlines:[{x, color, dash}], zero:true}
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke();
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+// Scène three.js standard : fond, caméra, lumières, contrôle orbital, redimensionnement
+function scene3D(container, {cam, target, fov = 34, fovNarrow = 58}) {
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0x171a1e);
+  container.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(fov, 2, 0.1, 100);
+  const C0 = new THREE.Vector3(...cam), T0 = new THREE.Vector3(...target);
+  camera.position.copy(C0); camera.lookAt(T0);
+  let controls = null;
+  if (THREE.OrbitControls) { controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.copy(T0); controls.enableDamping = true; }
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(-2, 4, 5); scene.add(dl);
+  const resize = () => { const w = container.clientWidth, h = container.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.fov = w / h < 1.4 ? fovNarrow : fov; camera.updateProjectionMatrix(); };
+  const reset = () => { camera.position.copy(C0); if (controls) controls.target.copy(T0); camera.lookAt(T0); };
+  return {renderer, scene, camera, controls, resize, reset, render(){ if (controls) controls.update(); renderer.render(scene, camera); }};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et physique de la simulation
+// =====================================================================================
+const DEG = Math.PI / 180;
+// Géométrie schématique (unités arbitraires, pas à l'échelle)
+const LF = 8;        // longueur du tronçon de fibre
+const RA = 0.5;      // rayon du cœur
+const RB = 0.8;      // rayon extérieur de la gaine
+const RC = 1.05;     // rayon extérieur de la gaine de protection
+const XGP = 1.6;     // la gaine de protection est retirée (fibre dénudée) entre 0 et XGP
+const D_IN = 2.8;    // longueur du rayon incident dessiné
+const D_OUT = 1.6;   // longueur du rayon émergent dessiné
+const V0 = 4;        // « vitesse de la lumière dans le vide » de l'animation (unités/s)
+const MILIEUX = {'Air': 1.000, 'Eau': 1.333};
+const FIBRES = {'Didactique (contraste élevé)': [1.50, 1.40], 'Silice (ON ≈ 0,22)': [1.462, 1.446], 'Plastique PMMA (ON ≈ 0,51)': [1.492, 1.402]};
+const PERSO = 'Personnalisée';
+const S = {t:0, running:false, segs:[], Tcycle:1};
+
+// Coefficient de réflexion en énergie (Fresnel, lumière non polarisée), incidence phi depuis le milieu na vers nb
+function fresnelR(na, nb, phi) {
+  const s = na * Math.sin(phi) / nb;
+  if (s >= 1) return 1;                        // réflexion totale interne
+  const ci = Math.cos(phi), ct = Math.sqrt(1 - s * s);
+  const rs = (na * ci - nb * ct) / (na * ci + nb * ct), rp = (nb * ci - na * ct) / (nb * ci + na * ct);
+  return (rs * rs + rp * rp) / 2;
+}
+
+// Tracé du rayon méridien dans le plan d'incidence : coordonnées (x axial, r radial signé)
+function calculRayons() {
+  const {n0, n1, n2, th0, th1, phi, R} = S, segs = [];
+  let t = 0;
+  const add = (x0, r0, x1, r1, I, kind, n, tStart) => {
+    const len = Math.hypot(x1 - x0, r1 - r0), s = {x0, r0, x1, r1, I, kind, n, len, t0:tStart, t1:tStart + len * n / V0};
+    segs.push(s); return s;
+  };
+  t = add(-D_IN * Math.cos(th0), -D_IN * Math.sin(th0), 0, 0, 1, 'in', n0, 0).t1;
+  let x = 0, r = 0, I = 1, sr = 1, nRefl = 0;
+  if (th1 < 1e-6) {
+    t = add(0, 0, LF, 0, 1, 'guide', n1, t).t1;
+    add(LF, 0, LF + D_OUT, 0, 1, 'out', n0, t);
+  } else {
+    const tn = Math.tan(th1);
+    while (nRefl < 200) {
+      const dx = (RA - sr * r) / tn;
+      if (x + dx >= LF) {
+        const rn = r + sr * tn * (LF - x);
+        t = add(x, r, LF, rn, I, 'guide', n1, t).t1;
+        add(LF, rn, LF + D_OUT * Math.cos(th0), rn + sr * D_OUT * Math.sin(th0), I, 'out', n0, t);
+        break;
+      }
+      t = add(x, r, x + dx, sr * RA, I, 'guide', n1, t).t1;
+      x += dx; r = sr * RA; nRefl++;
+      const Ifuite = I * (1 - R);
+      if (Ifuite > 0.002) {   // rayon réfracté dans la gaine, puis absorbé par la gaine de protection
+        const phi2 = Math.asin(Math.min(1, n1 * Math.sin(phi) / n2));
+        let len = (RB - RA) / Math.max(Math.cos(phi2), 0.05);
+        len = Math.min(len, (LF - x) / Math.max(Math.sin(phi2), 1e-6));
+        add(x, r, x + len * Math.sin(phi2), r + sr * len * Math.cos(phi2), Ifuite, 'fuite', n2, t);
+      }
+      I *= R; sr = -sr;
+    }
+  }
+  S.segs = segs; S.nRefl = nRefl; S.Iout = I;
+  S.Tcycle = Math.max(...segs.map(s => s.t1)) + 0.6;
+}
+
+// =====================================================================================
+// [À ADAPTER] Scène 3D
+// =====================================================================================
+const V = scene3D($('v3d'), {cam:[0.2, 4.4, 13.2], target:[2.6, -0.3, 0]});
+const matT = (color, opacity) => new THREE.MeshStandardMaterial({color, transparent:true, opacity, side:THREE.DoubleSide, depthWrite:false, roughness:0.4});
+const axeX = geo => { geo.rotateZ(-Math.PI / 2); return geo; };   // cylindre three.js (axe y) → axe x
+
+// Cœur, gaine et gaine de protection (coupée sur la moitié avant)
+const coeur = new THREE.Mesh(axeX(new THREE.CylinderGeometry(RA, RA, LF, 64, 1, true)), matT(0x64b5f6, 0.20));
+coeur.position.x = LF / 2; coeur.renderOrder = 2; V.scene.add(coeur);
+const gaine = new THREE.Mesh(axeX(new THREE.CylinderGeometry(RB, RB, LF, 64, 1, true)), matT(0xb0bec5, 0.13));
+gaine.position.x = LF / 2; gaine.renderOrder = 3; V.scene.add(gaine);
+const grpGP = new THREE.Group(); V.scene.add(grpGP);
+const matGP = new THREE.MeshStandardMaterial({color:0xa1887f, roughness:0.85, side:THREE.DoubleSide});
+const gp = new THREE.Mesh(axeX(new THREE.CylinderGeometry(RC, RC, LF - XGP, 64, 1, true, Math.PI / 2, Math.PI)), matGP);
+gp.position.x = (XGP + LF) / 2; grpGP.add(gp);
+for (const xf of [XGP, LF]) {   // faces annulaires de la gaine de protection (demi-anneaux)
+  const f = new THREE.Mesh(new THREE.RingGeometry(RB, RC, 48, 1, -Math.PI / 2, Math.PI), matGP);
+  f.rotation.y = Math.PI / 2; f.position.x = xf; grpGP.add(f);
+}
+for (const xf of [0, LF]) {    // faces d'entrée et de sortie : disque du cœur, anneau de la gaine, contours
+  const dc = new THREE.Mesh(new THREE.CircleGeometry(RA, 64), matT(0x64b5f6, 0.30)); dc.rotation.y = Math.PI / 2; dc.position.x = xf; V.scene.add(dc);
+  const dg = new THREE.Mesh(new THREE.RingGeometry(RA, RB, 64), matT(0xb0bec5, 0.22)); dg.rotation.y = Math.PI / 2; dg.position.x = xf; V.scene.add(dg);
+  for (const [rr, c] of [[RA, 0x64b5f6], [RB, 0xb0bec5]]) {
+    const pts = []; for (let i = 0; i <= 64; i++) { const a = 2 * Math.PI * i / 64; pts.push(new THREE.Vector3(xf, rr * Math.cos(a), rr * Math.sin(a))); }
+    V.scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({color:c})));
+  }
+}
+// Axe de la fibre (tirets)
+const axe = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-3.2, 0, 0), new THREE.Vector3(LF + 2, 0, 0)]),
+  new THREE.LineDashedMaterial({color:0x9aa3ad, dashSize:0.15, gapSize:0.12, transparent:true, opacity:0.6}));
+axe.computeLineDistances(); V.scene.add(axe);
+
+// Cône d'acceptance (sommet au centre de la face d'entrée, ouvert vers l'extérieur)
+const grpCone = new THREE.Group(); V.scene.add(grpCone);
+const cone = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({color:0x81c784, transparent:true, opacity:0.16, side:THREE.DoubleSide, depthWrite:false}));
+grpCone.add(cone);
+const coneBord = new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({color:0x81c784}));
+grpCone.add(coneBord);
+const coneGen = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({color:0x81c784, transparent:true, opacity:0.7}));
+grpCone.add(coneGen);
+
+// Rayons : réserve de cylindres fins réutilisés ; impulsions : réserve de petites sphères
+const NPOOL = 260, geoRay = new THREE.CylinderGeometry(0.022, 0.022, 1, 8, 1), rays = [];
+for (let i = 0; i < NPOOL; i++) { const m = new THREE.Mesh(geoRay, new THREE.MeshBasicMaterial({transparent:true, depthWrite:false})); m.visible = false; m.renderOrder = 5; V.scene.add(m); rays.push(m); }
+const geoPulse = new THREE.SphereGeometry(0.075, 16, 12), geoHalo = new THREE.SphereGeometry(0.17, 16, 12), pulses = [];
+for (let i = 0; i < NPOOL; i++) {
+  const p = new THREE.Group();
+  p.add(new THREE.Mesh(geoPulse, new THREE.MeshBasicMaterial({color:0xffffff, transparent:true})));
+  p.add(new THREE.Mesh(geoHalo, new THREE.MeshBasicMaterial({transparent:true, opacity:0.3, depthWrite:false})));
+  p.visible = false; p.renderOrder = 6; V.scene.add(p); pulses.push(p);
+}
+const Y_AXIS = new THREE.Vector3(0, 1, 0), tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3();
+const to3D = (x, r, out) => out.set(x, r * Math.cos(S.psi), r * Math.sin(S.psi));
+const couleurSeg = s => s.kind === 'fuite' ? 0xf48fb1 : 0xffd54f;
+const opaSeg = s => 0.18 + 0.82 * Math.sqrt(s.I);
+
+function majScene3D() {
+  rays.forEach((m, i) => {
+    const s = S.segs[i];
+    if (!s) { m.visible = false; return; }
+    to3D(s.x0, s.r0, tmpA); to3D(s.x1, s.r1, tmpB);
+    m.position.copy(tmpA).add(tmpB).multiplyScalar(0.5);
+    m.scale.set(1, Math.max(tmpB.distanceTo(tmpA), 1e-4), 1);
+    m.quaternion.setFromUnitVectors(Y_AXIS, tmpB.clone().sub(tmpA).normalize());
+    m.material.color.setHex(couleurSeg(s)); m.material.opacity = opaSeg(s); m.visible = true;
+  });
+  pulses.forEach((p, i) => { const s = S.segs[i]; if (s) p.children[1].material.color.setHex(couleurSeg(s)); });
+  // Cône : génératrice de longueur fixe ; au-delà de 85°, on dessine 85° (le cône devient presque un plan)
+  grpCone.visible = $('cCone').checked && !isNaN(S.tha);
+  if (!isNaN(S.tha)) {
+    const a = Math.min(S.tha, 85 * DEG), g = D_IN * 0.95, h = g * Math.cos(a), rb = g * Math.sin(a);
+    cone.geometry.dispose();
+    cone.geometry = new THREE.ConeGeometry(rb, h, 72, 1, true).rotateZ(-Math.PI / 2).translate(-h / 2, 0, 0);
+    const pts = []; for (let i = 0; i < 96; i++) { const b = 2 * Math.PI * i / 96; pts.push(new THREE.Vector3(-h, rb * Math.cos(b), rb * Math.sin(b))); }
+    coneBord.geometry.dispose(); coneBord.geometry = new THREE.BufferGeometry().setFromPoints(pts);
+    const gen = []; for (const sg of [1, -1]) { gen.push(new THREE.Vector3(0, 0, 0)); gen.push(to3D(-h, sg * rb, new THREE.Vector3())); }
+    coneGen.geometry.dispose(); coneGen.geometry = new THREE.BufferGeometry().setFromPoints(gen);
+  }
+  grpGP.visible = $('cGP').checked;
+}
+
+// Étiquettes HTML accrochées à des points 3D
+const etiquettes = [];
+function etiquette(texte, pos, cls = '') { const el = document.createElement('div'); el.className = 'lbl3d ' + cls; el.innerHTML = texte; $('v3d').appendChild(el); const e = {el, pos}; etiquettes.push(e); return e; }
+const eCoeur = etiquette('Cœur (n₁)', () => new THREE.Vector3(LF, 0.12, 0));
+const eGaine = etiquette('Gaine (n₂)', () => new THREE.Vector3(LF, -(RA + RB) / 2, 0));
+const eGP = etiquette('Gaine de protection', () => new THREE.Vector3(LF, -(RB + RC) / 2 - 0.12, -0.3));
+const eCone = etiquette('Cône d\'acceptance', () => { const a = Math.min(S.tha, 85 * DEG), g = D_IN * 0.95; return new THREE.Vector3(-g * Math.cos(a), g * Math.sin(a), 0); }, 'g');
+function majEtiquettes() {
+  const w = $('v3d').clientWidth, h = $('v3d').clientHeight;
+  for (const e of etiquettes) {
+    let vis = true;
+    if (e === eCone) vis = grpCone.visible;
+    if (e === eGP) vis = grpGP.visible;
+    const p = e.pos().project(V.camera);
+    vis = vis && p.z < 1 && Math.abs(p.x) < 1.05 && Math.abs(p.y) < 1.05;
+    e.el.style.display = vis ? '' : 'none';
+    if (vis) { e.el.style.left = `${(p.x + 1) / 2 * w}px`; e.el.style.top = `${(1 - p.y) / 2 * h}px`; }
+  }
+}
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+for (const k in MILIEUX) $('selMilieu').add(new Option(`${k} (n₀ = ${fr(MILIEUX[k], 3)})`, k));
+for (const k of [...Object.keys(FIBRES), PERSO]) $('selFibre').add(new Option(k, k));
+const pTh = slider('sTh', 'vTh', [0, 85], {init:20, format:y => `${fr(y, 1)}°`, onChange:updateParametres});
+const pPsi = slider('sPsi', 'vPsi', [0, 360], {init:0, format:y => `${fr(y, 0)}°`, onChange:updateParametres});
+const pN1 = slider('sN1', 'vN1', [1.40, 1.70], {init:1.50, format:y => fr(y, 3), onChange:() => { $('selFibre').value = PERSO; updateParametres(); }});
+const pN2 = slider('sN2', 'vN2', [1.30, 1.69], {init:1.40, format:y => fr(y, 3), onChange:() => { $('selFibre').value = PERSO; updateParametres(); }});
+$('selMilieu').addEventListener('change', updateParametres);
+$('selFibre').addEventListener('change', () => { const f = FIBRES[$('selFibre').value]; if (f) { pN1.set(f[0]); pN2.set(f[1]); } updateParametres(); });
+$('cCone').addEventListener('change', () => { majScene3D(); drawState(); });
+$('cGP').addEventListener('change', () => { majScene3D(); drawState(); });
+
+function updateParametres() {
+  S.n0 = MILIEUX[$('selMilieu').value]; S.n1 = pN1.value; S.n2 = pN2.value;
+  S.th0 = pTh.value * DEG; S.psi = pPsi.value * DEG;
+  S.th1 = Math.asin(S.n0 * Math.sin(S.th0) / S.n1);               // réfraction à l'entrée
+  S.phi = Math.PI / 2 - S.th1;                                     // incidence sur l'interface cœur/gaine
+  const guide = S.n2 < S.n1;
+  S.ON = guide ? Math.sqrt(S.n1 ** 2 - S.n2 ** 2) : NaN;            // ouverture numérique
+  S.phic = guide ? Math.asin(S.n2 / S.n1) : NaN;                   // angle critique
+  S.tha = guide ? (S.ON >= S.n0 ? Math.PI / 2 : Math.asin(S.ON / S.n0)) : NaN;  // angle d'acceptance
+  S.R = fresnelR(S.n1, S.n2, S.phi);
+  calculRayons();
+  const deg = a => `${fr(a / DEG, 1)}°`;
+  $('l1').textContent = guide ? `Ouverture numérique : ON = √(n₁² − n₂²) = ${fr(S.ON, 3)}` : 'Ouverture numérique : aucune (n₂ ≥ n₁)';
+  $('l2').textContent = guide ? `Angle critique : φc = arcsin(n₂/n₁) = ${deg(S.phic)}` : 'Angle critique : aucun (n₂ ≥ n₁)';
+  $('l3').textContent = guide ? (S.ON >= S.n0 ? 'Angle d\'acceptance : θa = 90° (ON ≥ n₀)' : `Angle d'acceptance : θa = arcsin(ON/n₀) = ${deg(S.tha)}`) : 'Angle d\'acceptance : aucun';
+  $('l4').textContent = `Angle réfracté : θ₁ = arcsin(n₀ sin θ₀ / n₁) = ${deg(S.th1)}`;
+  $('l5').textContent = `Incidence sur la gaine : φ = 90° − θ₁ = ${deg(S.phi)}`;
+  $('l6').innerHTML = S.R >= 1
+    ? `<span class="ok">Réflexion totale interne (φ ≥ φc)</span>`
+    : `<span class="ko">Réflexion partielle : R = ${fr(100 * S.R, 1)} % par réflexion</span>`;
+  majScene3D();
+  initPlot();
+}
+function initPlot() {
+  S.t = 0;
+  $('titre').innerHTML = `<b>Fibre optique</b> &nbsp;(jaune : lumière guidée, rose : lumière perdue dans la gaine, vert : cône d'acceptance)`;
+  $('titre2').innerHTML = `<b>Coupe dans le plan d'incidence</b>`;
+  drawState();
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+function drawState() {
+  pulses.forEach((p, i) => {
+    const s = S.segs[i];
+    if (!s || S.t < s.t0 || S.t > s.t1 || s.I < 0.002) { p.visible = false; return; }
+    const f = (S.t - s.t0) / (s.t1 - s.t0);
+    to3D(s.x0 + f * (s.x1 - s.x0), s.r0 + f * (s.r1 - s.r0), p.position);
+    p.children[0].material.opacity = opaSeg(s); p.children[1].material.opacity = 0.35 * opaSeg(s);
+    p.visible = true;
+  });
+  $('temps').textContent = `Puissance transmise en bout de fibre : ${fr(100 * S.Iout, 1)} %  |  ${S.nRefl} réflexion${S.nRefl > 1 ? 's' : ''}`;
+  drawGraphes();
+}
+
+function drawGraphes() { drawCoupe(); drawBandeau(); }
+
+// Coupe méridienne à échelle égale en x et en r (les angles sont conservés)
+function drawCoupe() {
+  const [g, W, H] = fitCanvas($('cG1'));
+  g.clearRect(0, 0, W, H);
+  const mt = 28, mb = 8, ml = 8, mr = 8, rMax = 1.22;
+  const sc = Math.min((H - mt - mb) / (2 * rMax), (W - ml - mr) / 7.2), xL = W < 600 ? -2.4 : -2.9, xR = xL + (W - ml - mr) / sc;
+  const yM = (mt + H - mb) / 2, X = x => ml + (x - xL) * sc, Y = r => yM - r * sc;
+  const rect = (x0, r0, x1, r1) => g.fillRect(X(x0), Y(Math.max(r0, r1)), (x1 - x0) * sc, Math.abs(r1 - r0) * sc);
+  const ligne = (x0, r0, x1, r1) => { g.beginPath(); g.moveTo(X(x0), Y(r0)); g.lineTo(X(x1), Y(r1)); g.stroke(); };
+  g.save(); g.beginPath(); g.rect(0, mt - 4, W, H - mt + 4); g.clip();
+  // Structure
+  if ($('cGP').checked) { g.fillStyle = 'rgba(161,136,127,0.55)'; rect(XGP, RB, LF, RC); rect(XGP, -RC, LF, -RB); }
+  g.fillStyle = 'rgba(176,190,197,0.16)'; rect(0, -RB, LF, RB);
+  g.fillStyle = 'rgba(100,181,246,0.20)'; rect(0, -RA, LF, RA);
+  g.lineWidth = 1; g.strokeStyle = 'rgba(100,181,246,0.8)'; ligne(0, RA, LF, RA); ligne(0, -RA, LF, -RA);
+  g.strokeStyle = 'rgba(176,190,197,0.6)'; ligne(0, RB, LF, RB); ligne(0, -RB, LF, -RB); ligne(0, -RB, 0, RB); ligne(LF, -RB, LF, RB);
+  g.setLineDash([6, 5]); g.strokeStyle = 'rgba(154,163,173,0.6)'; ligne(xL, 0, LF + 2, 0); g.setLineDash([]);
+  // Cône d'acceptance en coupe
+  if ($('cCone').checked && !isNaN(S.tha)) {
+    const a = Math.min(S.tha, 89.5 * DEG), gl = D_IN * 0.95;
+    g.fillStyle = 'rgba(129,199,132,0.13)'; g.beginPath(); g.moveTo(X(0), Y(0));
+    g.lineTo(X(-gl * Math.cos(a)), Y(gl * Math.sin(a))); g.lineTo(X(-gl * Math.cos(a)), Y(-gl * Math.sin(a))); g.closePath(); g.fill();
+    g.strokeStyle = COL.vert; g.setLineDash([5, 4]); ligne(0, 0, -gl * Math.cos(a), gl * Math.sin(a)); ligne(0, 0, -gl * Math.cos(a), -gl * Math.sin(a)); g.setLineDash([]);
+  }
+  // Rayons et impulsions
+  g.lineWidth = 2;
+  for (const s of S.segs) { g.globalAlpha = opaSeg(s); g.strokeStyle = s.kind === 'fuite' ? COL.rose : COL.jaune; ligne(s.x0, s.r0, s.x1, s.r1); }
+  for (const s of S.segs) {
+    if (S.t < s.t0 || S.t > s.t1 || s.I < 0.002) continue;
+    const f = (S.t - s.t0) / (s.t1 - s.t0);
+    g.globalAlpha = opaSeg(s); g.fillStyle = '#fff'; g.beginPath(); g.arc(X(s.x0 + f * (s.x1 - s.x0)), Y(s.r0 + f * (s.r1 - s.r0)), 4, 0, 2 * Math.PI); g.fill();
+  }
+  g.globalAlpha = 1;
+  // Angles : θ₀ et θ₁ à l'entrée, φ et φc au premier point de réflexion
+  g.font = '14px "Source Sans 3", sans-serif'; g.lineWidth = 1.5;
+  const arc = (x, r, rad, a0, a1, txt, col) => {
+    g.strokeStyle = col; g.fillStyle = col; g.beginPath(); g.arc(X(x), Y(r), rad, -a1, -a0); g.stroke();
+    const am = (a0 + a1) / 2; g.textAlign = 'center'; g.fillText(txt, X(x) + (rad + 13) * Math.cos(am), Y(r) - (rad + 13) * Math.sin(am) + 5);
+  };
+  if (S.th0 > 0.5 * DEG) arc(0, 0, 0.75 * sc, Math.PI, Math.PI + S.th0, 'θ₀', COL.jaune);
+  if (S.th1 > 0.5 * DEG) arc(0, 0, 0.9 * sc, 0, S.th1, 'θ₁', COL.bleu);
+  if (S.th1 > 0.5 * DEG) {
+    const x1 = RA / Math.tan(S.th1);
+    if (x1 < Math.min(xR, LF) - 0.4) {
+      g.setLineDash([4, 4]); g.strokeStyle = 'rgba(255,255,255,0.7)'; ligne(x1, RB, x1, RA - 0.85); g.setLineDash([]);
+      arc(x1, RA, 0.55 * sc, -Math.PI / 2 - S.phi, -Math.PI / 2, 'φ', COL.jaune);
+      if (!isNaN(S.phic)) {
+        const lc = 0.55, ac = -Math.PI / 2 - S.phic;
+        g.setLineDash([3, 3]); g.strokeStyle = COL.vert; ligne(x1, RA, x1 + lc * Math.cos(ac), RA + lc * Math.sin(ac)); g.setLineDash([]);
+        g.fillStyle = COL.vert; g.textAlign = 'right'; g.fillText('φc', X(x1 + lc * Math.cos(ac)) - 4, Y(RA + lc * Math.sin(ac)) + 12);
+      }
+    }
+  }
+  // Légendes des milieux
+  g.font = '13px "Source Sans 3", sans-serif'; g.textAlign = 'right';
+  const xT = Math.min(LF, xR) - 0.15;
+  const txt = (s, x, r, c) => { g.fillStyle = 'rgba(23,26,30,0.75)'; const w = g.measureText(s).width; g.fillRect(X(x) - w - 3, Y(r) - 11, w + 6, 16); g.fillStyle = c; g.fillText(s, X(x), Y(r) + 2); };
+  txt(`Cœur n₁ = ${fr(S.n1, 3)}`, xT, -RA + 0.16, COL.bleu);
+  txt(`Gaine n₂ = ${fr(S.n2, 3)}`, xT, -(RA + RB) / 2, '#cfd8dc');
+  if ($('cGP').checked) txt('Gaine de protection', xT, -(RB + RC) / 2, '#d7ccc8');
+  g.textAlign = 'left'; g.fillStyle = COL.mute; g.fillText(`Milieu extérieur n₀ = ${fr(S.n0, 3)}`, X(xL) + 4, Y(-rMax) - 4);
+  g.restore();
+}
+
+// Bandeau : où se situe θ₀ par rapport à l'angle d'acceptance
+function drawBandeau() {
+  const [g, W, H] = fitCanvas($('cG2'));
+  g.clearRect(0, 0, W, H); g.font = '13px "Source Sans 3", sans-serif';
+  const ml = 16, mr = 16, y = 34, h = 16, X = a => ml + a / 90 * (W - ml - mr);
+  const tha = isNaN(S.tha) ? 0 : S.tha / DEG;
+  g.fillStyle = 'rgba(129,199,132,0.75)'; g.fillRect(X(0), y, X(tha) - X(0), h);
+  g.fillStyle = 'rgba(244,143,177,0.6)'; g.fillRect(X(tha), y, X(90) - X(tha), h);
+  g.fillStyle = '#171a1e'; g.font = '600 12px "Source Sans 3", sans-serif';
+  g.textAlign = 'center';
+  if (X(tha) - X(0) > 150) g.fillText('Guidage (réflexion totale)', (X(0) + X(tha)) / 2, y + 12);
+  if (X(90) - X(tha) > 170) g.fillText('Pertes à chaque réflexion', (X(tha) + X(90)) / 2, y + 12);
+  g.font = '13px "Source Sans 3", sans-serif';
+  g.fillStyle = COL.ink; g.textAlign = 'left'; g.fillText('Angle d\'injection θ₀ (°)', ml, 18);
+  g.textAlign = 'right'; g.fillStyle = isNaN(S.tha) ? COL.rose : COL.vert;
+  g.fillText(isNaN(S.tha) ? 'Pas de guidage : n₂ ≥ n₁' : `θa = ${fr(tha, 1)}°`, W - mr, 18);
+  g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (let a = 0; a <= 90; a += 10) if (isNaN(S.tha) || Math.abs(X(a) - X(tha)) > 22 || tha >= 90) g.fillText(String(a), X(a), y + h + 16);
+  if (!isNaN(S.tha) && tha < 90) { g.fillStyle = COL.vert; g.fillText(fr(tha, 1), X(tha), y + h + 16); }
+  const xm = X(S.th0 / DEG);
+  g.strokeStyle = COL.jaune; g.lineWidth = 2; g.beginPath(); g.moveTo(xm, y - 4); g.lineTo(xm, y + h + 3); g.stroke();
+  g.fillStyle = COL.jaune; g.beginPath(); g.moveTo(xm - 6, y - 10); g.lineTo(xm + 6, y - 10); g.lineTo(xm, y - 3); g.closePath(); g.fill();
+}
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+bStart.addEventListener('click', () => { S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', () => { S.running = false; bStart.classList.remove('on'); });
+$('bInit').addEventListener('click', initPlot);
+$('bCam').addEventListener('click', V.reset);
+
+const ro = new ResizeObserver(() => { V.resize(); drawGraphes(); });
+for (const id of ['v3d', 'vG1', 'vG2']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) { S.t += dt; if (S.t > S.Tcycle) S.t = 0; drawState(); }   // l'impulsion repart en boucle
+  V.render(); majEtiquettes();
+  requestAnimationFrame(loop);
+}
+updateParametres();
+V.resize();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rotation – Cinématique d'un disque</title>
+<meta name="claude:search" content="Simulation three.js de la cinématique d'un disque en rotation à accélération angulaire constante : position, vitesse et accélération angulaires θ, ω, α en graphes synchronisés, vitesse v = ωr, accélérations tangentielle αr et normale ω²r d'un point, champ des vitesses le long d'un rayon et vecteurs ω et α portés par l'axe.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     ROTATION – CINÉMATIQUE D'UN DISQUE (three.js) — Jean-Marie Antonietti, 2026
+     Construit sur claude/Canevas-Simulation.html, équivalent en rotation de Cinematique-Graphes-xva.html.
+     Ne modifier que les sections marquées [À ADAPTER].
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+/* Rangée de plusieurs figures côte à côte : colonnes réglées par --cols ; .col empile des figures dans une colonne */
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+/* Notation vectorielle : flèche dessinée au-dessus de la lettre (le caractère combinant U+20D7 s'affiche mal selon les polices) */
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Règles propres à cette simulation ---------- */
+.chk{display:flex;align-items:center;gap:8px;margin:4px 0 8px;font-weight:600;cursor:pointer}
+.chk input{width:18px;height:18px;accent-color:var(--acc);margin:0}
+.cap.g{left:58px;right:auto;max-width:calc(100% - 70px)}
+.cap.g span{background:rgba(23,26,30,.85);padding:0 4px;border-radius:3px}
+.leg i{font-style:normal;font-weight:700}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres ---------- -->
+  <aside class="box">
+    <h1>Cinématique d'un disque en rotation</h1>
+    <div class="row">
+      <div class="lab"><label for="sW0">Vitesse angulaire initiale ω₀</label><span class="val" id="vW0"></span></div>
+      <input type="range" id="sW0" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sAl">Accélération angulaire α</label><span class="val" id="vAl"></span></div>
+      <input type="range" id="sAl" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sR">Distance du point P à l'axe r</label><span class="val" id="vR"></span></div>
+      <input type="range" id="sR" min="0" max="200" step="1">
+    </div>
+    <label class="chk"><input type="checkbox" id="cbV" checked>Vitesse v de P</label>
+    <label class="chk"><input type="checkbox" id="cbA" checked>Accélérations a_t, a_n et a de P</label>
+    <label class="chk"><input type="checkbox" id="cbChamp" checked>Champ des vitesses le long d'un rayon</label>
+    <label class="chk"><input type="checkbox" id="cbAxe" checked>Vecteurs ω et α sur l'axe</label>
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <button id="bCam">Vue initiale de la caméra</button>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p></div>
+    <p class="hint">Tous les points du disque ont les mêmes θ, ω et α. Un point à la distance r de l'axe a une vitesse v = ωr tangente au cercle, une accélération tangentielle a_t = αr et une accélération normale (centripète) a_n = ω²r dirigée vers l'axe. Les vecteurs ω et α sont portés par l'axe (règle de la main droite).</p>
+    <p class="hint">Échelle des flèches : les vitesses gardent la même échelle pendant tout le mouvement (v proportionnelle à r et à ω). Les accélérations sont normalisées à chaque instant : leurs longueurs montrent le rapport a_t / a_n = α/ω², donc l'orientation de a, et les valeurs sont données en haut de la vue 3D.</p>
+    <p class="hint">Vue 3D : glisser pour tourner, molette pour zoomer, clic droit pour déplacer.</p>
+  </aside>
+  <!-- ---------- Zone des résultats : vue 3D, puis θ(t), ω(t), α(t) ---------- -->
+  <main class="box res" style="--rows:minmax(330px,2.6fr) minmax(190px,1.3fr); --rows-m:360px auto">
+    <div class="fig" id="v3d"><div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+    <div class="multi" style="--cols:1fr 1fr 1fr">
+      <div class="fig" id="vG1"><canvas id="cG1"></canvas><div class="cap g"><span>Position angulaire</span></div></div>
+      <div class="fig" id="vG2"><canvas id="cG2"></canvas><div class="cap g"><span>Vitesse angulaire</span></div></div>
+      <div class="fig" id="vG3"><canvas id="cG3"></canvas><div class="cap g"><span>Accélération angulaire</span></div></div>
+    </div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');          // équivalent de :.3g, virgule décimale
+const fr = (x, d) => x.toFixed(d).replace('.', ',');                            // nombre fixe de décimales
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1;
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke(); g.setLineDash([]);
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+function scene3D(container, {cam, target, fov = 34, fovNarrow = 58}) {
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0x171a1e);
+  container.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(fov, 2, 0.1, 100);
+  const C0 = new THREE.Vector3(...cam), T0 = new THREE.Vector3(...target);
+  camera.position.copy(C0); camera.lookAt(T0);
+  let controls = null;
+  if (THREE.OrbitControls) { controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.copy(T0); controls.enableDamping = true; }
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(-2, 4, 5); scene.add(dl);
+  const resize = () => { const w = container.clientWidth, h = container.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.fov = w / h < 1.4 ? fovNarrow : fov; camera.updateProjectionMatrix(); };
+  const reset = () => { camera.position.copy(C0); if (controls) controls.target.copy(T0); camera.lookAt(T0); };
+  return {renderer, scene, camera, controls, resize, reset, render(){ if (controls) controls.update(); renderer.render(scene, camera); }};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et cinématique (solution analytique)
+//   θ(t) = ω₀ t + ½ α t²,  ω(t) = ω₀ + α t ;  point P à la distance r : v = ω r, a_t = α r, a_n = ω² r
+// =====================================================================================
+const R_D = 1.0;              // m, rayon du disque
+const T_FIN = 10;             // s, durée simulée
+const N_CH = 8;               // points du champ des vitesses le long d'un rayon
+const VIOLET = '#b388ff';
+const S = {t:0, running:false};
+const P = {};
+const theta = t => P.w0 * t + 0.5 * P.al * t * t;
+const omega = t => P.w0 + P.al * t;
+
+// Échelle « arrondie » d'un graphe
+function echelle(lo, hi, minSpan) {
+  if (hi - lo < minSpan) { const c = (lo + hi) / 2; lo = c - minSpan / 2; hi = c + minSpan / 2; }
+  const raw = (hi - lo) / 5, p = 10 ** Math.floor(Math.log10(raw)), st = [1, 2, 5, 10].map(k => k * p).find(s => s >= raw);
+  lo = Math.floor(lo / st - 1e-9) * st; hi = Math.ceil(hi / st + 1e-9) * st;
+  const ticks = []; for (let v = lo; v <= hi + st * 1e-6; v += st) ticks.push(+v.toFixed(6));
+  return {lim:[lo, hi], ticks};
+}
+
+// =====================================================================================
+// [À ADAPTER] Scène 3D : disque dans le plan horizontal (x, y), axe de rotation vertical z
+// =====================================================================================
+const V = scene3D($('v3d'), {cam:[2.0, 2.0, 2.3], target:[0, 0.15, 0]});
+// Repère de simulation (x, y, z vers le haut) → three.js (y vers le haut) : le disque est horizontal
+const labo = new THREE.Group();
+labo.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0)));
+V.scene.add(labo);
+function etiquette(txt, color, h = 0.11) {
+  const cv = document.createElement('canvas'), g0 = cv.getContext('2d'); g0.font = '600 44px "Source Sans 3", sans-serif';
+  const w = Math.max(64, Math.ceil(g0.measureText(txt).width) + 16); cv.width = w; cv.height = 64;
+  const g = cv.getContext('2d'); g.font = '600 44px "Source Sans 3", sans-serif'; g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(txt, w / 2, 34);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(cv), depthTest:false, transparent:true}));
+  sp.scale.set(h * w / 64, h, 1); sp.renderOrder = 10; return sp;
+}
+function fleche(color, txt = '', r = 0.014) {
+  const grp = new THREE.Group(), mat = new THREE.MeshStandardMaterial({color, roughness:0.45});
+  const tige = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 1, 12), mat), tete = new THREE.Mesh(new THREE.ConeGeometry(2.6 * r, 1, 16), mat);
+  grp.add(tige, tete);
+  const lab = txt ? etiquette(txt, color) : null; if (lab) grp.add(lab);
+  const Yv = new THREE.Vector3(0, 1, 0);
+  grp.set = (p, d, show = true) => {   // p : origine, d : vecteur (déjà mis à l'échelle)
+    const len = d.length(); grp.visible = show && len > 0.01; if (!grp.visible) return;
+    const hl = Math.min(0.3 * len, 0.08);
+    tige.scale.y = Math.max(len - hl, 1e-4); tige.position.y = (len - hl) / 2;
+    tete.scale.y = hl; tete.position.y = len - hl / 2; if (lab) lab.position.y = len + 0.08;
+    grp.position.copy(p); grp.quaternion.setFromUnitVectors(Yv, d.clone().normalize());
+  };
+  return grp;
+}
+
+// Disque (tourne autour de z) : secteurs alternés, graduation, rayon repère
+const disque = new THREE.Group(); labo.add(disque);
+{
+  for (let k = 0; k < 12; k++) {
+    const sec = new THREE.Mesh(new THREE.CircleGeometry(R_D, 16, k * Math.PI / 6, Math.PI / 6),
+      new THREE.MeshStandardMaterial({color:k % 2 ? 0x3d5a80 : 0x448aff, roughness:0.6, side:THREE.DoubleSide, transparent:true, opacity:0.55, depthWrite:false}));
+    disque.add(sec);
+  }
+  const bord = []; for (let i = 0; i <= 128; i++) { const a = 2 * Math.PI * i / 128; bord.push(new THREE.Vector3(R_D * Math.cos(a), R_D * Math.sin(a), 0.002)); }
+  disque.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(bord), new THREE.LineBasicMaterial({color:0xe8eaed})));
+  const rep = new THREE.Mesh(new THREE.BoxGeometry(R_D, 0.02, 0.004), new THREE.MeshBasicMaterial({color:0xe8eaed}));
+  rep.position.set(R_D / 2, 0, 0.004); disque.add(rep);   // rayon repère : son angle est θ
+}
+// Axe de rotation, direction de référence fixe (θ = 0) et arc de l'angle θ
+labo.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, -0.6), new THREE.Vector3(0, 0, 1.3)]), new THREE.LineBasicMaterial({color:0x8a94a0})));
+labo.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0.01), new THREE.Vector3(1.35, 0, 0.01)]),
+  new THREE.LineDashedMaterial({color:0x8a94a0, dashSize:0.05, gapSize:0.04})).computeLineDistances());
+{ const e = etiquette('θ = 0', COL.mute, 0.09); e.position.set(1.45, -0.08, 0.02); labo.add(e); }
+const N_ARC = 97, arcGeo = new THREE.BufferGeometry();
+arcGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * N_ARC), 3));
+const arc = new THREE.Line(arcGeo, new THREE.LineBasicMaterial({color:0xffd54f})); arc.frustumCulled = false; labo.add(arc);
+const labTheta = etiquette('θ', COL.jaune, 0.12); labo.add(labTheta);
+// Point P, trace de P, vecteurs
+const pointP = new THREE.Mesh(new THREE.SphereGeometry(0.035, 20, 14), new THREE.MeshStandardMaterial({color:0xffd54f})); labo.add(pointP);
+const labP = etiquette('P', COL.jaune, 0.11); labo.add(labP);
+const cercleP = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({color:0xffd54f, dashSize:0.04, gapSize:0.04, transparent:true, opacity:0.6}));
+labo.add(cercleP);
+const flV = fleche(COL.bleu, 'v'), flAt = fleche(COL.orange, 'a_t'), flAn = fleche(COL.vert, 'a_n'), flA = fleche(COL.rose, 'a', 0.017);
+const flW = fleche(COL.jaune, 'ω', 0.02), flAl = fleche(VIOLET, 'α', 0.02);
+labo.add(flV, flAt, flAn, flA, flW, flAl);
+const champ = Array.from({length:N_CH}, () => { const f = fleche(COL.bleu, '', 0.008); labo.add(f); return f; });
+const champLigne = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(1, 0, 0)]), new THREE.LineDashedMaterial({color:0x64b5f6, dashSize:0.03, gapSize:0.03}));
+labo.add(champLigne);
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+const pW0 = slider('sW0', 'vW0', [-10, 10], {init:1, format:y => `${fr(y, 2)} rad/s`, onChange:updateParametres});
+const pAl = slider('sAl', 'vAl', [-3, 3], {init:0.6, format:y => `${fr(y, 2)} rad/s²`, onChange:updateParametres});
+const pR = slider('sR', 'vR', [0, R_D], {init:0.7, format:y => `${fr(y, 2)} m`, onChange:updateParametres});
+for (const id of ['cbV', 'cbA', 'cbChamp', 'cbAxe']) $(id).addEventListener('change', drawState);
+
+function updateParametres() {
+  P.w0 = pW0.value; P.al = pAl.value; P.r = pR.value;
+  // Échelle des vitesses : la plus grande vitesse sur [0, T_FIN] fait 0,75 m
+  let vmax = 1e-6, wmax = 1e-6;
+  for (let i = 0; i <= 200; i++) { const w = omega(i * T_FIN / 200); wmax = Math.max(wmax, Math.abs(w)); vmax = Math.max(vmax, Math.abs(w) * R_D); }
+  P.kV = 0.75 / vmax; P.kW = 0.9 / Math.max(wmax, Math.abs(P.al), 1e-6);
+  const wf = omega(T_FIN), thf = theta(T_FIN);
+  $('l1').textContent = `θ(t) = ${fr(P.w0, 2)}·t + ½·${fr(P.al, 2)}·t² ;  ω(t) = ${fr(P.w0, 2)} + ${fr(P.al, 2)}·t`;
+  $('l2').textContent = `À t = ${T_FIN} s : ω = ${fmt3(wf)} rad/s (${fmt3(wf * 30 / Math.PI)} tr/min), θ = ${fmt3(thf)} rad = ${fmt3(thf / (2 * Math.PI))} tours`;
+  const tInv = Math.abs(P.al) > 1e-9 ? -P.w0 / P.al : -1;
+  $('l3').textContent = tInv > 0 && tInv < T_FIN ? `Le disque s'arrête puis change de sens à t = −ω₀/α = ${fmt3(tInv)} s (θ = ${fmt3(theta(tInv))} rad)`
+    : Math.abs(P.al) < 1e-9 ? 'Rotation uniforme : ω constante, a_t = 0, seule a_n subsiste' : (P.w0 * P.al >= 0 ? 'Rotation accélérée : ω et α de même signe' : 'Rotation ralentie sur tout l\'intervalle : ω et α de signes contraires');
+  $('l4').textContent = `Point P (r = ${fr(P.r, 2)} m) : a_t = αr = ${fmt3(P.al * P.r)} m/s² (constante) ; a_n = ω²r croît comme ω²`;
+  initPlot();
+}
+function initPlot() {
+  S.t = 0;
+  const ts = Array.from({length:301}, (_, i) => i * T_FIN / 300);
+  P.courbes = {t:ts, th:ts.map(theta), w:ts.map(omega), al:ts.map(() => P.al)};
+  P.scTh = echelle(Math.min(...P.courbes.th), Math.max(...P.courbes.th), 2);
+  P.scW = echelle(Math.min(0, ...P.courbes.w), Math.max(0, ...P.courbes.w), 1);
+  P.scAl = echelle(Math.min(-1, P.al), Math.max(1, P.al), 1);
+  $('titre').innerHTML = `<b>Disque en rotation</b> &nbsp;<span class="leg">(<i style="color:${COL.bleu}">v</i>, <i style="color:${COL.orange}">a_t</i>, <i style="color:${COL.vert}">a_n</i>, <i style="color:${COL.rose}">a</i> au point P ; <i style="color:${COL.jaune}">ω</i> et <i style="color:${VIOLET}">α</i> sur l'axe)</span>`;
+  drawState();
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+function drawState() {
+  const t = S.t, th = theta(t), w = omega(t), r = P.r, c = Math.cos(th), s = Math.sin(th);
+  disque.rotation.z = th;
+  // Point P sur le rayon repère, cercle de P, arc de θ (ramené dans un tour, sens du signe de θ)
+  const pP = new THREE.Vector3(r * c, r * s, 0.03);
+  pointP.position.copy(pP); labP.position.set(pP.x + 0.07 * c, pP.y + 0.07 * s, 0.1); pointP.visible = labP.visible = r > 1e-3;
+  cercleP.geometry.setFromPoints(Array.from({length:97}, (_, i) => new THREE.Vector3(r * Math.cos(i * Math.PI / 48), r * Math.sin(i * Math.PI / 48), 0.01)));
+  cercleP.computeLineDistances(); cercleP.visible = r > 1e-3;
+  const thm = th % (2 * Math.PI), ra = 0.32, a = arcGeo.attributes.position.array;
+  for (let i = 0; i < N_ARC; i++) { const u = thm * i / (N_ARC - 1); a[3 * i] = ra * Math.cos(u); a[3 * i + 1] = ra * Math.sin(u); a[3 * i + 2] = 0.02; }
+  arcGeo.attributes.position.needsUpdate = true;
+  labTheta.position.set((ra + 0.1) * Math.cos(thm / 2), (ra + 0.1) * Math.sin(thm / 2), 0.05);
+  // Vecteurs de P : base (u_r, u_θ)
+  const ur = new THREE.Vector3(c, s, 0), ut = new THREE.Vector3(-s, c, 0), z = 0.04, o = new THREE.Vector3(pP.x, pP.y, z);
+  const vV = ut.clone().multiplyScalar(w * r * P.kV);
+  const kA = 0.42 / Math.max(Math.abs(P.al), w * w, 1e-9);   // accélérations normalisées à chaque instant : la plus grande fait 0,42 m
+  const vAt = ut.clone().multiplyScalar(P.al * kA), vAn = ur.clone().multiplyScalar(-w * w * kA);
+  flV.set(o, vV, $('cbV').checked);
+  const sa = $('cbA').checked;
+  flAt.set(o, vAt, sa); flAn.set(o, vAn, sa); flA.set(o, vAt.clone().add(vAn), sa);
+  // Champ des vitesses le long du rayon repère : v proportionnelle à r (triangle des vitesses)
+  const sc = $('cbChamp').checked;
+  champLigne.visible = sc; champLigne.geometry.setFromPoints([new THREE.Vector3(R_D * c, R_D * s, z), new THREE.Vector3(R_D * c, R_D * s, z).add(ut.clone().multiplyScalar(w * R_D * P.kV))]);
+  champ.forEach((f, i) => { const ri = R_D * (i + 1) / N_CH; f.set(new THREE.Vector3(ri * c, ri * s, z), ut.clone().multiplyScalar(w * ri * P.kV), sc); });
+  // ω et α sur l'axe (composante z, règle de la main droite)
+  const sx = $('cbAxe').checked;
+  flW.set(new THREE.Vector3(0.05, 0, 0), new THREE.Vector3(0, 0, w * P.kW), sx);
+  flAl.set(new THREE.Vector3(-0.05, 0, 0), new THREE.Vector3(0, 0, P.al * P.kW), sx);
+  $('temps').textContent = `t = ${fr(t, 2)} s  |  θ = ${fr(th, 2)} rad  |  ω = ${fr(w, 2)} rad/s  |  v = ${fr(w * r, 2)} m/s  |  a_n = ${fr(w * w * r, 2)} m/s²  |  a = ${fr(r * Math.hypot(P.al, w * w), 2)} m/s²`;
+  drawGraphes();
+}
+function drawGraphes() {
+  const C = P.courbes, t = S.t, xt = [0, 2, 4, 6, 8, 10];
+  const trace = (id, sc, y, col, lab, yl, f) => {
+    const p = plot2D($(id), {xlim:[0, T_FIN], ylim:sc.lim, xticks:xt, yticks:sc.ticks, xlabel:'Temps t (s)', ylabel:yl, vlines:[{x:t}], series:[{x:C.t, y, color:col, label:lab}]});
+    p.g.fillStyle = col; p.g.beginPath(); p.g.arc(p.X(t), p.Y(f(t)), 5, 0, 2 * Math.PI); p.g.fill();
+  };
+  trace('cG1', P.scTh, C.th, COL.bleu, 'θ(t)', 'θ (rad)', theta);
+  trace('cG2', P.scW, C.w, COL.jaune, 'ω(t)', 'ω (rad/s)', omega);
+  trace('cG3', P.scAl, C.al, VIOLET, 'α(t)', 'α (rad/s²)', () => P.al);
+}
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+const stop = () => { S.running = false; bStart.classList.remove('on'); };
+bStart.addEventListener('click', () => { if (S.t >= T_FIN) S.t = 0; S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', stop);
+$('bInit').addEventListener('click', initPlot);
+$('bCam').addEventListener('click', V.reset);
+
+const ro = new ResizeObserver(() => { V.resize(); drawGraphes(); });
+for (const id of ['v3d', 'vG1', 'vG2', 'vG3']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) { S.t = Math.min(S.t + dt, T_FIN); drawState(); if (S.t >= T_FIN) stop(); }
+  V.render();
+  requestAnimationFrame(loop);
+}
+updateParametres();
+V.resize();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

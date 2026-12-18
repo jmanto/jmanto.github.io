@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cinématique – Repère de Frenet et cercle osculateur</title>
+<meta name="claude:search" content="Mouvement plan sur une trajectoire quelconque (ellipse, Lissajous, cycloïde ou courbe dessinée à la souris) : repère de Frenet (T, N), cercle osculateur, rayon et centre de courbure, développée, composantes tangentielle et normale de l'accélération (aₙ = v²/ρ). Lois horaires : paramétrage naturel, vitesse constante, accélération tangentielle constante.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     CANEVAS DES SIMULATIONS WEB (three.js) — Jean-Marie Antonietti, 2026
+     Cinématique : repère de Frenet, cercle osculateur, composantes intrinsèques de a.
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+
+/* ---------- [À ADAPTER] Règles propres à cette simulation ---------- */
+input[type=checkbox]{accent-color:var(--acc);width:17px;height:17px;flex:none;cursor:pointer}
+.chk{display:flex;align-items:center;gap:8px;margin-bottom:6px;cursor:pointer}
+.chk .pastille{width:14px;height:3px;border-radius:2px;flex:none}
+.cache{display:none}
+.calc .msg{color:var(--jaune)}
+#cG1{touch-action:none}
+.dessin #cG1{cursor:crosshair}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres ---------- -->
+  <aside class="box">
+    <h1>Repère de Frenet et cercle osculateur</h1>
+    <div class="row">
+      <label for="selC">Trajectoire</label>
+      <select id="selC">
+        <option value="ellipse">Ellipse</option>
+        <option value="liss">Courbe de Lissajous (1:2)</option>
+        <option value="cyclo">Cycloïde (point d'une roue)</option>
+        <option value="dessin">Trajectoire dessinée à la souris</option>
+      </select>
+    </div>
+    <div class="row">
+      <label for="selL">Loi horaire</label>
+      <select id="selL">
+        <option value="nat">Paramétrage de la courbe (u = ωt)</option>
+        <option value="cst">Vitesse scalaire constante</option>
+        <option value="acc">Accélération tangentielle constante</option>
+      </select>
+    </div>
+    <div class="row">
+      <label for="selVit">Vitesse de lecture</label>
+      <select id="selVit"><option value="1">temps réel</option><option value="0.5">ralenti × 1/2</option><option value="0.25">ralenti × 1/4</option></select>
+    </div>
+    <div class="row" data-c="ellipse"><div class="lab"><label for="sB">Rapport des demi-axes b/a</label><span class="val" id="vB"></span></div><input type="range" id="sB" min="0" max="200" step="1"></div>
+    <div class="row" data-c="liss"><div class="lab"><label for="sPhi">Déphasage φ</label><span class="val" id="vPhi"></span></div><input type="range" id="sPhi" min="0" max="200" step="1"></div>
+    <div class="row" data-c="dessin"><p class="hint" style="margin:0">Dessiner une trajectoire d'un seul trait sur la vue de dessus. Un tracé qui revient près de son point de départ est fermé.</p></div>
+    <div class="row" data-l="nat"><div class="lab"><label for="sW">Pulsation ω</label><span class="val" id="vW"></span></div><input type="range" id="sW" min="0" max="200" step="1"></div>
+    <div class="row" data-l="cst acc"><div class="lab"><label for="sV0">Vitesse initiale v₀</label><span class="val" id="vV0"></span></div><input type="range" id="sV0" min="0" max="200" step="1"></div>
+    <div class="row" data-l="acc"><div class="lab"><label for="sAt">Accélération tangentielle aₜ</label><span class="val" id="vAt"></span></div><input type="range" id="sAt" min="0" max="200" step="1"></div>
+
+    <h2>Affichage</h2>
+    <label class="chk"><input type="checkbox" id="cTN" checked><span class="pastille" style="background:var(--ink)"></span>Repère de Frenet (T, N)</label>
+    <label class="chk"><input type="checkbox" id="cOsc" checked><span class="pastille" style="background:var(--jaune)"></span>Cercle osculateur et centre de courbure</label>
+    <label class="chk"><input type="checkbox" id="cDev"><span class="pastille" style="background:#ba68c8;opacity:.6"></span>Développée (lieu des centres de courbure)</label>
+    <label class="chk"><input type="checkbox" id="cV" checked><span class="pastille" style="background:var(--bleu)"></span>Vitesse v</label>
+    <label class="chk"><input type="checkbox" id="cA" checked><span class="pastille" style="background:var(--rose)"></span>Accélération a</label>
+    <label class="chk"><input type="checkbox" id="cComp" checked><span class="pastille" style="background:linear-gradient(90deg,var(--vert) 50%,#ba68c8 50%)"></span>Composantes aₜ et aₙ</label>
+
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <button id="bCam">Vue initiale de la caméra</button>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p><p id="l5"></p><p id="l6" class="msg"></p></div>
+    <p class="hint">Vue 3D : glisser pour tourner, molette pour zoomer, clic droit pour déplacer. Le cercle osculateur est le cercle qui épouse le mieux la trajectoire au point considéré : localement, le mobile fait un mouvement circulaire de rayon ρ, d'où aₙ = v²/ρ.</p>
+  </aside>
+
+  <main class="box res" id="res" style="--rows:minmax(300px,1.8fr) minmax(170px,1fr);--rows-m:auto auto">
+    <div class="multi" style="--cols:1fr 1.15fr">
+      <div class="fig" id="v3d"><div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+      <div class="fig" id="vG1"><canvas id="cG1"></canvas><div class="cap"><span id="titreT"></span><span class="val" id="capT"></span></div></div>
+    </div>
+    <div class="multi" style="--cols:1fr 1fr 1fr">
+      <div class="fig" id="vG2"><canvas id="cG2"></canvas><div class="cap"><span><b>Accélération</b></span></div></div>
+      <div class="fig" id="vG3"><canvas id="cG3"></canvas><div class="cap"><span><b>Vitesse scalaire</b></span></div></div>
+      <div class="fig" id="vG4"><canvas id="cG4"></canvas><div class="cap"><span><b>Courbure κ = 1/ρ</b> &nbsp;(signée)</span></div></div>
+    </div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// (plot2D avec les options rétrocompatibles mt, xfmt, yfmt et marqueurs, comme dans Cinematique-Mesure-g)
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');
+const fr = (x, d) => x.toFixed(d).replace('.', ',');
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1;
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = opt.mt ?? 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const defFmt = t => fr(t, Number.isInteger(t) ? 0 : 1), xf = opt.xfmt || defFmt, yf = opt.yfmt || defFmt;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(xf(t), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(yf(t), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    if (s.line !== false) {
+      g.strokeStyle = s.color; g.lineWidth = s.lw || 2; g.setLineDash(s.dash || []); g.beginPath();
+      s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+    }
+    if (s.marker) {
+      g.setLineDash([]); const r = s.r || 4;
+      s.x.forEach((x, i) => { g.beginPath(); g.arc(X(x), Y(s.y[i]), r, 0, 2 * Math.PI);
+        if (s.marker === 'oh') { g.strokeStyle = s.color; g.lineWidth = 1.5; g.stroke(); } else { g.fillStyle = s.color; g.fill(); } });
+    }
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label && s.x.length)) {
+    const lx = W - mr - 150;
+    if (s.marker && s.line === false) { g.beginPath(); g.arc(lx + 11, ly - 4, s.r || 4, 0, 2 * Math.PI);
+      if (s.marker === 'oh') { g.strokeStyle = s.color; g.lineWidth = 1.5; g.stroke(); } else { g.fillStyle = s.color; g.fill(); } }
+    else { g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke(); g.setLineDash([]); }
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H, ml, mr, mt, mb};
+}
+
+function scene3D(container, {cam, target, fov = 34, fovNarrow = 58}) {
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0x171a1e);
+  container.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(fov, 2, 0.1, 100);
+  const C0 = new THREE.Vector3(...cam), T0 = new THREE.Vector3(...target);
+  camera.position.copy(C0); camera.lookAt(T0);
+  let controls = null;
+  if (THREE.OrbitControls) { controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.copy(T0); controls.enableDamping = true; }
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(-2, 4, 5); scene.add(dl);
+  const resize = () => { const w = container.clientWidth, h = container.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.fov = w / h < 1.4 ? fovNarrow : fov; camera.updateProjectionMatrix(); };
+  const reset = () => { camera.position.copy(C0); if (controls) controls.target.copy(T0); camera.lookAt(T0); };
+  return {renderer, scene, camera, controls, resize, reset, render(){ if (controls) controls.update(); renderer.render(scene, camera); }};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état, courbes et cinématique
+// =====================================================================================
+const N_TAB = 4000;              // échantillons de la table u → s
+const T_FEN = 10;                // s, fenêtre des graphiques
+const T_ACC = 20;                // s, durée maximale avec accélération tangentielle
+const VIOLET = '#ba68c8';
+const R_CYC = 0.5;               // m, rayon de la roue de la cycloïde
+const S = {t:0, running:false, c:'ellipse', loi:'nat', tab:null, dessin:null, trait:null};
+
+// Courbes analytiques : g(u) = [x, y, x', y', x'', y''] (dérivées par rapport à u)
+const COURBES = {
+  ellipse:{u:[0, 2 * Math.PI], ferme:true, L:2.4, g(u) { const A = 2, B = 2 * pB.value, c = Math.cos(u), s = Math.sin(u); return [A * c, B * s, -A * s, B * c, -A * c, -B * s]; }},
+  liss:{u:[0, 2 * Math.PI], ferme:true, L:2.4, g(u) { const A = 2, B = 1.2, p = pPhi.value, c = Math.cos(2 * u + p), s = Math.sin(2 * u + p);
+    return [A * Math.sin(u), B * s, A * Math.cos(u), 2 * B * c, -A * Math.sin(u), -4 * B * s]; }},
+  cyclo:{u:[0, 4 * Math.PI], ferme:false, L:3.4, g(u) { const r = R_CYC, c = Math.cos(u), s = Math.sin(u);
+    return [r * (u - s) - 2 * Math.PI * r, r * (1 - c) - r, r * (1 - c), r * s, r * s, r * c]; }},
+};
+
+// Table : abscisse curviligne s(u) pour inverser les lois horaires en s(t)
+function construireTable() {
+  const C = S.c === 'dessin' ? S.dessin : COURBES[S.c];
+  const [u0, u1] = C.u, U = new Float64Array(N_TAB), Sa = new Float64Array(N_TAB);
+  let gp = C.g(u0);
+  for (let i = 0; i < N_TAB; i++) {
+    const u = u0 + (u1 - u0) * i / (N_TAB - 1), g = C.g(u); U[i] = u;
+    Sa[i] = i ? Sa[i - 1] + 0.5 * (Math.hypot(g[2], g[3]) + Math.hypot(gp[2], gp[3])) * (u1 - u0) / (N_TAB - 1) : 0; gp = g;
+  }
+  S.tab = {C, U, S:Sa, Ltot:Sa[N_TAB - 1]};
+}
+function uDeS(s) {               // recherche dichotomique dans la table
+  const {U, S:Sa} = S.tab; let lo = 0, hi = N_TAB - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (Sa[m] <= s) lo = m; else hi = m; }
+  const f = (s - Sa[lo]) / Math.max(Sa[hi] - Sa[lo], 1e-12); return U[lo] + (U[hi] - U[lo]) * f;
+}
+
+// État cinématique à l'instant t
+function etat(t) {
+  const {C, Ltot} = S.tab, [u0, u1] = C.u;
+  let u, sd, sdd, fini = false, nat = S.loi === 'nat';
+  if (nat) {
+    const w = pW.value; u = u0 + w * t;
+    if (C.ferme) u = u0 + ((u - u0) % (u1 - u0) + (u1 - u0)) % (u1 - u0); else if (u >= u1) { u = u1; fini = true; }
+  } else {
+    const at = S.loi === 'acc' ? pAt.value : 0; let s = pV0.value * t + 0.5 * at * t * t; sd = pV0.value + at * t; sdd = at;
+    if (S.loi === 'acc' && t >= T_ACC) fini = true;
+    if (C.ferme) s = (s % Ltot + Ltot) % Ltot; else if (s >= Ltot || (s <= 0 && t > 0)) { s = Math.min(Math.max(s, 0), Ltot); fini = true; }
+    u = uDeS(s);
+  }
+  const [x, y, xu, yu, xuu, yuu] = C.g(u), vu = Math.hypot(xu, yu);
+  const reg = vu > 1e-6, T = reg ? [xu / vu, yu / vu] : [1, 0], Ng = [-T[1], T[0]];
+  const kap = reg ? (xu * yuu - yu * xuu) / vu ** 3 : Infinity;
+  let vx, vy, ax, ay;
+  if (nat) { const w = pW.value; vx = xu * w; vy = yu * w; ax = xuu * w * w; ay = yuu * w * w; sd = vu * w; }
+  else { vx = T[0] * sd; vy = T[1] * sd; ax = T[0] * sdd + Ng[0] * kap * sd * sd; ay = T[1] * sdd + Ng[1] * kap * sd * sd; }
+  const sg = kap >= 0 ? 1 : -1, Nc = [Ng[0] * sg, Ng[1] * sg], rho = 1 / Math.abs(kap);
+  return {u, x, y, vx, vy, ax, ay, T, N:Nc, kap, rho, reg, v:Math.hypot(vx, vy),
+    at:ax * T[0] + ay * T[1], an:ax * Nc[0] + ay * Nc[1], cx:x + Nc[0] * rho, cy:y + Nc[1] * rho, fini};
+}
+
+// Échelles des flèches et des graphiques : quantiles sur toute la durée (robustes aux pics des points de rebroussement)
+function references() {
+  const C = S.tab.C, nat = S.loi === 'nat';
+  let tf = nat ? (C.u[1] - C.u[0]) / pW.value : S.loi === 'cst' ? S.tab.Ltot / pV0.value : T_ACC;
+  if (!C.ferme && !nat) { tf = 0; while (tf < 60 && !etat(tf).fini) tf += 0.02; }
+  S.tFin = C.ferme && S.loi !== 'acc' ? Infinity : tf;
+  const N = 800, v = [], a = [], at = [], an = [], k = [];
+  for (let i = 0; i <= N; i++) { const e = etat(tf * i / N); if (!e.reg) continue; v.push(e.v); a.push(Math.hypot(e.ax, e.ay)); at.push(e.at); an.push(e.an); k.push(e.kap); }
+  const q = (arr, p) => { const s = [...arr].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(p * (s.length - 1)))] ?? 0; };
+  S.vref = Math.max(q(v, 1), 1e-6); S.aref = Math.max(q(a, 0.95), 1e-6);
+  S.axA = axe(Math.min(0, q(at, 0.02) * 1.1, -0.05 * S.aref), Math.max(q(a, 0.95), q(an, 0.95)) * 1.15);
+  S.axV = axe(Math.min(0, q(v, 0)), S.vref * 1.15);
+  const kl = Math.max(Math.abs(q(k, 0.03)), Math.abs(q(k, 0.97)), 0.1) * 1.15; S.axK = axe(-kl, kl);
+}
+function axe(lo, hi, n = 4) {
+  if (hi - lo < 1e-9) { lo -= 1; hi += 1; }
+  const brut = (hi - lo) / n, p = 10 ** Math.floor(Math.log10(brut)), r = brut / p;
+  const pas = Number(((r <= 1 ? 1 : r <= 2 ? 2 : r <= 2.5 ? 2.5 : r <= 5 ? 5 : 10) * p).toPrecision(6));
+  const dec = (String(pas).split('.')[1] || '').length, k0 = Math.floor(lo / pas + 1e-9), k1 = Math.ceil(hi / pas - 1e-9);
+  const ticks = []; for (let k = k0; k <= k1; k++) ticks.push(Number((k * pas).toFixed(dec)));
+  return {lim:[k0 * pas, k1 * pas], ticks, pas, fmt:t => fr(t, dec).replace('-', '−')};
+}
+const f2 = x => !isFinite(x) ? '∞' : fr(Math.abs(x) < 0.005 ? 0 : x, 2).replace('-', '−');
+
+// Trajectoire dessinée : rééchantillonnage, lissage, dérivées par différences finies
+function preparerDessin(pts) {
+  if (pts.length < 5) return null;
+  const h = 0.02, R = [pts[0]];                    // rééchantillonnage à pas constant
+  let reste = 0;
+  for (let i = 1; i < pts.length; i++) {
+    let [ax, ay] = R[R.length - 1], [bx, by] = pts[i], d = Math.hypot(bx - ax, by - ay);
+    while (d >= h) { ax += (bx - ax) * h / d; ay += (by - ay) * h / d; R.push([ax, ay]); d = Math.hypot(bx - ax, by - ay); }
+  }
+  if (R.length < 30) return null;
+  const ferme = Math.hypot(R[0][0] - R[R.length - 1][0], R[0][1] - R[R.length - 1][1]) < 0.25 && R.length > 80;
+  let n = R.length, X = R.map(p => p[0]), Y = R.map(p => p[1]);
+  const idx = j => ferme ? (j % n + n) % n : Math.min(Math.max(j, 0), n - 1);
+  const w = [], sig = 5; for (let j = -3 * sig; j <= 3 * sig; j++) w.push(Math.exp(-j * j / (2 * sig * sig)));
+  for (let passe = 0; passe < 3; passe++) {        // lissage gaussien (extrémités fixes si ouvert)
+    const nX = [], nY = [];
+    for (let i = 0; i < n; i++) {
+      let sx = 0, sy = 0, sw = 0;
+      for (let j = -3 * sig; j <= 3 * sig; j++) { if (!ferme && (i + j < 0 || i + j >= n)) continue; const k = idx(i + j), wj = w[j + 3 * sig]; sx += X[k] * wj; sy += Y[k] * wj; sw += wj; }
+      nX.push(sx / sw); nY.push(sy / sw);
+    }
+    if (!ferme) { nX[0] = X[0]; nY[0] = Y[0]; nX[n - 1] = X[n - 1]; nY[n - 1] = Y[n - 1]; }
+    X = nX; Y = nY;
+  }
+  const d1 = (A, i) => (A[idx(i + 1)] - A[idx(i - 1)]) / ((ferme || (i > 0 && i < n - 1)) ? 2 : 1);
+  const Xu = X.map((_, i) => d1(X, i)), Yu = Y.map((_, i) => d1(Y, i));
+  const Xuu = X.map((_, i) => d1(Xu, i)), Yuu = Y.map((_, i) => d1(Yu, i));
+  const m = ferme ? n : n - 1;
+  const lerp = (A, u) => { const i = Math.min(Math.floor(u), m - 1), f = u - i; return A[idx(i)] + (A[idx(i + 1)] - A[idx(i)]) * f; };
+  return {u:[0, m], ferme, L:3, g:u => [lerp(X, u), lerp(Y, u), lerp(Xu, u), lerp(Yu, u), lerp(Xuu, u), lerp(Yuu, u)]};
+}
+function dessinParDefaut() {                       // route à deux virages
+  const p = []; for (let i = 0; i <= 200; i++) { const x = -2.7 + 5.4 * i / 200; p.push([x, 1.0 * Math.sin(1.25 * x)]); }
+  return preparerDessin(p);
+}
+
+// =====================================================================================
+// [À ADAPTER] Scène 3D : sol, piste, mobile, cercle osculateur, flèches
+// =====================================================================================
+const V = scene3D($('v3d'), {cam:[0, 7.4, 6.4], target:[0, 0, 0.3], fov:38, fovNarrow:62});
+V.scene.add(new THREE.GridHelper(8, 16, 0x3a414b, 0x2a2f36));
+const P3 = (x, y, h = 0) => new THREE.Vector3(x, h, -y);
+let piste = null;
+const pisteMat = new THREE.MeshStandardMaterial({color:0x5b6470, roughness:0.85, side:THREE.DoubleSide});
+const mobile = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.1, 0.14), new THREE.MeshStandardMaterial({color:0x448aff, roughness:0.45}));
+V.scene.add(mobile);
+const NC = 128, oscGeo = new THREE.BufferGeometry(), oscPos = new Float32Array(3 * NC);
+for (let i = 0; i < NC; i++) { oscPos[3 * i] = Math.cos(2 * Math.PI * i / NC); oscPos[3 * i + 2] = Math.sin(2 * Math.PI * i / NC); }
+oscGeo.setAttribute('position', new THREE.BufferAttribute(oscPos, 3));
+const osc = new THREE.LineLoop(oscGeo, new THREE.LineBasicMaterial({color:0xffd54f})); osc.position.y = 0.03; V.scene.add(osc);
+const centre = new THREE.Mesh(new THREE.SphereGeometry(0.05, 16, 8), new THREE.MeshBasicMaterial({color:0xffd54f})); V.scene.add(centre);
+const rGeo = new THREE.BufferGeometry(); rGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+const rLigne = new THREE.Line(rGeo, new THREE.LineBasicMaterial({color:0xffd54f, transparent:true, opacity:0.6})); V.scene.add(rLigne);
+
+const HAUT = new THREE.Vector3(0, 1, 0);
+function fleche3(color) {
+  const g = new THREE.Group(), mat = new THREE.MeshStandardMaterial({color, roughness:0.4});
+  const cg = new THREE.CylinderGeometry(0.02, 0.02, 1, 12); cg.translate(0, 0.5, 0);
+  const pg = new THREE.ConeGeometry(0.055, 0.15, 16); pg.translate(0, 0.075, 0);
+  const tige = new THREE.Mesh(cg, mat), pointe = new THREE.Mesh(pg, mat);
+  g.add(tige, pointe); V.scene.add(g);
+  return {set(o, d, visible = true) {
+    let L = d.length(); g.visible = visible && L > 0.03; if (!g.visible) return;
+    L = Math.min(L, 2); const p = Math.min(1, L / 0.15), tl = Math.max(L - 0.15 * p, 0.001);
+    tige.scale.y = tl; pointe.scale.set(p, p, p); pointe.position.y = tl;
+    g.position.copy(o); g.quaternion.setFromUnitVectors(HAUT, d.clone().normalize());
+  }};
+}
+const f3v = fleche3(0x64b5f6), f3a = fleche3(0xf48fb1), f3t = fleche3(0x81c784), f3n = fleche3(0xba68c8);
+
+function construirePiste() {
+  if (piste) { piste.geometry.dispose(); V.scene.remove(piste); }
+  const C = S.tab.C, n = 600, w = 0.07, pos = [], ind = [];
+  for (let i = 0; i <= n; i++) {
+    const g = C.g(C.u[0] + (C.u[1] - C.u[0]) * i / n), vu = Math.hypot(g[2], g[3]) || 1, nx = -g[3] / vu, ny = g[2] / vu;
+    pos.push(g[0] + nx * w, 0.004, -(g[1] + ny * w), g[0] - nx * w, 0.004, -(g[1] - ny * w));
+    if (i) ind.push(2 * i - 2, 2 * i - 1, 2 * i, 2 * i - 1, 2 * i + 1, 2 * i);
+  }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(ind); geo.computeVertexNormals();
+  piste = new THREE.Mesh(geo, pisteMat); V.scene.add(piste);
+}
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+const pB = slider('sB', 'vB', [0.3, 1], {init:0.5, format:y => fr(y, 2), onChange:updateParametres});
+const pPhi = slider('sPhi', 'vPhi', [0, Math.PI], {init:0, format:y => `${fr(y * 180 / Math.PI, 0)}°`, onChange:updateParametres});
+const pW = slider('sW', 'vW', [0.2, 2], {init:0.6, format:y => `${f2(y)} rad/s`, onChange:updateParametres});
+const pV0 = slider('sV0', 'vV0', [0.2, 3], {init:1, format:y => `${f2(y)} m/s`, onChange:updateParametres});
+const pAt = slider('sAt', 'vAt', [-0.3, 0.3], {init:0.1, format:y => `${f2(y)} m/s²`, onChange:updateParametres});
+
+function changerMode() {
+  S.c = $('selC').value;
+  const optNat = $('selL').querySelector('[value=nat]'); optNat.disabled = S.c === 'dessin';
+  if (S.c === 'dessin' && $('selL').value === 'nat') $('selL').value = 'cst';
+  S.loi = $('selL').value;
+  if (S.c === 'dessin' && !S.dessin) S.dessin = dessinParDefaut();
+  for (const r of document.querySelectorAll('[data-c]')) r.classList.toggle('cache', r.dataset.c !== S.c);
+  for (const r of document.querySelectorAll('[data-l]')) r.classList.toggle('cache', !r.dataset.l.split(' ').includes(S.loi));
+  $('res').classList.toggle('dessin', S.c === 'dessin');
+  updateParametres();
+}
+function updateParametres() { construireTable(); references(); construirePiste(); initPlot(); }
+function initPlot() {
+  S.t = 0;
+  $('titre').innerHTML = '<b>Mobile sur sa trajectoire</b> &nbsp;(cercle jaune : cercle osculateur)';
+  $('titreT').innerHTML = S.c === 'dessin' ? '<b>Vue de dessus</b> &nbsp;(glisser pour dessiner une trajectoire)' : '<b>Vue de dessus</b>';
+  drawState();
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+function drawState() {
+  const E = etat(S.t), osc0 = $('cOsc').checked && E.reg && E.rho < 30, comp = $('cComp').checked;
+  mobile.position.copy(P3(E.x, E.y, 0.06)); mobile.rotation.y = Math.atan2(E.T[1], E.T[0]);
+  osc.visible = centre.visible = rLigne.visible = osc0;
+  if (osc0) {
+    osc.position.set(E.cx, 0.03, -E.cy); osc.scale.set(E.rho, 1, E.rho); centre.position.set(E.cx, 0.05, -E.cy);
+    rGeo.attributes.position.array.set([E.x, 0.05, -E.y, E.cx, 0.05, -E.cy]); rGeo.attributes.position.needsUpdate = true;
+  }
+  const o = P3(E.x, E.y, 0.16), kv = 1.1 / S.vref, ka = 1.1 / S.aref;
+  f3v.set(o, P3(E.vx * kv, E.vy * kv), $('cV').checked);
+  f3a.set(o, P3(E.ax * ka, E.ay * ka), $('cA').checked);
+  f3t.set(o, P3(E.T[0] * E.at * ka, E.T[1] * E.at * ka), comp);
+  f3n.set(o, P3(E.N[0] * E.an * ka, E.N[1] * E.an * ka), comp);
+  $('temps').textContent = `t = ${fr(S.t, 2)} s`;
+
+  $('l1').textContent = `Vitesse scalaire : v = ${f2(E.v)} m/s`;
+  $('l2').textContent = `Rayon de courbure : ρ = ${E.reg && E.rho < 1e3 ? f2(E.rho) + ' m' : '∞ (point d\'inflexion ou rebroussement)'}`;
+  $('l3').textContent = `aₜ = dv/dt = ${f2(E.at)} m/s²`;
+  $('l4').textContent = `aₙ = ${f2(E.an)} m/s² ; v²/ρ = ${E.reg ? f2(E.v * E.v / E.rho) : '—'} m/s²`;
+  $('l5').textContent = `|a| = √(aₜ² + aₙ²) = ${f2(Math.hypot(E.ax, E.ay))} m/s²`;
+  $('l6').textContent = !E.reg ? 'Point de rebroussement : v = 0, la direction de T n\'est pas définie.'
+    : Math.abs(E.kap) < 0.02 ? 'Courbure presque nulle : trajet presque rectiligne, aₙ ≈ 0.'
+    : Math.abs(E.at) < 0.005 * S.aref ? 'aₜ ≈ 0 : a est perpendiculaire à v et pointe vers le centre de courbure.'
+    : E.at > 0 ? 'aₜ > 0 : la vitesse scalaire augmente.' : 'aₜ < 0 : la vitesse scalaire diminue.';
+  $('capT').textContent = E.reg && E.rho < 1e3 ? `ρ = ${f2(E.rho)} m  ·  aₙ = v²/ρ = ${f2(E.an)} m/s²` : 'ρ = ∞';
+  drawGraphes(E);
+}
+
+// Repère orthonormé centré sur l'origine (même échelle en x et y)
+function plan(cv, L, xlabel, ylabel) {
+  const [g, W, H] = fitCanvas(cv), ml = 44, mr = 14, mt = 26, mb = 30;
+  const s = Math.min((W - ml - mr) / (2 * L), (H - mt - mb) / (2 * L)), cx = ml + (W - ml - mr) / 2, cy = mt + (H - mt - mb) / 2;
+  const X = x => cx + x * s, Y = y => cy - y * s, Lx = (W - ml - mr) / (2 * s), Ly = (H - mt - mb) / (2 * s);
+  g.clearRect(0, 0, W, H); g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  const ax = axe(-L, L, 4);
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute;
+  for (let k = Math.ceil(-Lx / ax.pas); k <= Math.floor(Lx / ax.pas); k++) { const v = k * ax.pas; g.beginPath(); g.moveTo(X(v), mt); g.lineTo(X(v), H - mb); g.stroke(); g.textAlign = 'center'; g.fillText(ax.fmt(v), X(v), H - mb + 15); }
+  for (let k = Math.ceil(-Ly / ax.pas); k <= Math.floor(Ly / ax.pas); k++) { const v = k * ax.pas; g.beginPath(); g.moveTo(ml, Y(v)); g.lineTo(W - mr, Y(v)); g.stroke(); g.textAlign = 'right'; g.fillText(ax.fmt(v), ml - 6, Y(v) + 4); }
+  g.strokeStyle = 'rgba(255,255,255,.35)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.moveTo(X(0), mt); g.lineTo(X(0), H - mb); g.stroke();
+  g.textAlign = 'right'; g.fillText(xlabel, W - mr - 2, Y(0) - 6);
+  g.textAlign = 'left'; g.fillText(ylabel, X(0) + 6, mt + 12);
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  return {g, X, Y, s, inv:(px, py) => [(px - cx) / s, (cy - py) / s], fin(){ g.restore(); }};
+}
+function fl(g, x0, y0, x1, y1, color, {w = 2.5, dash = null, head = 10} = {}) {
+  const dx = x1 - x0, dy = y1 - y0, L = Math.hypot(dx, dy); if (L < 1.5) return;
+  const ux = dx / L, uy = dy / L, h = Math.min(head, L * 0.6);
+  g.strokeStyle = color; g.fillStyle = color; g.lineWidth = w; g.setLineDash(dash || []);
+  g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1 - ux * h * 0.8, y1 - uy * h * 0.8); g.stroke(); g.setLineDash([]);
+  g.beginPath(); g.moveTo(x1, y1); g.lineTo(x1 - ux * h - uy * h * 0.42, y1 - uy * h + ux * h * 0.42); g.lineTo(x1 - ux * h + uy * h * 0.42, y1 - uy * h - ux * h * 0.42); g.closePath(); g.fill();
+}
+function etiq(g, txt, x, y, color, dx = 6, dy = -6) { g.font = '600 14px "Source Sans 3", sans-serif'; g.fillStyle = color; g.textAlign = 'left'; g.fillText(txt, x + dx, y + dy); }
+
+function drawGraphes(E = etat(S.t)) {
+  // --- Vue de dessus ---
+  const C = S.tab.C, P = plan($('cG1'), C.L, 'x (m)', 'y (m)'), g = P.g;
+  S.plan = P;
+  g.strokeStyle = 'rgba(100,181,246,.55)'; g.lineWidth = 2; g.beginPath();
+  for (let i = 0; i <= 800; i++) { const q = C.g(C.u[0] + (C.u[1] - C.u[0]) * i / 800); i ? g.lineTo(P.X(q[0]), P.Y(q[1])) : g.moveTo(P.X(q[0]), P.Y(q[1])); }
+  g.stroke();
+  if (S.trait) { g.strokeStyle = COL.jaune; g.lineWidth = 2; g.beginPath(); S.trait.forEach((p, i) => i ? g.lineTo(P.X(p[0]), P.Y(p[1])) : g.moveTo(P.X(p[0]), P.Y(p[1]))); g.stroke(); P.fin(); return; }
+  if ($('cDev').checked) {                       // développée : lieu des centres de courbure
+    g.strokeStyle = 'rgba(186,104,200,.6)'; g.lineWidth = 1.5; g.beginPath(); let prev = null;
+    for (let i = 0; i <= 1200; i++) {
+      const q = C.g(C.u[0] + (C.u[1] - C.u[0]) * i / 1200), vu = Math.hypot(q[2], q[3]), k = (q[2] * q[5] - q[3] * q[4]) / vu ** 3;
+      if (!(vu > 1e-6) || Math.abs(k) < 1 / (4 * C.L)) { prev = null; continue; }
+      const cx = q[0] - q[3] / vu / k, cy = q[1] + q[2] / vu / k;
+      if (prev && Math.hypot(cx - prev[0], cy - prev[1]) < C.L * 0.5) g.lineTo(P.X(cx), P.Y(cy)); else g.moveTo(P.X(cx), P.Y(cy));
+      prev = [cx, cy];
+    }
+    g.stroke();
+  }
+  if (S.c === 'cyclo') {                         // roue qui roule sans glisser
+    const xc = R_CYC * E.u - 2 * Math.PI * R_CYC, yc = 0;
+    g.strokeStyle = 'rgba(161,136,127,.8)'; g.lineWidth = 1.5; g.beginPath(); g.arc(P.X(xc), P.Y(yc), R_CYC * P.s, 0, 2 * Math.PI); g.stroke();
+    g.beginPath(); g.moveTo(P.X(xc), P.Y(yc)); g.lineTo(P.X(E.x), P.Y(E.y)); g.stroke();
+    g.strokeStyle = 'rgba(255,255,255,.3)'; g.beginPath(); g.moveTo(P.X(-3.5), P.Y(-R_CYC)); g.lineTo(P.X(3.5), P.Y(-R_CYC)); g.stroke();
+  }
+  const x = P.X(E.x), y = P.Y(E.y), kv = 0.9 / S.vref, ka = 0.9 / S.aref, lim = 2.2;
+  const cl = (vx, vy) => { const L = Math.hypot(vx, vy); return L > lim ? [vx * lim / L, vy * lim / L] : [vx, vy]; };
+  if ($('cOsc').checked && E.reg && E.rho < 30) {
+    g.strokeStyle = COL.jaune; g.lineWidth = 1.5; g.beginPath(); g.arc(P.X(E.cx), P.Y(E.cy), E.rho * P.s, 0, 2 * Math.PI); g.stroke();
+    g.setLineDash([4, 4]); g.beginPath(); g.moveTo(x, y); g.lineTo(P.X(E.cx), P.Y(E.cy)); g.stroke(); g.setLineDash([]);
+    g.fillStyle = COL.jaune; g.beginPath(); g.arc(P.X(E.cx), P.Y(E.cy), 4, 0, 2 * Math.PI); g.fill();
+    etiq(g, 'C', P.X(E.cx), P.Y(E.cy), COL.jaune); etiq(g, 'ρ', (x + P.X(E.cx)) / 2, (y + P.Y(E.cy)) / 2, COL.jaune, 4, -4);
+  }
+  if ($('cTN').checked && E.reg) {
+    fl(g, x, y, P.X(E.x + E.T[0] * 0.55), P.Y(E.y + E.T[1] * 0.55), COL.ink, {w:1.5, head:8}); etiq(g, 'T', P.X(E.x + E.T[0] * 0.55), P.Y(E.y + E.T[1] * 0.55), COL.ink);
+    fl(g, x, y, P.X(E.x + E.N[0] * 0.55), P.Y(E.y + E.N[1] * 0.55), COL.ink, {w:1.5, head:8}); etiq(g, 'N', P.X(E.x + E.N[0] * 0.55), P.Y(E.y + E.N[1] * 0.55), COL.ink);
+  }
+  if ($('cComp').checked) {
+    let [tx, ty] = cl(E.T[0] * E.at * ka, E.T[1] * E.at * ka); fl(g, x, y, P.X(E.x + tx), P.Y(E.y + ty), COL.vert, {w:2.5});
+    [tx, ty] = cl(E.N[0] * E.an * ka, E.N[1] * E.an * ka); fl(g, x, y, P.X(E.x + tx), P.Y(E.y + ty), VIOLET, {w:2.5});
+    if (Math.abs(E.an * ka) > 0.15) etiq(g, 'aₙ', P.X(E.x + tx), P.Y(E.y + ty), VIOLET);
+  }
+  if ($('cA').checked) { const [tx, ty] = cl(E.ax * ka, E.ay * ka); fl(g, x, y, P.X(E.x + tx), P.Y(E.y + ty), COL.rose, {w:3}); etiq(g, 'a', P.X(E.x + tx), P.Y(E.y + ty), COL.rose); }
+  if ($('cV').checked) { fl(g, x, y, P.X(E.x + E.vx * kv), P.Y(E.y + E.vy * kv), COL.bleu, {w:3}); etiq(g, 'v', P.X(E.x + E.vx * kv), P.Y(E.y + E.vy * kv), COL.bleu); }
+  g.fillStyle = COL.jaune; g.beginPath(); g.arc(x, y, 5, 0, 2 * Math.PI); g.fill();
+  P.fin();
+
+  // --- Graphiques en fonction du temps ---
+  const t0 = Math.max(0, S.t - T_FEN), ts = [], at = [], an = [], aa = [], vv = [], kk = [];
+  for (let i = 0; i <= 300; i++) {
+    const tt = t0 + (S.t - t0) * i / 300, e = etat(tt); ts.push(tt);
+    at.push(e.at); an.push(e.reg ? e.an : NaN); aa.push(Math.hypot(e.ax, e.ay)); vv.push(e.v); kk.push(e.reg ? e.kap : NaN);
+  }
+  const xt = Array.from({length:6}, (_, i) => Math.ceil(t0 / 2) * 2 + 2 * i).filter(t => t <= t0 + T_FEN);
+  const opt = (ax, yl, series) => ({xlim:[t0, t0 + T_FEN], ylim:ax.lim, yticks:ax.ticks, yfmt:ax.fmt, xticks:xt, mt:26, xlabel:'Temps t (s)', ylabel:yl, series});
+  plot2D($('cG2'), opt(S.axA, 'a (m/s²)', [{x:ts, y:aa, color:COL.rose, label:'|a|'}, {x:ts, y:at, color:COL.vert, label:'aₜ'}, {x:ts, y:an, color:VIOLET, label:'aₙ'}]));
+  plot2D($('cG3'), opt(S.axV, 'v (m/s)', [{x:ts, y:vv, color:COL.bleu}]));
+  plot2D($('cG4'), opt(S.axK, 'κ (1/m)', [{x:ts, y:kk, color:COL.jaune}]));
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'une trajectoire à la souris
+// =====================================================================================
+const cv1 = $('cG1');
+const versMonde = e => { const r = cv1.getBoundingClientRect(); return S.plan.inv(e.clientX - r.left, e.clientY - r.top); };
+cv1.addEventListener('pointerdown', e => { if (S.c !== 'dessin') return; cv1.setPointerCapture(e.pointerId); pause(); S.trait = [versMonde(e)]; drawGraphes(); });
+cv1.addEventListener('pointermove', e => { if (!S.trait || !cv1.hasPointerCapture(e.pointerId)) return; S.trait.push(versMonde(e)); drawGraphes(); });
+cv1.addEventListener('pointerup', () => {
+  if (!S.trait) return;
+  const d = preparerDessin(S.trait); S.trait = null;
+  if (d) { S.dessin = d; updateParametres(); } else drawState();
+});
+$('selC').addEventListener('change', changerMode);
+$('selL').addEventListener('change', changerMode);
+for (const id of ['cTN', 'cOsc', 'cDev', 'cV', 'cA', 'cComp']) $(id).addEventListener('change', () => drawState());
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+function pause() { S.running = false; bStart.classList.remove('on'); }
+bStart.addEventListener('click', () => { if (S.t >= S.tFin - 1e-9) S.t = 0; S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', pause);
+$('bInit').addEventListener('click', () => { pause(); initPlot(); });
+$('bCam').addEventListener('click', V.reset);
+
+const ro = new ResizeObserver(() => { V.resize(); drawGraphes(); });
+for (const id of ['v3d', 'vG1', 'vG2', 'vG3', 'vG4']) ro.observe($(id));
+if (document.fonts) document.fonts.ready.then(() => drawGraphes());
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) { S.t += dt * +$('selVit').value; if (S.t >= S.tFin) { S.t = S.tFin; pause(); } drawState(); }
+  V.render();
+  requestAnimationFrame(loop);
+}
+changerMode();
+V.resize();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

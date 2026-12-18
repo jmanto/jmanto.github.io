@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ondes – Son</title>
+<meta name="claude:search" content="Simulation interactive de la propagation d'une onde sonore longitudinale dans un gaz, un liquide ou une barre solide, rendue en 3D avec three.js. On choisit le milieu et le matériau, on règle la rigidité et la masse volumique, puis on voit les particules se comprimer et se dilater, avec les profils de déplacement et de surpression et une échelle des vitesses du son.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: salle de cours, instrument de démonstration sobre et lisible au projecteur
+   IDEA: banc d'acoustique — un tube de milieu matériel excité par un piston
+   PICTURE: le tube de particules en 3D, orientable à la souris, coloré selon la surpression
+   COLOUR and TYPE: fond ardoise sombre (comme les apps PyQt), rouge compression / bleu dilatation, jaune pour le front; Source Sans 3
+   LAYOUT: panneau de paramètres à gauche, vue 3D + profils + échelle des vitesses à droite; empilé sous 900px */
+:root{color-scheme:dark;--bg:#1e2227;--panel:#272c33;--line:#3a414b;--ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;--jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;grid-template-columns:1fr;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+.lab{display:flex;justify-content:space-between;gap:8px}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:minmax(300px,3fr) minmax(170px,1.4fr) 92px;gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:#171a1e}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:260px 200px 92px}}
+</style>
+<div class="app">
+  <aside class="box">
+    <h1>Propagation d'une onde sonore</h1>
+    <div class="row"><label for="milieu">Milieu</label><select id="milieu"></select></div>
+    <div class="row"><label for="mat">Matériau</label><select id="mat"></select></div>
+    <div class="row">
+      <div class="lab"><label for="sM" id="tM">Compressibilité K</label><span class="val" id="vM"></span></div>
+      <input type="range" id="sM" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sR">Masse volumique ρ</label><span class="val" id="vR"></span></div>
+      <input type="range" id="sR" min="0" max="200" step="1">
+    </div>
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <button id="bCam">Vue initiale de la caméra</button>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc">
+      <p id="lc"></p><p id="lf"></p><p id="ll"></p><p id="lZ"></p><p id="lr"></p>
+    </div>
+    <p class="hint">Vue 3D : glisser pour tourner, molette pour zoomer, clic droit pour déplacer.</p>
+  </aside>
+  <main class="box res">
+    <div class="fig" id="v3d"><div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+    <div class="fig" id="vProf"><canvas id="cProf"></canvas></div>
+    <div class="fig" id="vVit"><canvas id="cVit"></canvas></div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+// ---------------------------------------------------------------- Données des milieux
+const MILIEUX = {
+  "Gaz": {module:"Compressibilité", symbole:"K", M_range:[1e4,1e6], rho_range:[0.05,10], materiaux:{
+    "Air (20 °C)":[1.42e5,1.20], "Hélium":[1.69e5,0.166], "Dihydrogène":[1.43e5,0.0899], "Dioxyde de carbone":[1.31e5,1.98]}},
+  "Liquide": {module:"Compressibilité", symbole:"K", M_range:[1e8,5e10], rho_range:[500,15000], materiaux:{
+    "Eau (20 °C)":[2.2e9,1000], "Éthanol":[1.06e9,789], "Glycérine":[4.35e9,1260], "Mercure":[2.85e10,13534]}},
+  "Solide (barre)": {module:"Module de Young", symbole:"E", M_range:[1e8,5e11], rho_range:[500,20000], materiaux:{
+    "Acier":[2.1e11,7850], "Aluminium":[6.9e10,2700], "Cuivre":[1.2e11,8960], "Plomb":[1.6e10,11340], "Verre":[7.0e10,2500], "Chêne (fibres)":[1.1e10,700]}}
+};
+const REFERENCES = {"Air":344, "Eau":1483, "Acier":5172};
+const L_VUE = 5.0, LAMBDA_REF = 1.0, T_AFFICHAGE = 1.0, N_SLD = 200;
+
+const $ = id => document.getElementById(id);
+const fmt3 = x => { const s = Number(x.toPrecision(3)); return String(s).replace('.', ','); };
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+const fr = (x, d) => x.toFixed(d).replace('.', ',');
+
+// Générateur aléatoire reproductible (positions des particules)
+let seed = 1;
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+// ---------------------------------------------------------------- État
+const S = {nomMilieu:"Gaz", milieu:null, nomMat:"", M:0, rho:0, c:0, f:0, ralenti:0, lambda:0, omega:0, Z:0, t:0, running:false, A:0};
+
+// ---------------------------------------------------------------- Scène three.js
+const v3d = $('v3d');
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setClearColor(0x171a1e);
+v3d.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(32, 2, 0.1, 100);
+const CAM0 = new THREE.Vector3(2.35, 1.25, 5.3), TGT0 = new THREE.Vector3(2.35, -0.05, 0);
+camera.position.copy(CAM0);
+let controls = null;
+if (THREE.OrbitControls) { controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.copy(TGT0); controls.enableDamping = true; }
+camera.lookAt(TGT0);
+
+scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+const dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(-2, 4, 5); scene.add(dl);
+
+// Contour du milieu (tube de section 1 m × 1 m)
+const tube = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(L_VUE, 1.04, 1.04)),
+  new THREE.LineBasicMaterial({color:0x56606c}));
+tube.position.set(L_VUE/2, 0, 0); scene.add(tube);
+
+// Graduations de l'axe x (1 m)
+const ticks = [];
+for (let i = 0; i <= 5; i++) ticks.push(i, -0.52, 0.52, i, -0.62, 0.52);
+const gTicks = new THREE.BufferGeometry(); gTicks.setAttribute('position', new THREE.Float32BufferAttribute(ticks, 3));
+scene.add(new THREE.LineSegments(gTicks, new THREE.LineBasicMaterial({color:0x8a94a0})));
+
+// Piston (source)
+const piston = new THREE.Mesh(new THREE.BoxGeometry(0.15, 1.1, 1.1), new THREE.MeshStandardMaterial({color:0xa1887f, roughness:0.6}));
+scene.add(piston);
+
+// Front d'onde : plan jaune translucide
+const front = new THREE.Mesh(new THREE.PlaneGeometry(1.04, 1.04), new THREE.MeshBasicMaterial({color:0xffd54f, transparent:true, opacity:0.18, side:THREE.DoubleSide, depthWrite:false}));
+front.rotation.y = Math.PI/2; scene.add(front);
+const frontEdge = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(1.04, 1.04)), new THREE.LineBasicMaterial({color:0xffd54f}));
+frontEdge.rotation.y = Math.PI/2; scene.add(frontEdge);
+
+// Texture ronde pour les particules
+const spr = document.createElement('canvas'); spr.width = spr.height = 64;
+{ const g = spr.getContext('2d'); const gr = g.createRadialGradient(26,26,2,32,32,30);
+  gr.addColorStop(0,'#fff'); gr.addColorStop(0.75,'#ddd'); gr.addColorStop(1,'rgba(200,200,200,0)');
+  g.fillStyle = gr; g.beginPath(); g.arc(32,32,30,0,2*Math.PI); g.fill(); }
+const sprTex = new THREE.CanvasTexture(spr);
+
+let points = null, x0 = null, N = 0;
+function createParticules(nom) {
+  seed = 1;
+  let xs = [], ys = [], zs = [], size;
+  if (nom.startsWith("Solide")) { // Réseau régulier (atomes de la barre)
+    const nx = 100, ny = 8, nz = 8;
+    for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      xs.push(i * L_VUE / (nx - 1)); ys.push(-0.45 + 0.9 * j / (ny - 1)); zs.push(-0.45 + 0.9 * k / (nz - 1)); }
+    size = 0.075;
+  } else {
+    const n = nom === "Liquide" ? 7000 : 2500;
+    for (let i = 0; i < n; i++) { xs.push(rnd() * L_VUE); ys.push(-0.48 + 0.96 * rnd()); zs.push(-0.48 + 0.96 * rnd()); }
+    size = nom === "Liquide" ? 0.055 : 0.085;
+  }
+  N = xs.length; x0 = Float32Array.from(xs);
+  const pos = new Float32Array(3 * N), col = new Float32Array(3 * N);
+  for (let i = 0; i < N; i++) { pos[3*i] = xs[i]; pos[3*i+1] = ys[i]; pos[3*i+2] = zs[i]; }
+  if (points) { scene.remove(points); points.geometry.dispose(); points.material.dispose(); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  points = new THREE.Points(g, new THREE.PointsMaterial({size, vertexColors:true, map:sprTex, alphaTest:0.4, sizeAttenuation:true}));
+  scene.add(points);
+}
+
+// Palette « coolwarm » : bleu (dilatation) – gris clair – rouge (compression)
+const C_B = [0.23,0.30,0.75], C_M = [0.87,0.87,0.87], C_R = [0.71,0.02,0.15];
+function cmap(p, out, i) {
+  const a = p < 0 ? C_B : C_R, s = Math.abs(p);
+  out[i] = C_M[0] + (a[0]-C_M[0])*s; out[i+1] = C_M[1] + (a[1]-C_M[1])*s; out[i+2] = C_M[2] + (a[2]-C_M[2])*s;
+}
+
+// ---------------------------------------------------------------- Physique
+// u(x,t) = A sin(ω(t − x/c)) ; p(x,t) = p0 cos(ω(t − x/c)), nuls avant l'arrivée du front
+function onde(x, t) { const ph = S.omega * (t - x / S.c); return ph > 0 ? [Math.sin(ph), Math.cos(ph)] : [0, 0]; }
+
+// ---------------------------------------------------------------- Interface
+const selM = $('milieu'), selMat = $('mat'), sM = $('sM'), sR = $('sR');
+selM.innerHTML = Object.keys(MILIEUX).map(k => `<option>${k}</option>`).join('');
+
+function changeMilieu(nom) {
+  S.nomMilieu = nom; S.milieu = MILIEUX[nom];
+  $('tM').textContent = `${S.milieu.module} ${S.milieu.symbole}`;
+  const [Mref, rref] = Object.values(S.milieu.materiaux)[0]; // Matériau de référence
+  const cref = Math.sqrt(Mref / rref);
+  S.f = cref / LAMBDA_REF; S.ralenti = S.f * T_AFFICHAGE;
+  createParticules(nom);
+  selMat.innerHTML = Object.keys(S.milieu.materiaux).map(k => `<option>${k}</option>`).join('');
+  changeMateriau(selMat.value);
+}
+function changeMateriau(nom) {
+  S.nomMat = nom;
+  const [M, rho] = S.milieu.materiaux[nom];
+  S.M = M; S.rho = rho;
+  sM.value = logRangeInv(M, S.milieu.M_range); sR.value = logRangeInv(rho, S.milieu.rho_range);
+  updateParametres();
+}
+function updateParametres() {
+  const s = S.milieu.symbole;
+  $('vM').textContent = siFormat(S.M, 'Pa');
+  $('vR').textContent = S.rho >= 100 ? `${S.rho.toFixed(0)} kg/m³` : `${fmt3(S.rho)} kg/m³`;
+  S.c = Math.sqrt(S.M / S.rho); S.lambda = S.c / S.f; S.omega = 2 * Math.PI * S.f; S.Z = S.rho * S.c;
+  $('lc').textContent = `Vitesse du son : c = √(${s}/ρ) = ${S.c.toFixed(0)} m/s`;
+  $('lf').textContent = `Fréquence de la source : f = ${siFormat(S.f, 'Hz')}`;
+  $('ll').textContent = `Longueur d'onde : λ = c/f = ${fr(S.lambda, 2)} m`;
+  $('lZ').textContent = `Impédance acoustique : Z = ρc = ${siFormat(S.Z, 'Pa·s/m')}`;
+  $('lr').textContent = `Animation ralentie ${S.ralenti.toFixed(0)} fois`;
+  initPlot(); drawVitesse();
+}
+function initPlot() {
+  S.t = 0;
+  S.A = Math.min(0.08 * S.lambda, 0.15); // Amplitude exagérée pour être visible
+  $('titre').innerHTML = `<b>${S.nomMilieu} — ${S.nomMat}</b> &nbsp;(rouge : compression, bleu : dilatation)`;
+  drawState();
+}
+
+selM.addEventListener('change', () => changeMilieu(selM.value));
+selMat.addEventListener('change', () => changeMateriau(selMat.value));
+sM.addEventListener('input', () => { S.M = logRange(+sM.value, S.milieu.M_range); updateParametres(); });
+sR.addEventListener('input', () => { S.rho = logRange(+sR.value, S.milieu.rho_range); updateParametres(); });
+const bStart = $('bStart');
+bStart.addEventListener('click', () => { S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', () => { S.running = false; bStart.classList.remove('on'); });
+$('bInit').addEventListener('click', initPlot);
+$('bCam').addEventListener('click', () => { camera.position.copy(CAM0); if (controls) controls.target.copy(TGT0); camera.lookAt(TGT0); });
+
+// ---------------------------------------------------------------- Profils u(x), p(x) (canvas 2D)
+const cProf = $('cProf'), cVit = $('cVit');
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+const XG = Array.from({length:800}, (_, i) => i * L_VUE / 799);
+
+function drawProfils() {
+  const [g, W, H] = fitCanvas(cProf);
+  const ml = 40, mr = 14, mt = 12, mb = 34;
+  const X = x => ml + (x + 0.3) / (L_VUE + 0.3) * (W - ml - mr);
+  const Y = y => mt + (1.4 - y) / 2.8 * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.fillStyle = '#9aa3ad'; g.strokeStyle = '#3a414b'; g.lineWidth = 1;
+  // Axes et graduations
+  g.textAlign = 'center';
+  for (let i = 0; i <= 5; i++) { g.beginPath(); g.moveTo(X(i), mt); g.lineTo(X(i), H - mb); g.stroke(); g.fillText(i, X(i), H - mb + 15); }
+  g.fillText('Position x (m)', (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const y of [-1, 0, 1]) g.fillText(y, ml - 6, Y(y) + 4);
+  g.strokeStyle = '#ffffff'; g.globalAlpha = 0.5; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); g.globalAlpha = 1;
+  // Courbes
+  for (const [k, col] of [[0, '#64b5f6'], [1, '#f48fb1']]) {
+    g.strokeStyle = col; g.lineWidth = 2; g.beginPath();
+    XG.forEach((x, i) => { const v = onde(x, S.t)[k]; i ? g.lineTo(X(x), Y(v)) : g.moveTo(X(x), Y(v)); });
+    g.stroke();
+  }
+  // Front d'onde
+  const xf = Math.min(S.c * S.t, L_VUE);
+  g.strokeStyle = '#ffd54f'; g.setLineDash([5, 4]); g.lineWidth = 1;
+  g.beginPath(); g.moveTo(X(xf), mt); g.lineTo(X(xf), H - mb); g.stroke(); g.setLineDash([]);
+  // Repère de longueur d'onde
+  if (S.lambda < L_VUE) {
+    const x2 = L_VUE - 0.1, x1 = x2 - S.lambda, yy = Y(-1.25);
+    g.strokeStyle = g.fillStyle = '#e8eaed'; g.beginPath(); g.moveTo(X(x1), yy); g.lineTo(X(x2), yy); g.stroke();
+    for (const [xa, s] of [[X(x1), 1], [X(x2), -1]]) { g.beginPath(); g.moveTo(xa, yy); g.lineTo(xa + 7*s, yy - 4); g.lineTo(xa + 7*s, yy + 4); g.fill(); }
+    g.textAlign = 'center'; g.fillText('λ', (X(x1) + X(x2)) / 2, yy - 5);
+  }
+  // Légende
+  const nomP = S.milieu.symbole === 'E' ? 'Compression −σ/σ₀' : 'Surpression p/p₀';
+  g.textAlign = 'left'; let ly = mt + 14;
+  for (const [txt, col] of [['Déplacement u/A', '#64b5f6'], [nomP, '#f48fb1']]) {
+    const lx = W - mr - 150; g.strokeStyle = col; g.lineWidth = 2; g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke();
+    g.fillStyle = '#e8eaed'; g.fillText(txt, lx + 28, ly); ly += 18;
+  }
+}
+
+// ---------------------------------------------------------------- Échelle des vitesses (log)
+function drawVitesse() {
+  const [g, W, H] = fitCanvas(cVit);
+  const ml = 20, mr = 20, lo = Math.log10(30), hi = Math.log10(3e4);
+  const X = v => ml + (Math.log10(v) - lo) / (hi - lo) * (W - ml - mr);
+  const ya = H - 30;
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.strokeStyle = '#8a94a0'; g.fillStyle = '#9aa3ad'; g.lineWidth = 1;
+  g.beginPath(); g.moveTo(ml, ya); g.lineTo(W - mr, ya); g.stroke();
+  g.textAlign = 'center';
+  for (let e = 2; e <= 4; e++) { const x = X(10 ** e); g.beginPath(); g.moveTo(x, ya); g.lineTo(x, ya + 6); g.stroke(); g.fillText(`10${['²','³','⁴'][e-2]}`, x, ya + 18); }
+  for (let e = 1; e <= 4; e++) for (let m = 2; m <= 9; m++) { const v = m * 10 ** e; if (v < 30 || v > 3e4) continue; const x = X(v); g.beginPath(); g.moveTo(x, ya); g.lineTo(x, ya + 3); g.stroke(); }
+  g.textAlign = 'right'; g.fillText('Vitesse du son c (m/s)', W - mr, H - 2);
+  g.textAlign = 'center';
+  for (const [nom, v] of Object.entries(REFERENCES)) {
+    const x = X(v); g.strokeStyle = 'rgba(255,255,255,.45)'; g.beginPath(); g.moveTo(x, 22); g.lineTo(x, ya); g.stroke();
+    g.fillStyle = '#e8eaed'; g.fillText(nom, x, 16);
+  }
+  const xc = X(Math.min(Math.max(S.c, 30), 3e4));
+  g.fillStyle = '#ffd54f'; g.beginPath(); g.moveTo(xc - 8, ya - 26); g.lineTo(xc + 8, ya - 26); g.lineTo(xc, ya - 12); g.fill();
+  const lab = `${S.c.toFixed(0)} m/s`; g.font = '600 13px "Source Sans 3", sans-serif';
+  const right = xc + 12 + g.measureText(lab).width < W - mr;
+  g.textAlign = right ? 'left' : 'right'; g.fillText(lab, right ? xc + 12 : xc - 12, ya - 15);
+}
+
+// ---------------------------------------------------------------- Dessin d'un instant
+function drawState() {
+  const pos = points.geometry.attributes.position.array, col = points.geometry.attributes.color.array;
+  for (let i = 0; i < N; i++) {
+    const [u, p] = onde(x0[i], S.t);
+    pos[3*i] = x0[i] + S.A * u; cmap(p, col, 3*i);
+  }
+  points.geometry.attributes.position.needsUpdate = true; points.geometry.attributes.color.needsUpdate = true;
+  piston.position.set(-0.125 + S.A * Math.sin(S.omega * S.t), 0, 0);
+  const xf = Math.min(S.c * S.t, L_VUE);
+  front.position.x = frontEdge.position.x = xf; front.visible = frontEdge.visible = xf > 0.001;
+  $('temps').textContent = `t = ${fr(1000 * S.t, 2)} ms  |  front : x = ${fr(xf, 2)} m`;
+  drawProfils();
+}
+
+// ---------------------------------------------------------------- Boucle d'animation
+function resize3d() {
+  const w = v3d.clientWidth, h = v3d.clientHeight;
+  renderer.setSize(w, h); camera.aspect = w / h;
+  camera.fov = w / h < 1.4 ? 58 : 34; camera.updateProjectionMatrix();
+}
+const ro = new ResizeObserver(() => { resize3d(); drawProfils(); drawVitesse(); });
+ro.observe(v3d); ro.observe($('vProf')); ro.observe($('vVit'));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) { S.t += dt / S.ralenti; drawState(); }
+  if (controls) controls.update();
+  renderer.render(scene, camera);
+  requestAnimationFrame(loop);
+}
+
+changeMilieu(selM.value);
+resize3d();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Relativité – Paradoxe des jumeaux</title>
+<meta name="claude:search" content="Simulation du paradoxe des jumeaux de Langevin : voyage aller à vitesse constante, demi-tour à accélération propre constante (mouvement hyperbolique), retour. Diagrammes de Minkowski du jumeau terrestre et du jumeau voyageur (référentiel comobile instantané), lignes de simultanéité, temps propres et évaluation du temps de l'autre jumeau.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     CANEVAS DES SIMULATIONS WEB (three.js) — Jean-Marie Antonietti, 2026
+     Paradoxe des jumeaux de Langevin. Ne modifier que les sections marquées [À ADAPTER].
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+
+/* ---------- [À ADAPTER] Règles propres à cette simulation ---------- */
+.chk{display:flex;align-items:center;gap:8px;margin:6px 0;cursor:pointer;font-weight:600}
+.chk input{width:18px;height:18px;accent-color:var(--acc);margin:0}
+.tag{position:absolute;transform:translate(-50%,-100%);font-size:13px;padding:1px 6px;border-radius:4px;background:rgba(23,26,30,.8);pointer-events:none;white-space:nowrap;z-index:1;font-variant-numeric:tabular-nums}
+.clk{position:absolute;inset:0;display:grid;grid-template-columns:auto 1fr 1fr;gap:4px 20px;align-content:center;padding:8px 14px}
+.clk .who{font-weight:700}
+.warn{color:var(--orange)}
+@media(max-width:900px){.multi .fig{min-height:380px}.clk{position:static;grid-template-columns:1fr;gap:2px}.clk .who{margin-top:6px}}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres ---------- -->
+  <aside class="box">
+    <h1>Paradoxe des jumeaux</h1>
+    <div class="row">
+      <div class="lab"><label for="sB">Vitesse v = βc</label><span class="val" id="vB"></span></div>
+      <input type="range" id="sB" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sD">Distance du demi-tour D</label><span class="val" id="vD"></span></div>
+      <input type="range" id="sD" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sA">Accélération propre a</label><span class="val" id="vA"></span></div>
+      <input type="range" id="sA" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sDur">Durée de l'animation</label><span class="val" id="vDur"></span></div>
+      <input type="range" id="sDur" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sT">Instant t (horloge de A)</label><span class="val" id="vT"></span></div>
+      <input type="range" id="sT" min="0" max="1000" step="1" value="0">
+    </div>
+    <label class="chk"><input type="checkbox" id="cDiagB" checked> Diagramme du voyageur B</label>
+    <label class="chk"><input type="checkbox" id="cAutre" checked> Simultanéité de l'autre jumeau</label>
+    <label class="chk"><input type="checkbox" id="cSucc"> Simultanéités successives de B</label>
+    <label class="chk"><input type="checkbox" id="cLent" checked> Ralentir pendant le demi-tour</label>
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <button id="bCam">Vue initiale de la caméra</button>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p><p id="l5"></p><p id="l6"></p><p id="l7" class="warn"></p></div>
+    <p class="hint">Diagrammes : c = 1, temps en années, distances en années-lumière (la lumière se propage à 45°). Le diagramme de B est tracé dans son référentiel comobile instantané : il bascule pendant le demi-tour.<br>Vue 3D : glisser pour tourner, molette pour zoomer, clic droit pour déplacer.</p>
+  </aside>
+  <!-- ---------- Zone des résultats : vue 3D, rangée de deux diagrammes, bandeau des horloges ---------- -->
+  <main class="box res" style="--rows:minmax(150px,1fr) minmax(330px,3.2fr) 76px; --rows-m:200px auto auto">
+    <div class="fig" id="v3d"><div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+    <div class="multi" id="rangee">
+      <div class="fig" id="vMA"><canvas id="cMA"></canvas><div class="cap"><span><b>Diagramme de Minkowski du jumeau terrestre A</b></span></div></div>
+      <div class="fig" id="vMB"><canvas id="cMB"></canvas><div class="cap"><span><b>Diagramme du voyageur B</b> (référentiel comobile instantané)</span></div></div>
+    </div>
+    <div class="fig" id="vG2"><div class="clk">
+      <span class="who" style="color:var(--bleu)">Jumeau terrestre A</span>
+      <span>Son temps propre τ<sub>A</sub> : <span class="val" id="kAA"></span></span>
+      <span>Temps de B selon A : <span class="val" id="kAB"></span></span>
+      <span class="who" style="color:var(--rose)">Jumeau voyageur B</span>
+      <span>Son temps propre τ<sub>B</sub> : <span class="val" id="kBB"></span></span>
+      <span>Temps de A selon B : <span class="val" id="kBA"></span></span>
+    </div></div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');
+const fr = (x, d) => x.toFixed(d).replace('.', ',');
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1;
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+function scene3D(container, {cam, target, fov = 34, fovNarrow = 58}) {
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0x171a1e);
+  container.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(fov, 2, 0.1, 200);
+  const C0 = new THREE.Vector3(...cam), T0 = new THREE.Vector3(...target);
+  camera.position.copy(C0); camera.lookAt(T0);
+  let controls = null;
+  if (THREE.OrbitControls) { controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.copy(T0); controls.enableDamping = true; }
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(-2, 4, 5); scene.add(dl);
+  const resize = () => { const w = container.clientWidth, h = container.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.fov = w / h < 1.4 ? fovNarrow : fov; camera.updateProjectionMatrix(); };
+  const reset = () => { camera.position.copy(C0); if (controls) controls.target.copy(T0); camera.lookAt(T0); };
+  return {renderer, scene, camera, controls, resize, reset, render(){ if (controls) controls.update(); renderer.render(scene, camera); }};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et physique (unités : c = 1, années, années-lumière)
+// =====================================================================================
+const G_AL = 9.80665 * (365.25 * 86400) ** 2 / 9.4607304725808e15;   // 1 g en al/an² (≈ 1,03)
+const S = {t:0, running:false};
+const P = {};   // grandeurs dérivées du trajet
+const PHASES = ['aller à vitesse constante', 'demi-tour (accélération propre a)', 'retour à vitesse constante', 'arrivée : les jumeaux se retrouvent'];
+
+// Trajet de B : aller (x = βt), demi-tour hyperbolique (rapidité φ = φ0 − a·s), retour (x = β(T − t))
+function calcTrajet() {
+  const b = pB.value, D = pD.value, g = 1 / Math.sqrt(1 - b * b), phi0 = Math.atanh(b);
+  const aMin = (g - 1) / D;                          // le demi-tour seul couvre déjà la distance D
+  let a = pA.value * G_AL, force = false;
+  if (a < aMin) { a = aMin; force = true; }
+  const x1 = D - (g - 1) / a, t1 = x1 / b, tTurn = 2 * g * b / a, t2 = t1 + tTurn, T = t2 + t1;
+  const tau1 = t1 / g, tauTurn = 2 * phi0 / a, tauT = 2 * tau1 + tauTurn;
+  Object.assign(P, {b, D, g, phi0, a, force, x1, t1, tTurn, t2, T, tau1, tauTurn, tauT});
+  // Ligne d'univers de B échantillonnée en temps propre
+  P.wl = [etatBtau(0), etatBtau(tau1)];
+  for (let i = 1; i <= 80; i++) P.wl.push(etatBtau(tau1 + tauTurn * i / 80));
+  P.wl.push(etatBtau(tauT));
+  // Instants des lignes de simultanéité successives de B (8 par phase)
+  P.succ = [];
+  for (let i = 1; i <= 8; i++) P.succ.push(tau1 * i / 8, tau1 + tauTurn * i / 8, tau1 + tauTurn + tau1 * i / 8);
+}
+// État de B à l'instant t de A : position, temps propre, vitesse u, phase
+function etatB(t) {
+  const {b, g, phi0, a, x1, t1, t2, T, tau1, tauTurn, tauT} = P;
+  if (t <= t1) return {t, x:b * t, tau:t / g, u:b, ph:0};
+  if (t <= t2) { const sh = g * b - a * (t - t1), phi = Math.asinh(sh);
+    return {t, x:x1 + (g - Math.sqrt(1 + sh * sh)) / a, tau:tau1 + (phi0 - phi) / a, u:Math.tanh(phi), ph:1}; }
+  if (t <= T) return {t, x:b * (T - t), tau:tau1 + tauTurn + (t - t2) / g, u:-b, ph:2};
+  return {t, x:0, tau:tauT + (t - T), u:0, ph:3};
+}
+// Même état, repéré par le temps propre τ de B
+function etatBtau(tau) {
+  const {b, g, phi0, a, t1, t2, T, tau1, tauTurn} = P;
+  if (tau <= tau1) return etatB(tau * g);
+  if (tau <= tau1 + tauTurn) return etatB(Math.min(t1 + (g * b - Math.sinh(phi0 - a * (tau - tau1))) / a, t2));
+  return etatB(Math.min(t2 + (tau - tau1 - tauTurn) * g, T));
+}
+// Temps de A que B juge simultané à l'événement e (ligne de simultanéité de B coupant x = 0)
+const tAselonB = e => e.t - e.u * e.x;
+// Transformation vers le référentiel comobile instantané de B, origine décalée pour que B soit en (0, τB)
+function repereB(e) {
+  const g = 1 / Math.sqrt(1 - e.u * e.u);
+  return (t, x) => [g * ((x - e.x) - e.u * (t - e.t)), g * ((t - e.t) - e.u * (x - e.x)) + e.tau];
+}
+
+// =====================================================================================
+// [À ADAPTER] Scène 3D : Terre, étoile du demi-tour, vaisseau (échelle : trajet sur 8 unités)
+// =====================================================================================
+const LV = 8;
+const V = scene3D($('v3d'), {cam:[4, 2.4, 6.5], target:[4, 0, 0]});
+const terre = new THREE.Mesh(new THREE.SphereGeometry(0.35, 32, 20), new THREE.MeshStandardMaterial({color:0x64b5f6, roughness:0.6}));
+terre.position.x = -0.42; V.scene.add(terre);
+const etoile = new THREE.Mesh(new THREE.SphereGeometry(0.28, 32, 20), new THREE.MeshBasicMaterial({color:0xffd54f}));
+etoile.position.x = LV + 0.4; V.scene.add(etoile);
+const ligne = (x0, x1, c) => { const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x0, 0, 0), new THREE.Vector3(x1, 0, 0)]);
+  const l = new THREE.Line(geo, new THREE.LineBasicMaterial({color:c})); V.scene.add(l); return l; };
+ligne(0, LV, 0x5a6470);
+const zoneDT = ligne(0, LV, 0xffb74d); zoneDT.position.y = 0.004;
+const vaisseau = new THREE.Group();
+const matV = new THREE.MeshStandardMaterial({color:0xf48fb1, roughness:0.45});
+const corps = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.36, 16), matV); corps.rotation.z = Math.PI / 2;
+const nez = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.18, 16), matV); nez.rotation.z = -Math.PI / 2; nez.position.x = 0.27;
+const flamme = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.3, 12), new THREE.MeshBasicMaterial({color:0xffb74d, transparent:true, opacity:0.85}));
+flamme.rotation.z = Math.PI / 2; flamme.position.x = -0.33;
+vaisseau.add(corps, nez, flamme); V.scene.add(vaisseau);
+{ // fond d'étoiles reproductible
+  const n = 700, p = new Float32Array(3 * n);
+  for (let i = 0; i < n; i++) { const r = 40 + 20 * rnd(), th = 2 * Math.PI * rnd(), ph = Math.acos(2 * rnd() - 1);
+    p[3*i] = r * Math.sin(ph) * Math.cos(th) + 4; p[3*i+1] = r * Math.cos(ph); p[3*i+2] = r * Math.sin(ph) * Math.sin(th); }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(p, 3));
+  V.scene.add(new THREE.Points(geo, new THREE.PointsMaterial({color:0x9aa3ad, size:0.12})));
+}
+// Étiquettes HTML attachées aux objets
+const mkTag = c => { const d = document.createElement('div'); d.className = 'tag'; d.style.color = c; $('v3d').appendChild(d); return d; };
+const tagA = mkTag(COL.bleu), tagB = mkTag(COL.rose), tagE = mkTag(COL.jaune);
+tagE.style.transform = 'translate(-50%, 4px)';   // étiquette de l'étoile sous l'objet
+const vtmp = new THREE.Vector3();
+function placeTag(tag, obj, dy) {
+  vtmp.copy(obj.position); vtmp.y += dy; vtmp.project(V.camera);
+  const w = $('v3d').clientWidth, h = $('v3d').clientHeight;
+  tag.style.display = vtmp.z < 1 ? '' : 'none';
+  tag.style.left = `${(vtmp.x + 1) / 2 * w}px`; tag.style.top = `${(1 - vtmp.y) / 2 * h}px`;
+}
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+const pB = slider('sB', 'vB', [0.1, 0.99], {init:0.8, format:y => `${fr(y, 3)} c`, onChange:updateParametres});
+const pD = slider('sD', 'vD', [1, 20], {init:4, format:y => `${fr(y, 1)} al`, onChange:updateParametres});
+const pA = slider('sA', 'vA', [0.5, 100], {log:true, init:5, format:y => `${fmt3(y)} g`, onChange:updateParametres});
+const pDur = slider('sDur', 'vDur', [5, 60], {init:20, format:y => `${fr(y, 0)} s`, onChange:() => {}});
+const sT = $('sT');
+sT.addEventListener('input', () => { S.t = sT.value / 1000 * P.T; drawState(); });
+for (const id of ['cAutre', 'cSucc']) $(id).addEventListener('change', () => drawGraphes());
+$('cDiagB').addEventListener('change', () => {
+  const on = $('cDiagB').checked; $('vMB').style.display = on ? '' : 'none';
+  $('rangee').style.setProperty('--cols', on ? '1fr 1fr' : '1fr'); drawGraphes();
+});
+
+function updateParametres() {
+  calcTrajet();
+  const {g, a, T, tauT, tTurn, tauTurn, b, x1, force} = P;
+  $('l1').textContent = `Facteur de Lorentz : γ = ${fmt3(g)}`;
+  $('l2').textContent = `Durée du voyage pour A : T = ${fr(T, 2)} ans`;
+  $('l3').textContent = `Durée du voyage pour B : τ = ${fr(tauT, 2)} ans`;
+  $('l4').textContent = `Écart d'âge au retour : ${fr(T - tauT, 2)} ans`;
+  $('l5').textContent = `Demi-tour : ${fr(tTurn, 2)} ans pour A, ${fr(tauTurn, 2)} ans pour B, sur ${fmt3((g - 1) / a)} al`;
+  $('l6').textContent = `Saut du temps de A selon B pendant le demi-tour : ${fr(tTurn + 2 * b * x1, 2)} ans`;
+  $('l7').textContent = force ? `Distance trop courte : a porté à ${fmt3(a / G_AL)} g (pas de phase à vitesse constante)` : '';
+  const xs = LV * x1 / P.D;
+  zoneDT.geometry.setFromPoints([new THREE.Vector3(xs, 0, 0), new THREE.Vector3(LV, 0, 0)]);
+  initPlot();
+}
+function initPlot() {
+  S.t = 0;
+  $('titre').innerHTML = `<b>Voyage vu par A</b> &nbsp;(bleu : Terre, rose : vaisseau B, jaune : étoile du demi-tour, orange : zone d'accélération)`;
+  drawState();
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+function drawState() {
+  const e = etatB(S.t), tAB = tAselonB(e);
+  vaisseau.position.set(LV * e.x / P.D, 0, 0);
+  vaisseau.rotation.y = e.ph === 0 ? 0 : e.ph === 1 ? Math.PI * (P.phi0 - Math.atanh(e.u)) / (2 * P.phi0) : Math.PI;
+  flamme.visible = e.ph === 1;
+  tagA.textContent = `A : τ = ${fr(S.t, 2)} ans`;
+  tagB.textContent = `B : τ = ${fr(e.tau, 2)} ans`;
+  tagE.textContent = `D = ${fr(P.D, 1)} al`;
+  $('temps').textContent = `t = ${fr(S.t, 2)} ans (A)  |  ${PHASES[e.ph]}`;
+  $('vT').textContent = `${fr(S.t, 2)} ans`;
+  sT.value = Math.round(S.t / P.T * 1000);
+  $('kAA').textContent = `${fr(S.t, 2)} ans`;
+  $('kAB').textContent = `${fr(e.tau, 2)} ans`;
+  $('kBB').textContent = `${fr(e.tau, 2)} ans`;
+  $('kBA').textContent = `${fr(tAB, 2)} ans`;
+  drawGraphes();
+}
+
+const niceStep = raw => { const p = 10 ** Math.floor(Math.log10(raw)); for (const m of [1, 2, 5, 10]) if (m * p >= raw) return m * p; };
+const decs = st => Math.max(0, -Math.floor(Math.log10(st) + 1e-9));
+const rgba = (hex, a) => `rgba(${parseInt(hex.slice(1, 3), 16)},${parseInt(hex.slice(3, 5), 16)},${parseInt(hex.slice(5, 7), 16)},${a})`;
+
+// Diagramme de Minkowski : échelles égales (lumière à 45°), axes, grille, outils de tracé
+function mink(cv, {xr, tr, xlabel, ylabel}) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = 46, mr = 14, mt = 28, mb = 36, pw = W - ml - mr, ph = H - mt - mb;
+  let [x0, x1] = xr; const t0 = tr[0];
+  const k = Math.min(pw / (x1 - x0), ph / (tr[1] - t0)), cx = (x0 + x1) / 2;
+  x0 = cx - pw / (2 * k); x1 = cx + pw / (2 * k); const t1 = t0 + ph / k;
+  const X = x => ml + (x - x0) * k, Y = t => mt + ph - (t - t0) * k;
+  g.clearRect(0, 0, W, H); g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  const st = niceStep(55 / k), d = decs(st);
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (let v = Math.ceil(x0 / st) * st; v <= x1; v += st) { g.beginPath(); g.moveTo(X(v), mt); g.lineTo(X(v), mt + ph); g.stroke(); g.fillText(fr(v + 0, d), X(v), mt + ph + 15); }
+  g.textAlign = 'right';
+  for (let v = Math.ceil(t0 / st) * st; v <= t1; v += st) { g.beginPath(); g.moveTo(ml, Y(v)); g.lineTo(ml + pw, Y(v)); g.stroke(); g.fillText(fr(v + 0, d), ml - 6, Y(v) + 4); }
+  g.textAlign = 'center'; g.fillText(xlabel, ml + pw / 2, H - 4);
+  g.save(); g.translate(13, mt + ph / 2); g.rotate(-Math.PI / 2); g.fillText(ylabel, 0, 0); g.restore();
+  const M = {g, X, Y, x0, x1, t0, t1, k, W,
+    clip(){ g.save(); g.beginPath(); g.rect(ml, mt, pw, ph); g.clip(); },
+    unclip(){ g.restore(); g.setLineDash([]); },
+    path(pts, color, w = 2, dash = []) { g.strokeStyle = color; g.lineWidth = w; g.setLineDash(dash); g.beginPath();
+      pts.forEach(([x, t], i) => i ? g.lineTo(X(x), Y(t)) : g.moveTo(X(x), Y(t))); g.stroke(); g.setLineDash([]); },
+    dot(x, t, color, r = 3, ring = false) { g.fillStyle = color; g.beginPath(); g.arc(X(x), Y(t), r, 0, 2 * Math.PI); g.fill();
+      if (ring) { g.strokeStyle = COL.jaune; g.lineWidth = 1.5; g.beginPath(); g.arc(X(x), Y(t), r + 3, 0, 2 * Math.PI); g.stroke(); } },
+    label(x, t, txt, color, align = 'left', dx = 8, dy = -6) { g.font = '13px "Source Sans 3", sans-serif'; g.textAlign = align;
+      const w = g.measureText(txt).width, px = X(x) + dx, py = Y(t) + dy, lx = align === 'left' ? px : align === 'right' ? px - w : px - w / 2;
+      g.fillStyle = 'rgba(23,26,30,.8)'; g.fillRect(lx - 3, py - 12, w + 6, 16); g.fillStyle = color; g.fillText(txt, px, py); },
+    cone(x, t) { const L = 2 * (x1 - x0 + t1 - t0);
+      M.path([[x - L, t - L], [x + L, t + L]], rgba(COL.jaune, 0.35), 1, [2, 4]); M.path([[x - L, t + L], [x + L, t - L]], rgba(COL.jaune, 0.35), 1, [2, 4]); },
+    ticks(evts, color, side) { const step = P.tick, show = step * k > 16;
+      for (const [x, t, v] of evts) { M.dot(x, t, color, 2.5); if (show) { g.fillStyle = color; g.textAlign = side > 0 ? 'left' : 'right'; g.fillText(fr(v, decs(step)), X(x) + 6 * side, Y(t) + 4); } } },
+    legend(items) { let ly = mt + 14; g.textAlign = 'left';
+      for (const [txt, color, dash] of items) { const lx = ml + pw - 150; g.strokeStyle = color; g.lineWidth = 2; g.setLineDash(dash || []);
+        g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke(); g.setLineDash([]); g.fillStyle = COL.ink; g.fillText(txt, lx + 28, ly); ly += 18; } }};
+  return M;
+}
+
+function drawGraphes() {
+  const e = etatB(S.t), tAB = tAselonB(e), autre = $('cAutre').checked;
+  P.tick = niceStep(P.T / 12);
+  const passeB = P.wl.filter(w => w.t < S.t).concat([e]);
+  const ticksA = [], ticksB = [];
+  for (let v = P.tick; v <= P.T + 1e-9; v += P.tick) ticksA.push(v);
+  for (let v = P.tick; v <= P.tauT + 1e-9; v += P.tick) ticksB.push(v);
+  const LEG = [['Terre A', COL.bleu], ['Voyageur B', COL.rose], ['simultanéité', COL.mute, [6, 4]]];
+
+  // ---------- Diagramme de A (référentiel terrestre)
+  {
+    const M = mink($('cMA'), {xr:[-0.15 * P.D, 1.15 * P.D], tr:[0, P.T * 1.04], xlabel:'Position x (al)', ylabel:'Temps t (ans)'});
+    M.clip();
+    M.cone(e.x, e.t);
+    if ($('cSucc').checked) for (const tau of P.succ) if (tau <= e.tau + 1e-9) {
+      const s = etatBtau(tau), ta = tAselonB(s); M.path([[s.x, s.t], [0, ta]], rgba(COL.rose, 0.45), 1); M.dot(0, ta, rgba(COL.rose, 0.8), 2); }
+    M.path([[0, 0], [0, 2 * P.T]], rgba(COL.bleu, 0.3), 1.5);
+    M.path(P.wl.map(w => [w.x, w.t]), rgba(COL.rose, 0.3), 1.5);
+    M.path([[0, 0], [0, S.t]], COL.bleu, 2.5);
+    M.path(passeB.map(w => [w.x, w.t]), COL.rose, 2.5);
+    M.ticks(ticksA.map(v => [0, v, v]), COL.bleu, -1);
+    M.ticks(ticksB.map(v => { const s = etatBtau(v); return [s.x, s.t, v]; }), COL.rose, 1);
+    M.path([[M.x0, S.t], [M.x1, S.t]], COL.bleu, 1.2, [6, 4]);                                  // simultanéité de A
+    if (autre) { M.path([[M.x0, e.t + e.u * (M.x0 - e.x)], [M.x1, e.t + e.u * (M.x1 - e.x)]], COL.rose, 1.2, [6, 4]);  // simultanéité de B
+      M.dot(0, tAB, COL.bleu, 4, true); M.label(0, tAB, `A selon B : ${fr(tAB, 2)} ans`, COL.rose, 'left', 12, -8); }
+    M.dot(0, S.t, COL.bleu, 5, true); M.dot(e.x, e.t, COL.rose, 5, true);
+    M.label(e.x, e.t, `B selon A : ${fr(e.tau, 2)} ans`, COL.bleu, 'left', 10, 16);
+    M.unclip(); M.legend(LEG);
+  }
+  // ---------- Diagramme de B (référentiel comobile instantané)
+  if ($('cDiagB').checked) {
+    const F = repereB(e), xm = Math.max(P.D, P.b * P.tauT);
+    const M = mink($('cMB'), {xr:[-1.12 * xm, 0.15 * xm], tr:[0, P.tauT * 1.04], xlabel:'Position x′ (al)', ylabel:'Temps t′ (ans)'});
+    M.clip();
+    M.cone(0, e.tau);
+    M.path([F(-P.T, 0), F(3 * P.T, 0)], rgba(COL.bleu, 0.3), 1.5);
+    M.path(P.wl.map(w => F(w.t, w.x)), rgba(COL.rose, 0.3), 1.5);
+    M.path([F(0, 0), F(tAB, 0)], COL.bleu, 2.5);
+    M.path(passeB.map(w => F(w.t, w.x)), COL.rose, 2.5);
+    M.ticks(ticksA.map(v => [...F(v, 0), v]), COL.bleu, -1);
+    M.ticks(ticksB.map(v => { const s = etatBtau(v); return [...F(s.t, s.x), v]; }), COL.rose, 1);
+    M.path([[M.x0, e.tau], [M.x1, e.tau]], COL.rose, 1.2, [6, 4]);                               // simultanéité de B
+    if (autre) { const L = 4 * (P.D + P.T); M.path([F(S.t, -L), F(S.t, L)], COL.bleu, 1.2, [6, 4]);  // simultanéité de A
+      const [xa, ta] = F(S.t, 0); M.dot(xa, ta, COL.bleu, 3.5);
+      M.label(0, e.tau, `B selon A : ${fr(e.tau, 2)} ans`, COL.bleu, 'right', -10, 20); }
+    const [xA, tA] = F(tAB, 0);
+    M.dot(xA, tA, COL.bleu, 5, true); M.dot(0, e.tau, COL.rose, 5, true);
+    M.label(xA, tA, `A selon B : ${fr(tAB, 2)} ans`, COL.rose, 'right', -10);
+    M.unclip(); M.legend(LEG);
+  }
+}
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+const stop = () => { S.running = false; bStart.classList.remove('on'); };
+bStart.addEventListener('click', () => { if (S.t >= P.T) S.t = 0; S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', stop);
+$('bInit').addEventListener('click', initPlot);
+$('bCam').addEventListener('click', V.reset);
+
+const ro = new ResizeObserver(() => { V.resize(); V.camera.zoom = Math.min(1, V.camera.aspect / 3); V.camera.updateProjectionMatrix(); drawGraphes(); });
+for (const id of ['v3d', 'vMA', 'vMB', 'vG2']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) {
+    let rate = P.T / pDur.value;                                                       // années de A par seconde
+    if ($('cLent').checked && S.t >= P.t1 - 1e-9 && S.t < P.t2) rate = Math.min(rate, P.tTurn / 4);  // demi-tour en ≥ 4 s
+    S.t += dt * rate;
+    if (S.t >= P.T) { S.t = P.T; stop(); }
+    drawState();
+  }
+  V.render();
+  placeTag(tagA, terre, 0.6); placeTag(tagB, vaisseau, 0.45); placeTag(tagE, etoile, -0.3);
+  requestAnimationFrame(loop);
+}
+updateParametres();
+V.resize();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

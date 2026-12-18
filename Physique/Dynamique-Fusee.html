@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dynamique – Poussée d'une fusée</title>
+<meta name="claude:search" content="Simulation three.js de la poussée d'une fusée (système à masse variable) : décollage depuis le sol avec pesanteur constante, masse de structure, masse de carburant, débit massique et vitesse d'éjection réglables ; graphiques de la masse m(t) et de la vitesse v(t), comparaison avec le cas sans pesanteur, bandeau poussée / poids.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     CANEVAS DES SIMULATIONS WEB (three.js) — Jean-Marie Antonietti, 2026
+     Équivalent web de Dynamique-Ressort.pyw. Ne modifier que les sections marquées [À ADAPTER].
+     Le reste (styles, mise en page, utilitaires, boucle) est commun à toutes les simulations.
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+/* Rangée de plusieurs figures côte à côte : colonnes réglées par --cols ; .col empile des figures dans une colonne */
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+/* Notation vectorielle : flèche dessinée au-dessus de la lettre (le caractère combinant U+20D7 s'affiche mal selon les polices) */
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Règles propres à cette simulation ---------- */
+.formule{color:var(--mute);font-size:13px;line-height:1.5;margin:0 0 8px;padding:8px 10px;background:#22272d;border-radius:6px}
+.formule b{color:var(--ink);font-weight:600}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres (même ordre que dans les apps PyQt) ---------- -->
+  <aside class="box">
+    <h1>Poussée d'une fusée</h1>
+    <div class="row">
+      <div class="lab"><label for="sMs">Masse de la structure m<sub>s</sub></label><span class="val" id="vMs"></span></div>
+      <input type="range" id="sMs" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sMc">Masse de carburant m<sub>c</sub></label><span class="val" id="vMc"></span></div>
+      <input type="range" id="sMc" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sD">Débit massique D</label><span class="val" id="vD"></span></div>
+      <input type="range" id="sD" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sU">Vitesse d'éjection u</label><span class="val" id="vU"></span></div>
+      <input type="range" id="sU" min="0" max="200" step="1">
+    </div>
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <button id="bCam">Vue initiale de la caméra</button>
+    <h2>Grandeurs calculées</h2>
+    <p class="formule"><b>2<sup>e</sup> loi de Newton (masse variable)</b><br>
+      m(t)·dv/dt = D·u − m(t)·g, &nbsp;avec m(t) = m₀ − D·t<br>
+      ⇒ <b>v(t) = u·ln(m₁/m(t)) − g·(t − t₁)</b><br>
+      t₁, m₁ : instant et masse au décollage</p>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p><p id="l5"></p><p id="l6"></p><p id="l7"></p></div>
+    <p class="hint">Pesanteur supposée constante (g = 9,81 m/s²), sans frottement de l'air. La vue 3D suit la fusée.<br>
+      Vue 3D : glisser pour tourner, molette pour zoomer, clic droit pour déplacer.</p>
+  </aside>
+  <!-- ---------- [COMMUN] Zone des résultats : vue 3D, graphiques m(t) et v(t), bandeau des forces ---------- -->
+  <main class="box res" style="--rows:minmax(300px,3fr) minmax(190px,1.6fr) 92px;--rows-m:340px 490px 92px">
+    <div class="fig" id="v3d"><div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+    <div class="multi">
+      <div class="fig" id="vG1"><canvas id="cG1"></canvas></div>
+      <div class="fig" id="vG2"><canvas id="cG2"></canvas></div>
+    </div>
+    <div class="fig" id="vG3"><canvas id="cG3"></canvas></div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');          // équivalent de :.3g, virgule décimale
+const fr = (x, d) => x.toFixed(d).replace('.', ',');                            // nombre fixe de décimales
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+// Notation vectorielle en HTML (à insérer avec innerHTML) : vec('p', '₁') → p₁ surmonté d'une flèche.
+// Dans les canvas 2D (graphiques), écrire simplement « p₁ » : la flèche CSS n'y est pas disponible.
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);                     // slider → valeur (linéaire)
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1; // Aléatoire reproductible (équivalent de np.random.default_rng(1))
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+// Slider : relie un <input range>, son label de valeur et une grandeur physique
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+// Canvas 2D net quelle que soit la densité de l'écran
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+// Graphique 2D standard (équivalent d'un axe matplotlib avec le style apps.mplstyle)
+// opt = {xlim, ylim, xticks, yticks, xlabel, ylabel, series:[{x, y, color, label, dash}], vlines:[{x, color, dash}], zero:true}
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke();
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+// Scène three.js standard : fond, caméra, lumières, contrôle orbital, redimensionnement
+function scene3D(container, {cam, target, fov = 34, fovNarrow = 58}) {
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0x171a1e);
+  container.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(fov, 2, 0.1, 100);
+  const C0 = new THREE.Vector3(...cam), T0 = new THREE.Vector3(...target);
+  camera.position.copy(C0); camera.lookAt(T0);
+  let controls = null;
+  if (THREE.OrbitControls) { controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.copy(T0); controls.enableDamping = true; }
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(-2, 4, 5); scene.add(dl);
+  const resize = () => { const w = container.clientWidth, h = container.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.fov = w / h < 1.4 ? fovNarrow : fov; camera.updateProjectionMatrix(); };
+  const reset = () => { camera.position.copy(C0); if (controls) controls.target.copy(T0); camera.lookAt(T0); };
+  return {renderer, scene, camera, controls, resize, reset, render(){ if (controls) controls.update(); renderer.render(scene, camera); }};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et physique de la simulation
+// =====================================================================================
+const G = 9.81;              // m/s², pesanteur supposée constante
+const DUREE_ANIM = 12;       // s, durée réelle de l'animation de la combustion complète
+const ECH = 10;              // m par unité three.js pour le déplacement du sol dans la vue
+const NP = 300;              // nombre de points des courbes
+const S = {t:0, running:false, k:1, defil:0};
+
+// Solution analytique de m·dv/dt = D·u − m·g avec m(t) = m₀ − D·t (intégration de la 2e loi de Newton)
+// Avant le décollage, la fusée reste posée : la réaction du sol compense m·g − D·u.
+function etat(t) {
+  const tt = Math.min(Math.max(t, 0), S.tb), m = S.m0 - S.D * tt;
+  if (S.t1 === null || tt <= S.t1) return {m, v:0, z:0, a:0, sol:true};
+  const tau = tt - S.t1, r = Math.log(S.m1 / m);
+  return {m, v:S.u * r - G * tau, z:S.u * (tau - m / S.D * r) - 0.5 * G * tau * tau, a:S.F / m - G, sol:false};
+}
+
+// Choix d'une unité adaptée (facteur, symbole) pour que les graduations restent lisibles
+function unite(max, liste) { for (const [f, s] of liste) if (max / f >= 1) return [f, s]; return liste[liste.length - 1]; }
+const U_TEMPS = [[3600, 'h'], [60, 'min'], [1, 's'], [1e-3, 'ms']];
+const uTemps = max => max >= 36000 ? U_TEMPS[0] : max >= 600 ? U_TEMPS[1] : max >= 1 ? U_TEMPS[2] : U_TEMPS[3];
+const U_MASSE = [[1e6, 'kt'], [1e3, 't'], [1, 'kg']];
+const U_VIT = [[1e3, 'km/s'], [1, 'm/s'], [1e-2, 'cm/s'], [1e-3, 'mm/s']];
+const fmtTemps = t => { const [f, s] = uTemps(t); return `${fmt3(t / f)} ${s}`; };
+const fmtMasse = m => m >= 1e3 ? `${fmt3(m / 1e3)} t` : `${fmt3(m)} kg`;
+const fmtVit = v => { if (v === 0) return '0 m/s'; const [f, s] = unite(Math.abs(v), U_VIT); return `${fmt3(v / f)} ${s}`; };
+function graduations(max) {               // graduations « rondes » de 0 à max (pas de 1, 2 ou 5 × 10ⁿ)
+  const raw = max / 5, p = 10 ** Math.floor(Math.log10(raw)), n = raw / p;
+  const pas = (n < 1.5 ? 1 : n < 3.5 ? 2 : n < 7.5 ? 5 : 10) * p, ticks = [];
+  for (let i = 0; (i - 1) * pas < max * 0.9999; i++) ticks.push(+(i * pas).toPrecision(6));   // la dernière graduation couvre max
+  return ticks;
+}
+
+// =====================================================================================
+// [À ADAPTER] Scène 3D : fusée (corps translucide, réservoir, tuyère, flamme), sol, gaz éjectés
+// =====================================================================================
+const V = scene3D($('v3d'), {cam:[7, 3.2, 10], target:[0, 1.9, 0]});
+V.camera.far = 600; V.camera.updateProjectionMatrix();
+
+// Sol et pas de tir (déplacés vers le bas quand la fusée monte : la caméra suit la fusée)
+const sol = new THREE.Group(); V.scene.add(sol);
+const plan = new THREE.Mesh(new THREE.CircleGeometry(220, 64), new THREE.MeshStandardMaterial({color:0x2c3530, roughness:1}));
+plan.rotation.x = -Math.PI / 2; plan.position.y = -0.3; sol.add(plan);
+const grille = new THREE.GridHelper(440, 110, 0x4a5560, 0x39424c); grille.position.y = -0.29; sol.add(grille);
+const pas = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.3, 2.4), new THREE.MeshStandardMaterial({color:0x6d7782, roughness:0.8}));
+pas.position.y = -0.15; sol.add(pas);
+const tour = new THREE.Mesh(new THREE.BoxGeometry(0.25, 4.6, 0.25), new THREE.MeshStandardMaterial({color:0x8a5a44, roughness:0.7}));
+tour.position.set(-1.05, 2.0, 0); sol.add(tour);
+
+// Fusée (la base des ailerons est en y = 0)
+const fusee = new THREE.Group(); V.scene.add(fusee);
+const matStruct = new THREE.MeshStandardMaterial({color:0xd5d9de, roughness:0.45, metalness:0.2});
+const corps = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 2.5, 32, 1, true),
+  new THREE.MeshStandardMaterial({color:0xd5d9de, roughness:0.4, transparent:true, opacity:0.32, side:THREE.DoubleSide, depthWrite:false}));
+corps.position.y = 0.45 + 1.25; fusee.add(corps);
+const H_RES = 2.3, Y_RES = 0.55;                          // réservoir : hauteur maximale et base
+const carbu = new THREE.Mesh(new THREE.CylinderGeometry(0.31, 0.31, 1, 32), new THREE.MeshStandardMaterial({color:0xffb74d, roughness:0.6, emissive:0x553300}));
+fusee.add(carbu);
+const coiffe = new THREE.Mesh(new THREE.ConeGeometry(0.36, 0.8, 32), new THREE.MeshStandardMaterial({color:0x448aff, roughness:0.5}));
+coiffe.position.y = 2.95 + 0.4; fusee.add(coiffe);
+const fond = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.08, 32), matStruct); fond.position.y = 0.45; fusee.add(fond);
+const tuyere = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.24, 0.35, 24, 1, true), new THREE.MeshStandardMaterial({color:0x5a6068, roughness:0.5, side:THREE.DoubleSide}));
+tuyere.position.y = 0.45 - 0.175 + 0.01; fusee.add(tuyere);
+for (let i = 0; i < 3; i++) {
+  const ail = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.7, 0.45), new THREE.MeshStandardMaterial({color:0xa1887f, roughness:0.7}));
+  const a = i * 2 * Math.PI / 3; ail.position.set(0.5 * Math.cos(a), 0.4, 0.5 * Math.sin(a)); ail.rotation.y = -a; fusee.add(ail);
+}
+const Y_TUY = 0.11;                                        // sortie de la tuyère
+// Flamme : deux cônes pointant vers le bas, base à la sortie de la tuyère
+function cone(r, c, op) {
+  const geo = new THREE.ConeGeometry(r, 1, 20, 1, true); geo.rotateX(Math.PI); geo.translate(0, -0.5, 0);
+  const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({color:c, transparent:true, opacity:op, blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide}));
+  m.position.y = Y_TUY; fusee.add(m); return m;
+}
+const flamme = cone(0.2, 0xff8a3d, 0.55), coeur = cone(0.1, 0xffe08a, 0.9);
+
+// Flèches des forces (longueur proportionnelle à la force, échelle : la plus grande force initiale)
+const L_FL = 2.6;
+const flF = new THREE.ArrowHelper(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0.95, 1.7, 0), 1, 0xf48fb1);
+const flP = new THREE.ArrowHelper(new THREE.Vector3(0, -1, 0), new THREE.Vector3(-0.95, 1.7, 0), 1, 0x81c784);
+const flN = new THREE.ArrowHelper(new THREE.Vector3(0, 1, 0), new THREE.Vector3(1.55, 0, 0), 1, 0x64b5f6);
+fusee.add(flF, flP, flN);
+function fleche(f, L) { f.visible = L > 0.02; if (f.visible) f.setLength(L, Math.min(0.28, 0.5 * L), Math.min(0.16, 0.3 * L)); }
+
+// Texture ronde pour les particules
+const texRond = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+  const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.4, 'rgba(255,255,255,0.6)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
+
+// Gaz éjectés, vus dans le référentiel de la fusée : vitesse relative −u (vers le bas)
+const NG = 1500, gPos = new Float32Array(3 * NG), gCol = new Float32Array(3 * NG);
+const gVel = new Float32Array(3 * NG), gAge = new Float32Array(NG), gVie = new Float32Array(NG), gSol = new Uint8Array(NG);
+for (let i = 0; i < NG; i++) { gPos[3*i+1] = -1e4; gVie[i] = 0; gAge[i] = 1; }
+const gGeo = new THREE.BufferGeometry();
+gGeo.setAttribute('position', new THREE.BufferAttribute(gPos, 3)); gGeo.setAttribute('color', new THREE.BufferAttribute(gCol, 3));
+const gaz = new THREE.Points(gGeo, new THREE.PointsMaterial({size:0.32, map:texRond, vertexColors:true, transparent:true, blending:THREE.AdditiveBlending, depthWrite:false}));
+gaz.frustumCulled = false; V.scene.add(gaz);
+let gNext = 0, gAcc = 0;
+
+// Traînées de vitesse (air qui défile autour de la fusée en vol)
+const NT = 260, tPos = new Float32Array(6 * NT), tBase = [];
+for (let i = 0; i < NT; i++) { const a = 2 * Math.PI * rnd(), r = 2.5 + 9 * rnd(); tBase.push([r * Math.cos(a), 60 * rnd() - 25, r * Math.sin(a)]); }
+const tGeo = new THREE.BufferGeometry(); tGeo.setAttribute('position', new THREE.BufferAttribute(tPos, 3));
+const trainees = new THREE.LineSegments(tGeo, new THREE.LineBasicMaterial({color:0xbfd7ff, transparent:true, opacity:0, depthWrite:false}));
+trainees.frustumCulled = false; V.scene.add(trainees);
+
+// Animation visuelle à chaque image (dtR : temps réel écoulé)
+function animer(dtR) {
+  const e = etat(S.t), brule = S.running && S.t < S.tb, yS = -e.z / ECH;
+  // Gaz : vitesse visuelle croissante avec u, nombre de particules croissant avec le débit
+  const uVis = 3 + 7 * (S.u - 500) / 4500, taux = brule ? 120 + 110 * Math.log10(S.D) : 0;
+  gAcc += taux * dtR;
+  while (gAcc >= 1) { gAcc -= 1; const i = gNext; gNext = (gNext + 1) % NG;
+    const a = 2 * Math.PI * rnd(), r = 0.1 * Math.sqrt(rnd());
+    gPos[3*i] = r * Math.cos(a); gPos[3*i+1] = Y_TUY; gPos[3*i+2] = r * Math.sin(a);
+    gVel[3*i] = 2.2 * r * Math.cos(a) + 0.15 * (rnd() - 0.5); gVel[3*i+1] = -uVis * (0.8 + 0.4 * rnd()); gVel[3*i+2] = 2.2 * r * Math.sin(a) + 0.15 * (rnd() - 0.5);
+    gAge[i] = 0; gVie[i] = 0.7 + 0.6 * rnd(); gSol[i] = 0; }
+  for (let i = 0; i < NG; i++) {
+    if (gAge[i] >= gVie[i]) { gPos[3*i+1] = -1e4; continue; }
+    gAge[i] += dtR;
+    for (let k = 0; k < 3; k++) gPos[3*i+k] += gVel[3*i+k] * dtR;
+    if (gPos[3*i+1] < yS + 0.03) {                     // le jet s'étale sur le pas de tir
+      gPos[3*i+1] = yS + 0.03;
+      if (!gSol[i]) { gSol[i] = 1; const v = Math.abs(gVel[3*i+1]) * 0.6, a = 2 * Math.PI * rnd(); gVel[3*i] = v * Math.cos(a); gVel[3*i+1] = 0.4 * rnd(); gVel[3*i+2] = v * Math.sin(a); gVie[i] += 0.6; }
+    }
+    const f = Math.min(gAge[i] / gVie[i], 1), b = (1 - f) * 0.9;
+    gCol[3*i] = b * 1.0; gCol[3*i+1] = b * (0.85 - 0.45 * f); gCol[3*i+2] = b * (0.35 - 0.25 * f);
+  }
+  gGeo.attributes.position.needsUpdate = true; gGeo.attributes.color.needsUpdate = true;
+  // Flamme : longueur liée à u, scintillement
+  flamme.visible = coeur.visible = brule;
+  if (brule) { const L = 0.7 + 1.6 * (S.u - 500) / 4500, s = 1 + 0.12 * Math.sin(S.defil * 7 + performance.now() / 37);
+    flamme.scale.set(1, L * s, 1); coeur.scale.set(1, 0.55 * L * s, 1); }
+  // Traînées : défilement proportionnel à v / v_finale, visibles dès que le sol s'éloigne
+  const vVis = S.vf > 0 ? 28 * e.v / S.vf : 0;
+  if (S.running) S.defil += vVis * dtR;
+  const Lt = 0.05 + 1.6 * vVis / 28;
+  for (let i = 0; i < NT; i++) { const [x, y, z] = tBase[i], yy = ((y - S.defil) % 60 + 60) % 60 - 25;
+    tPos[6*i] = x; tPos[6*i+1] = yy; tPos[6*i+2] = z; tPos[6*i+3] = x; tPos[6*i+4] = yy + Lt; tPos[6*i+5] = z; }
+  tGeo.attributes.position.needsUpdate = true;
+  trainees.material.opacity = Math.min(0.55, e.z / (40 * ECH));
+}
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+const pMs = slider('sMs', 'vMs', [100, 1e6], {log:true, init:1e4, format:fmtMasse, onChange:updateParametres});
+const pMc = slider('sMc', 'vMc', [100, 1e7], {log:true, init:9e4, format:fmtMasse, onChange:updateParametres});
+const pD = slider('sD', 'vD', [1, 1e5], {log:true, init:1e3, format:y => y >= 1e3 ? `${fmt3(y / 1e3)} t/s` : `${fmt3(y)} kg/s`, onChange:updateParametres});
+const pU = slider('sU', 'vU', [500, 5000], {init:2500, format:y => `${fr(y, 0)} m/s`, onChange:updateParametres});
+
+function updateParametres() {
+  S.ms = pMs.value; S.mc = pMc.value; S.D = pD.value; S.u = pU.value;
+  S.m0 = S.ms + S.mc; S.tb = S.mc / S.D; S.F = S.D * S.u;
+  // Décollage lorsque la poussée dépasse le poids : m(t₁)·g = D·u
+  const mSeuil = S.F / G;
+  S.t1 = mSeuil > S.m0 ? 0 : mSeuil > S.ms ? (S.m0 - mSeuil) / S.D : null;
+  S.m1 = S.t1 === null ? S.m0 : S.m0 - S.D * S.t1;
+  const ef = etat(S.tb); S.vf = ef.v; S.zf = ef.z;
+  S.k = S.tb / DUREE_ANIM;                                    // facteur d'accélération (ou de ralenti) de l'animation
+  $('l1').textContent = `Poussée : F = D·u = ${siFormat(S.F, 'N')}`;
+  $('l2').textContent = `Poids initial : m₀·g = ${siFormat(S.m0 * G, 'N')}`;
+  $('l3').textContent = `Combustion : t_c = m_c/D = ${fmtTemps(S.tb)}`;
+  $('l4').textContent = S.t1 === null ? `Décollage : impossible (F < m_s·g)`
+    : S.t1 === 0 ? `Décollage : immédiat (F > m₀·g)` : `Décollage : t₁ = ${fmtTemps(S.t1)} (m = F/g = ${fmtMasse(mSeuil)})`;
+  $('l5').textContent = `Vitesse finale : v_f = ${fmtVit(S.vf)}`;
+  $('l6').textContent = `Altitude finale : z_f = ${siFormat(S.zf, 'm')}`;
+  $('l7').textContent = S.t1 === null ? `Accélération finale : a_f = 0 (posée)` : `Accélération finale : a_f = F/m_s − g = ${fmt3(S.F / S.ms - G)} m/s² (${fmt3(S.F / S.ms / G - 1)} g)`;
+  initPlot();
+}
+function initPlot() {
+  S.t = 0; S.defil = 0;
+  $('titre').innerHTML = `<b>Fusée</b> &nbsp;(flèches : <span style="color:var(--rose)">poussée</span>, <span style="color:var(--vert)">poids</span>, <span style="color:var(--bleu)">réaction du sol</span>)`;
+  drawState();
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+function drawState() {
+  const e = etat(S.t), frac = S.mc > 0 ? (e.m - S.ms) / S.mc : 0;
+  // Fusée immobile dans la vue, le sol descend
+  sol.position.y = -e.z / ECH;
+  V.renderer.setClearColor(new THREE.Color(0x1d2733).lerp(new THREE.Color(0x0c0e11), Math.min(e.z / 8e4, 1)));
+  carbu.visible = frac > 0.003; carbu.scale.y = Math.max(frac, 1e-3) * H_RES; carbu.position.y = Y_RES + 0.5 * carbu.scale.y;
+  const Fmax = Math.max(S.F, S.m0 * G), P = e.m * G;
+  const brule = S.t > 0 && S.t < S.tb;
+  fleche(flF, brule ? L_FL * S.F / Fmax : 0);
+  fleche(flP, L_FL * P / Fmax);
+  fleche(flN, e.sol ? L_FL * Math.max(P - (brule ? S.F : 0), 0) / Fmax : 0);
+  flN.visible = flN.visible && e.z < 0.5;
+  const ralenti = S.k >= 1 ? `accéléré ×${fmt3(S.k)}` : `ralenti ×${fmt3(1 / S.k)}`;
+  $('temps').textContent = `t = ${fmtTemps(S.t)}  |  z = ${siFormat(e.z, 'm')}  |  v = ${fmtVit(e.v)}  |  ${ralenti}`;
+  drawGraphes();
+}
+function drawGraphes() {
+  const [ft, st] = uTemps(S.tb), tMax = S.tb / ft, xt = graduations(tMax);
+  const tc = Math.min(S.t, S.tb), n = Math.max(2, Math.round(NP * tc / S.tb));
+  const T = Array.from({length:n}, (_, i) => tc * i / (n - 1));
+  const TF = Array.from({length:NP}, (_, i) => S.tb * i / (NP - 1));
+  const vl = S.t1 > 0 ? [{x:S.t1 / ft}] : [];
+  // Masse m(t)
+  const [fm, sm] = unite(S.m0, U_MASSE), ym = graduations(S.m0 / fm);
+  const r1 = plot2D($('cG1'), {xlim:[0, tMax], ylim:[0, ym[ym.length - 1] * 1.04], xticks:xt, yticks:ym, xlabel:`Temps t (${st})`, ylabel:`Masse m (${sm})`,
+    series:[{x:T.map(t => t / ft), y:T.map(t => etat(t).m / fm), color:COL.orange, label:'Masse m(t)'}], vlines:vl});
+  hligne(r1, S.ms / fm, COL.mute, 'structure m_s', tMax);
+  if (S.t1 > 0) hligne(r1, S.m1 / fm, COL.jaune, 'm = F/g (décollage)', tMax);
+  point(r1, tc / ft, etat(tc).m / fm, COL.orange);
+  // Vitesse v(t), avec la référence sans pesanteur v = u·ln(m₀/m)
+  const vmax = Math.max(S.u * Math.log(S.m0 / S.ms), 1e-3);       // l'échelle inclut la courbe sans pesanteur
+  const [fv, sv] = unite(vmax, U_VIT), yv = graduations(Math.max(vmax / fv, 1));
+  const vSansG = TF.map(t => S.u * Math.log(S.m0 / (S.m0 - S.D * t)) / fv);
+  const r2 = plot2D($('cG2'), {xlim:[0, tMax], ylim:[0, yv[yv.length - 1] * 1.04], xticks:xt, yticks:yv, xlabel:`Temps t (${st})`, ylabel:`Vitesse v (${sv})`,
+    series:[{x:T.map(t => t / ft), y:T.map(t => etat(t).v / fv), color:COL.bleu, label:'Vitesse v(t)'},
+            {x:TF.map(t => t / ft), y:vSansG, color:COL.mute, dash:[4, 4], label:'sans pesanteur'}], vlines:vl});
+  point(r2, tc / ft, etat(tc).v / fv, COL.bleu);
+  // Bandeau : poussée et poids à l'instant t
+  const [g, W, H] = fitCanvas($('cG3')), e = etat(S.t), brule = S.t > 0 && S.t < S.tb;
+  const F = brule ? S.F : 0, P = e.m * G, Fmax = Math.max(S.F, S.m0 * G);
+  const ml = 150, mr = 110, w = W - ml - mr;
+  g.clearRect(0, 0, W, H); g.font = '13px "Source Sans 3", sans-serif';
+  const barre = (y, val, c, txt) => { g.fillStyle = '#22272d'; g.fillRect(ml, y, w, 16); g.fillStyle = c; g.fillRect(ml, y, w * val / Fmax, 16);
+    g.fillStyle = COL.ink; g.textAlign = 'left'; g.fillText(txt, 14, y + 12); g.fillStyle = COL.jaune; g.fillText(siFormat(val, 'N'), ml + w + 10, y + 12); };
+  barre(14, F, COL.rose, 'Poussée F = D·u');
+  barre(40, P, COL.vert, 'Poids P = m·g');
+  g.fillStyle = COL.mute; g.textAlign = 'left';
+  const etatTxt = e.sol ? (brule ? 'posée sur le sol : F ≤ P, la réaction du sol compense' : 'posée sur le sol') : `en vol : a = F/m − g = ${fmt3(e.a)} m/s²`;
+  g.fillText(`Carburant restant : ${fmtMasse(Math.max(e.m - S.ms, 0))}  ·  ${etatTxt}`, 14, 78);
+}
+function hligne(r, y, c, txt, xmax) {                    // ligne horizontale en tirets avec étiquette
+  const {g, X, Y} = r; g.save(); g.strokeStyle = c; g.lineWidth = 1; g.setLineDash([5, 4]);
+  g.beginPath(); g.moveTo(X(0), Y(y)); g.lineTo(X(xmax), Y(y)); g.stroke(); g.setLineDash([]);
+  g.fillStyle = c; g.font = '12px "Source Sans 3", sans-serif'; g.textAlign = 'left'; g.fillText(txt, X(0) + 6, Y(y) - 4); g.restore();
+}
+function point(r, x, y, c) { const {g, X, Y} = r; g.fillStyle = c; g.beginPath(); g.arc(X(x), Y(y), 4, 0, 2 * Math.PI); g.fill(); }
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+bStart.addEventListener('click', () => { if (S.t >= S.tb) initPlot(); S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', () => { S.running = false; bStart.classList.remove('on'); });
+$('bInit').addEventListener('click', initPlot);
+$('bCam').addEventListener('click', V.reset);
+
+const ro = new ResizeObserver(() => { V.resize(); drawGraphes(); });
+for (const id of ['v3d', 'vG1', 'vG2', 'vG3']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) {                                         // facteur S.k : la combustion dure DUREE_ANIM secondes réelles
+    S.t += dt * S.k;
+    if (S.t >= S.tb) { S.t = S.tb; S.running = false; bStart.classList.remove('on'); }
+    drawState();
+  }
+  animer(dt);
+  V.render();
+  requestAnimationFrame(loop);
+}
+updateParametres();
+V.resize();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fluides – Chute dans un fluide visqueux</title>
+<meta name="claude:search" content="Simulation three.js d'une bille qui tombe ou remonte dans une éprouvette de glycérine, de miel, d'huile, d'eau ou d'air : poids, poussée d'Archimède et traînée, vitesse limite, loi de Stokes, nombre de Reynolds et viscosimètre à bille avec chronométrage entre deux repères.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     CANEVAS DES SIMULATIONS WEB (three.js) — Jean-Marie Antonietti, 2026
+     Simulation : chute d'une bille dans un fluide visqueux (Stokes, vitesse limite).
+     Ne modifier que les sections marquées [À ADAPTER].
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Règles propres à cette simulation ---------- */
+.calc p.alerte{color:var(--orange)}
+.calc p.alerte:empty{display:none}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres ---------- -->
+  <aside class="box">
+    <h1>Chute d'une bille dans un fluide visqueux</h1>
+    <div class="row">
+      <label for="selFluide">Fluide</label>
+      <select id="selFluide">
+        <option value="glycerine">Glycérine (η = 1,41 Pa·s)</option>
+        <option value="miel">Miel (η ≈ 10 Pa·s)</option>
+        <option value="huile">Huile moteur (η ≈ 0,25 Pa·s)</option>
+        <option value="eau">Eau (η = 1,0 mPa·s)</option>
+        <option value="air">Air (η = 18 µPa·s)</option>
+      </select>
+    </div>
+    <div class="row">
+      <label for="selBille">Matériau de la bille</label>
+      <select id="selBille">
+        <option value="acier">Acier (7850 kg/m³)</option>
+        <option value="verre">Verre (2500 kg/m³)</option>
+        <option value="alu">Aluminium (2700 kg/m³)</option>
+        <option value="nylon">Nylon (1150 kg/m³)</option>
+        <option value="pp">Polypropylène (900 kg/m³)</option>
+      </select>
+    </div>
+    <div class="row">
+      <label for="selComp">Comparaison</label>
+      <select id="selComp">
+        <option value="aucune">Aucune</option>
+        <option value="sans">Bille fantôme sans frottement (poids + poussée seulement)</option>
+      </select>
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sR">Rayon de la bille r</label><span class="val" id="vR"></span></div>
+      <input type="range" id="sR" min="0" max="200" step="1">
+    </div>
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <button id="bCam">Vue initiale de la caméra</button>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p><p id="l5"></p><p id="l6" class="alerte"></p></div>
+    <p class="hint">Vue 3D : glisser pour tourner, molette pour zoomer, clic droit pour déplacer.<br>
+      Éprouvette de 1 m de liquide ; les deux repères jaunes, distants de 60 cm, servent de viscosimètre à bille. Traînée calculée pour tout nombre de Reynolds (loi de Stokes 6πηrv aux faibles Re), avec la masse ajoutée du fluide entraîné. Le temps est adapté pour que la chute dure quelques secondes ; la bille est agrandie si elle est trop petite pour être vue.</p>
+  </aside>
+  <main class="box res" style="--rows-m:320px auto 92px">
+    <div class="fig" id="v3d"><div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+    <div class="multi" style="--cols:1fr 1fr">
+      <div class="fig" id="vG1"><canvas id="cG1"></canvas></div>
+      <div class="fig" id="vG2"><canvas id="cG2"></canvas></div>
+    </div>
+    <div class="fig" id="vG3"><canvas id="cG3"></canvas></div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');          // équivalent de :.3g, virgule décimale
+const fr = (x, d) => x.toFixed(d).replace('.', ',');                            // nombre fixe de décimales
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);                     // slider → valeur (linéaire)
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1; // Aléatoire reproductible (équivalent de np.random.default_rng(1))
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke();
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+function scene3D(container, {cam, target, fov = 34, fovNarrow = 58}) {
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0x171a1e);
+  container.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(fov, 2, 0.1, 100);
+  const C0 = new THREE.Vector3(...cam), T0 = new THREE.Vector3(...target);
+  camera.position.copy(C0); camera.lookAt(T0);
+  let controls = null;
+  if (THREE.OrbitControls) { controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.copy(T0); controls.enableDamping = true; }
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(-2, 4, 5); scene.add(dl);
+  const resize = () => { const w = container.clientWidth, h = container.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.fov = w / h < 1.4 ? fovNarrow : fov; camera.updateProjectionMatrix(); };
+  const reset = () => { camera.position.copy(C0); if (controls) controls.target.copy(T0); camera.lookAt(T0); };
+  return {renderer, scene, camera, controls, resize, reset, render(){ if (controls) controls.update(); renderer.render(scene, camera); }};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et physique de la simulation
+// m_eff·dv/dt = (ρ_s − ρ_f)·V·g − ½ρ_f·C_D(Re)·πr²·|v|·v, avec m_eff = (ρ_s + ½ρ_f)·V (masse ajoutée)
+// C_D(Re) = 24/Re·(1 + 0,15·Re^0,687) + 0,42/(1 + 42 500·Re^−1,16)  (→ Stokes 24/Re aux faibles Re)
+// =====================================================================================
+const G0 = 9.81;
+const LT = 1.0;                       // m, hauteur de liquide dans l'éprouvette
+const M1 = 0.2, M2 = 0.8;             // m, profondeur des deux repères du viscosimètre
+const K = 3;                          // unités three.js par mètre
+const RT = 0.06;                      // m, rayon de l'éprouvette
+const T_AFF = 7;                      // s, durée affichée visée pour la traversée
+const FLUIDES = {glycerine:{rho:1260, eta:1.41}, miel:{rho:1420, eta:10}, huile:{rho:870, eta:0.25}, eau:{rho:1000, eta:1.0e-3}, air:{rho:1.2, eta:1.8e-5}};
+const BILLES = {acier:7850, verre:2500, alu:2700, nylon:1150, pp:900};
+const S = {t:0, running:false};
+const CD = Re => Re < 1e-9 ? 0 : 24 / Re * (1 + 0.15 * Re ** 0.687) + 0.42 / (1 + 42500 * Re ** -1.16);
+// Accélération (positive vers le bas) ; le frottement est traité de façon semi-implicite (stable même si τ est minuscule)
+function pas(st, dt, avecFrottement) {
+  const {V, rs, rf, eta, r} = S, meff = (rs + 0.5 * rf) * V, Fg = (rs - rf) * V * G0;
+  let k = 0;
+  if (avecFrottement) { const Re = rf * Math.abs(st.v) * 2 * r / eta; k = Re > 1e-9 ? 0.5 * rf * CD(Re) * Math.PI * r * r * Math.abs(st.v) / meff : 6 * Math.PI * eta * r / meff; }
+  st.v = (st.v + dt * Fg / meff) / (1 + dt * k);
+  st.y += st.v * dt;
+}
+function trainee(v) { const Re = S.rf * Math.abs(v) * 2 * S.r / S.eta; return Re > 1e-12 ? 0.5 * S.rf * CD(Re) * Math.PI * S.r * S.r * v * Math.abs(v) : 6 * Math.PI * S.eta * S.r * v; }
+// Vitesse limite exacte (bilan des forces) par dichotomie
+function vitesseLimite() {
+  const F = Math.abs(S.rs - S.rf) * S.V * G0; let lo = 0, hi = 1e3;
+  for (let i = 0; i < 100; i++) { const m = (lo + hi) / 2; if (Math.abs(trainee(m)) < F) lo = m; else hi = m; }
+  return Math.sign(S.rs - S.rf) * (lo + hi) / 2;
+}
+function niceTicks(a, b, n = 5) {
+  if (!(b - a > 1e-15)) { a -= 0.5; b += 0.5; }
+  const raw = (b - a) / n, e = 10 ** Math.floor(Math.log10(raw)), m = raw / e;
+  const st = (m < 1.5 ? 1 : m < 3 ? 2 : m < 7 ? 5 : 10) * e;
+  const lo = Math.floor(a / st) * st, hi = Math.ceil(b / st) * st, ticks = [];
+  for (let t = lo; t <= hi + st / 2; t += st) ticks.push(+t.toPrecision(6));
+  return {lo, hi, ticks};
+}
+function plotTicks(cv, opt) { const r = plot2D(cv, {...opt, xticks:[], yticks:[]}); const {g, X, Y, H} = r;
+  g.fillStyle = COL.mute; g.font = '13px "Source Sans 3", sans-serif'; g.textAlign = 'right';
+  for (const t of opt.yticks) g.fillText(fmt3(t), (opt.ylabel ? 52 : 40) - 6, Y(t) + 4);
+  g.textAlign = 'center'; g.strokeStyle = COL.grid;
+  for (const t of opt.xticks) { g.beginPath(); g.moveTo(X(t), 12); g.lineTo(X(t), H - 34); g.stroke(); g.fillText(fmt3(t), X(t), H - 34 + 15); }
+  return r; }
+function puissance10(x, u) { if (x === 0) return `0 ${u}`; const e = Math.floor(Math.log10(Math.abs(x))), m = x / 10 ** e;
+  return e >= -2 && e <= 3 ? `${fmt3(x)} ${u}` : `${fr(m, 2)}·10${String(e).split('').map(c => c === '-' ? '⁻' : '⁰¹²³⁴⁵⁶⁷⁸⁹'[c]).join('')} ${u}`; }
+
+// =====================================================================================
+// [À ADAPTER] Scène 3D
+// =====================================================================================
+const V = scene3D($('v3d'), {cam:[0.8, 1.9, 5.6], target:[0, 1.55, 0]});
+const sol = new THREE.Mesh(new THREE.BoxGeometry(3, 0.05, 2), new THREE.MeshStandardMaterial({color:0x3a414b})); sol.position.y = -0.03; V.scene.add(sol);
+const H3 = K * LT, R3 = K * RT;
+const verre = new THREE.Mesh(new THREE.CylinderGeometry(R3, R3, H3 + 0.25, 48, 1, true), new THREE.MeshStandardMaterial({color:0xcfe3f5, transparent:true, opacity:0.18, depthWrite:false, side:THREE.DoubleSide}));
+verre.position.y = (H3 + 0.25) / 2; verre.renderOrder = 3; V.scene.add(verre);
+const liquide = new THREE.Mesh(new THREE.CylinderGeometry(R3 * 0.97, R3 * 0.97, H3, 48), new THREE.MeshStandardMaterial({color:0xffb74d, transparent:true, opacity:0.3, depthWrite:false}));
+liquide.position.y = H3 / 2; liquide.renderOrder = 2; V.scene.add(liquide);
+for (const d of [M1, M2]) { const a = new THREE.Mesh(new THREE.TorusGeometry(R3 * 1.01, 0.008, 8, 48), new THREE.MeshBasicMaterial({color:0xffd54f})); a.rotation.x = Math.PI / 2; a.position.y = H3 - K * d; V.scene.add(a); }
+const bille = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 24), new THREE.MeshStandardMaterial({color:0xe0e6ea, metalness:0.3, roughness:0.3})); V.scene.add(bille);
+const fantome = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), new THREE.MeshStandardMaterial({color:0x81c784, transparent:true, opacity:0.5})); fantome.position.x = 0.0; V.scene.add(fantome);
+function fleche(coul) { const a = new THREE.ArrowHelper(new THREE.Vector3(0, -1, 0), new THREE.Vector3(), 1, coul, 0.08, 0.05);
+  for (const o of [a.line, a.cone]) { o.material.depthTest = false; o.renderOrder = 9; } V.scene.add(a); return a; }
+const flP = fleche(0xf48fb1), flA = fleche(0x64b5f6), flD = fleche(0xffb74d);
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+const pR = slider('sR', 'vR', [0.0005, 0.015], {log:true, init:0.003, format:y => `${fmt3(y * 1000)} mm`, onChange:updateParametres});
+for (const id of ['selFluide', 'selBille', 'selComp']) $(id).addEventListener('change', updateParametres);
+
+function updateParametres() {
+  const fl = FLUIDES[$('selFluide').value];
+  Object.assign(S, {rf:fl.rho, eta:fl.eta, rs:BILLES[$('selBille').value], r:pR.value});
+  S.V = 4 / 3 * Math.PI * S.r ** 3; S.m = S.rs * S.V;
+  S.vl = vitesseLimite(); S.vs = 2 * S.r * S.r * (S.rs - S.rf) * G0 / (9 * S.eta);
+  S.monte = S.rs < S.rf;
+  const aeff = Math.abs(S.rs - S.rf) / (S.rs + 0.5 * S.rf) * G0;
+  const Tl = Math.max(LT / Math.abs(S.vl), Math.sqrt(2 * LT / aeff));
+  S.f = Tl / T_AFF;                                          // facteur d'échelle du temps
+  S.tau = (S.rs + 0.5 * S.rf) * S.V / (6 * Math.PI * S.eta * S.r);
+  const Re = S.rf * Math.abs(S.vl) * 2 * S.r / S.eta;
+  $('l1').textContent = `Forces : poids P = ${puissance10(S.m * G0, 'N')} ; poussée d'Archimède A = ${puissance10(S.rf * S.V * G0, 'N')}`;
+  $('l2').textContent = `Vitesse limite (bilan P = A + traînée) : ${puissance10(Math.abs(S.vl), 'm/s')}${S.monte ? ' (la bille remonte)' : ''}`;
+  $('l3').textContent = `Loi de Stokes : v_lim = 2r²(ρ_s − ρ_f)g/(9η) = ${puissance10(Math.abs(S.vs), 'm/s')} ${Re < 1 ? '(valable : Re < 1)' : '(non valable ici : Re > 1)'}`;
+  $('l4').textContent = `Nombre de Reynolds à la vitesse limite : Re = ρ_f·v·2r/η = ${puissance10(Re, '')}`;
+  $('l5').textContent = `Temps caractéristique de mise en vitesse (Stokes) : τ = m_eff/(6πηr) = ${puissance10(S.tau, 's')}`;
+  initPlot();
+}
+function initPlot() {
+  S.t = 0; S.b = {y:S.monte ? LT : 0, v:0}; S.g = {y:S.b.y, v:0}; S.t1 = null; S.t2 = null; S.fin = false;
+  S.hist = {t:[0], v:[0], vg:[0], D:[0]};
+  $('l6').textContent = '';
+  $('titre').innerHTML = `<b>Éprouvette</b> &nbsp;(rose : poids ; bleu : poussée d'Archimède ; orange : traînée${$('selComp').value === 'sans' ? ' ; vert : bille sans frottement' : ''})`;
+  drawState(0);
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+function drawState(dtAff) {
+  // Intégration en temps réel de la simulation : dt = dt_affiché × facteur, en sous-pas
+  if (dtAff > 0 && !S.fin) {
+    const dt = dtAff * S.f, n = 200, h = dt / n;
+    for (let i = 0; i < n; i++) {
+      const y0 = S.b.y; pas(S.b, h, true); S.t += h;
+      // Chronométrage entre les repères (sens de la descente ou de la montée)
+      const passe = d => (y0 - d) * (S.b.y - d) <= 0 && y0 !== S.b.y;
+      if (S.t1 === null && passe(S.monte ? M2 : M1)) S.t1 = S.t;
+      if (S.t2 === null && S.t1 !== null && passe(S.monte ? M1 : M2)) S.t2 = S.t;
+      if (S.g.y >= 0 && S.g.y <= LT) pas(S.g, h, false);
+      if (S.b.y > LT || S.b.y < 0) { S.b.y = Math.min(Math.max(S.b.y, 0), LT); S.fin = true; break; }
+    }
+    S.hist.t.push(S.t); S.hist.v.push(Math.abs(S.b.v)); S.hist.vg.push(Math.abs(S.g.v)); S.hist.D.push(Math.abs(trainee(S.b.v)));
+  }
+  const ra = Math.max(K * S.r, 0.05);
+  bille.scale.setScalar(ra); bille.position.set(0, H3 - K * S.b.y + (S.monte ? -ra : ra) * (S.b.y === 0 || S.b.y === LT ? 1 : 0), 0);
+  if (!S.monte && S.b.y >= LT) bille.position.y = ra; if (S.monte && S.b.y <= 0) bille.position.y = H3 - ra * 0.3;
+  fantome.visible = $('selComp').value === 'sans'; fantome.scale.setScalar(ra); fantome.position.set(R3 * 0.45, H3 - K * Math.min(Math.max(S.g.y, 0), LT), 0); bille.position.x = -R3 * (fantome.visible ? 0.45 : 0);
+  // Flèches (longueur ∝ force, le poids vaut 0,35 unité)
+  const P = S.m * G0, A = S.rf * S.V * G0, D = Math.abs(trainee(S.b.v)), k = 0.35 / Math.max(P, A), x = bille.position.x + 0.0, y = bille.position.y;
+  flP.position.set(x, y, R3 + 0.02); flP.setDirection(new THREE.Vector3(0, -1, 0)); flP.setLength(Math.max(P * k, 0.02), 0.06, 0.04);
+  flA.position.set(x - ra - 0.04, y, R3 + 0.02); flA.setDirection(new THREE.Vector3(0, 1, 0)); flA.setLength(Math.max(A * k, 0.02), 0.06, 0.04); flA.visible = A * k > 0.01;
+  flD.position.set(x + ra + 0.04, y, R3 + 0.02); flD.setDirection(new THREE.Vector3(0, S.monte ? -1 : 1, 0)); flD.setLength(Math.max(D * k, 0.001), Math.min(0.06, D * k * 0.5 + 0.001), 0.04); flD.visible = D * k > 0.01;
+  // Viscosimètre : η déduit du temps de passage (loi de Stokes)
+  if (S.t2 !== null) {
+    const vm = (M2 - M1) / (S.t2 - S.t1), etaM = 2 * S.r * S.r * Math.abs(S.rs - S.rf) * G0 / (9 * vm);
+    const ReM = S.rf * vm * 2 * S.r / S.eta;
+    $('l6').textContent = (ReM > 1 ? `Re ≈ ${puissance10(ReM, '')} > 1 : la loi de Stokes ne s'applique pas, la mesure de η par ce viscosimètre est fausse. ` : '') + `Viscosimètre : passage entre les repères en ${puissance10(S.t2 - S.t1, 's')} → v = ${puissance10(vm, 'm/s')} → η = 2r²Δρg/(9v) = ${puissance10(etaM, 'Pa·s')} (valeur réelle ${puissance10(S.eta, 'Pa·s')})`;
+  }
+  const ech = S.f >= 1 ? `accéléré ×${fmt3(S.f)}` : `ralenti ×${fmt3(1 / S.f)}`;
+  $('temps').textContent = `t = ${puissance10(S.t, 's')} (temps ${ech})  |  v = ${puissance10(Math.abs(S.b.v), 'm/s')}`;
+  drawGraphes();
+}
+function drawGraphes() {
+  if (!S.hist) return;
+  const h = S.hist, tm = Math.max(S.t, T_AFF * S.f * 0.6), xt = niceTicks(0, tm, 5).ticks.filter(t => t <= tm);
+  // 1) Vitesse
+  const vl = Math.abs(S.vl), vmax = Math.max(vl, ...(($('selComp').value === 'sans') ? [] : [0]), ...h.v) * 1.35;
+  const ser = [{x:h.t, y:h.v, color:COL.bleu, label:'Vitesse de la bille'}, {x:[0, tm], y:[vl, vl], color:COL.jaune, dash:[5, 4], label:'Vitesse limite'}];
+  if ($('selComp').value === 'sans') ser.push({x:h.t, y:h.vg, color:COL.vert, label:'Sans frottement'});
+  const tv = niceTicks(0, vmax, 4);
+  plotTicks($('cG1'), {xlim:[0, tm], ylim:[0, tv.hi], xticks:xt, yticks:tv.ticks, xlabel:'Temps t (s)', ylabel:'v (m/s)', series:ser});
+  // 2) Forces
+  const P = S.m * G0, A = S.rf * S.V * G0, tf = niceTicks(0, Math.max(P, A) * 1.4, 4);
+  plotTicks($('cG2'), {xlim:[0, tm], ylim:[0, tf.hi], xticks:xt, yticks:tf.ticks, xlabel:'Temps t (s)', ylabel:'Force (N)',
+    series:[{x:[0, tm], y:[P, P], color:COL.rose, label:'Poids P'}, {x:[0, tm], y:[A, A], color:COL.bleu, label:'Poussée A'},
+            {x:h.t, y:h.D, color:COL.orange, label:'Traînée'}, {x:[0, tm], y:[Math.abs(P - A), Math.abs(P - A)], color:COL.mute, dash:[4, 4], label:'|P − A|'}]});
+  // 3) Bandeau : bilan des forces à l'instant
+  const [g, W] = fitCanvas($('cG3')), ml = 150, w = W - ml - 120, D = Math.abs(trainee(S.b.v)), Fm = Math.max(P, A + D) * 1.05;
+  g.clearRect(0, 0, W, 200); g.font = '13px "Source Sans 3", sans-serif';
+  const barre = (y, lab, segs) => { g.fillStyle = COL.ink; g.textAlign = 'right'; g.fillText(lab, ml - 10, y + 13); let x = ml;
+    for (const [v, c] of segs) { g.fillStyle = c; g.fillRect(x, y, w * v / Fm, 18); x += w * v / Fm; }
+    g.fillStyle = COL.jaune; g.textAlign = 'left'; g.fillText(puissance10(segs.reduce((s, [v]) => s + v, 0), 'N'), x + 8, y + 13); };
+  if (!S.monte) { barre(16, 'Vers le bas : P', [[P, COL.rose]]); barre(50, 'Vers le haut : A + D', [[A, COL.bleu], [D, COL.orange]]); }
+  else { barre(16, 'Vers le haut : A', [[A, COL.bleu]]); barre(50, 'Vers le bas : P + D', [[P, COL.rose], [D, COL.orange]]); }
+}
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+bStart.addEventListener('click', () => { S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', () => { S.running = false; bStart.classList.remove('on'); });
+$('bInit').addEventListener('click', initPlot);
+$('bCam').addEventListener('click', V.reset);
+
+const ro = new ResizeObserver(() => { V.resize(); drawGraphes(); });
+for (const id of ['v3d', 'vG1', 'vG2', 'vG3']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) drawState(dt);       // le temps simulé avance de dt × S.f (facteur d'échelle)
+  V.render();
+  requestAnimationFrame(loop);
+}
+updateParametres();
+V.resize();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

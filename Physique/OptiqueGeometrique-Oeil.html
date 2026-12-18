@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Optique géométrique – L'œil et la loupe</title>
+<meta name="claude:search" content="Simulation de l'œil réduit : accommodation du cristallin selon l'âge, punctum proximum et punctum remotum, myopie, hypermétropie et presbytie, verre correcteur et loupe. Une échelle d'acuité montre ce que voit l'œil, floutée selon la tache de flou calculée sur la rétine ; le domaine de vision nette est tracé sur un axe des distances.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     SIMULATION WEB — L'œil, sa correction et la loupe
+     Construite à partir de claude/Canevas-Simulation.html. Seules les sections [À ADAPTER] diffèrent.
+     Modèle de l'œil réduit : lentille mince équivalente (cornée + cristallin) et rétine à 17 mm.
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+/* Rangée de plusieurs figures côte à côte : colonnes réglées par --cols ; .col empile des figures dans une colonne */
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+/* Notation vectorielle : flèche dessinée au-dessus de la lettre (le caractère combinant U+20D7 s'affiche mal selon les polices) */
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Styles propres à cette simulation ---------- */
+.chk{display:flex;align-items:center;gap:8px;margin:2px 0 8px;font-weight:600;cursor:pointer}
+.chk input{width:18px;height:18px;accent-color:var(--acc);margin:0}
+.row.off{opacity:.45}
+.ok{color:var(--vert)} .ko{color:var(--rose)}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:12px}
+.seg button{margin:0;font-size:15px}
+.duo{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:-4px 0 10px}
+.duo button{margin:0;font-size:14px;min-height:36px}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres (même ordre que dans les apps PyQt) ---------- -->
+  <aside class="box">
+    <h1>L'œil et la loupe</h1>
+    <div class="row"><label>Œil</label></div>
+    <div class="seg" id="segOeil">
+      <button data-o="N">Normal</button><button data-o="M">Myope</button>
+      <button data-o="H">Hypermétrope</button><button data-o="P">Presbyte</button>
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sM">Amétropie (+ myopie, − hypermétropie)</label><span class="val" id="vM"></span></div>
+      <input type="range" id="sM" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sAge">Âge</label><span class="val" id="vAge"></span></div>
+      <input type="range" id="sAge" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sP">Diamètre de la pupille</label><span class="val" id="vP"></span></div>
+      <input type="range" id="sP" min="0" max="200" step="1">
+    </div>
+    <label class="chk"><input type="checkbox" id="cInf"> Objet à l'infini</label>
+    <div class="row" id="rowS">
+      <div class="lab"><label for="sS">Distance de l'objet à l'œil</label><span class="val" id="vS"></span></div>
+      <input type="range" id="sS" min="0" max="200" step="1">
+    </div>
+    <label class="chk"><input type="checkbox" id="cCorr"> Verre correcteur (lentille de contact)</label>
+    <div class="row" id="rowC">
+      <div class="lab"><label for="sC">Vergence du verre C</label><span class="val" id="vC"></span></div>
+      <input type="range" id="sC" min="0" max="200" step="1">
+    </div>
+    <div class="duo" id="duoC"><button id="bLoin">Correction de loin</button><button id="bLire">Lire à 25 cm</button></div>
+    <label class="chk"><input type="checkbox" id="cLoupe"> Loupe</label>
+    <div class="row" id="rowFL">
+      <div class="lab"><label for="sFL">Focale de la loupe f</label><span class="val" id="vFL"></span></div>
+      <input type="range" id="sFL" min="0" max="200" step="1">
+    </div>
+    <div class="row" id="rowSL">
+      <div class="lab"><label for="sSL">Distance objet – loupe</label><span class="val" id="vSL"></span></div>
+      <input type="range" id="sSL" min="0" max="200" step="1">
+    </div>
+    <button id="bStart">Démarrer : l'objet s'approche et s'éloigne</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p><p id="l5"></p><p id="l6"></p></div>
+    <p class="hint">Vergences en dioptries (δ = m⁻¹). Le verre correcteur est supposé accolé à l'œil : sa vergence s'ajoute à celle de l'œil. La loupe est à 2 cm de l'œil.</p>
+  </aside>
+  <!-- ---------- [COMMUN] Zone des résultats : schéma, vue 3D et vue de l'œil, bandeau ---------- -->
+  <main class="box res" style="--rows: minmax(250px,1.5fr) minmax(260px,1.4fr) 110px; --rows-m: 300px 360px 130px">
+    <div class="fig" id="vR"><div class="cap"><span id="titreR"></span><span class="val" id="temps"></span></div><canvas id="cR"></canvas></div>
+    <div class="fig" id="vO"><div class="cap"><span id="titreO"></span></div><canvas id="cO"></canvas></div>
+    <div class="fig" id="vG2"><canvas id="cG2"></canvas></div>
+  </main>
+</div>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');          // équivalent de :.3g, virgule décimale
+const fr = (x, d) => x.toFixed(d).replace('.', ',');                            // nombre fixe de décimales
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+// Notation vectorielle en HTML (à insérer avec innerHTML) : vec('p', '₁') → p₁ surmonté d'une flèche.
+// Dans les canvas 2D (graphiques), écrire simplement « p₁ » : la flèche CSS n'y est pas disponible.
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);                     // slider → valeur (linéaire)
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1; // Aléatoire reproductible (équivalent de np.random.default_rng(1))
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+// Slider : relie un <input range>, son label de valeur et une grandeur physique
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+// Canvas 2D net quelle que soit la densité de l'écran
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+// Graphique 2D standard (équivalent d'un axe matplotlib avec le style apps.mplstyle)
+// opt = {xlim, ylim, xticks, yticks, xlabel, ylabel, series:[{x, y, color, label, dash}], vlines:[{x, color, dash}], zero:true}
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke();
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+// Scène three.js standard : fond, caméra, lumières, contrôle orbital, redimensionnement
+function scene3D(container, {cam, target, fov = 34, fovNarrow = 58}) {
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0x171a1e);
+  container.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(fov, 2, 0.1, 100);
+  const C0 = new THREE.Vector3(...cam), T0 = new THREE.Vector3(...target);
+  camera.position.copy(C0); camera.lookAt(T0);
+  let controls = null;
+  if (THREE.OrbitControls) { controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.copy(T0); controls.enableDamping = true; }
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(-2, 4, 5); scene.add(dl);
+  const resize = () => { const w = container.clientWidth, h = container.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.fov = w / h < 1.4 ? fovNarrow : fov; camera.updateProjectionMatrix(); };
+  const reset = () => { camera.position.copy(C0); if (controls) controls.target.copy(T0); camera.lookAt(T0); };
+  return {renderer, scene, camera, controls, resize, reset, render(){ if (controls) controls.update(); renderer.render(scene, camera); }};
+}
+
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et physique de la simulation
+// =====================================================================================
+// Vergences en dioptries (δ = m⁻¹), distances en m pour les calculs et en cm pour le schéma.
+const D_RET = 0.017;                 // m, distance lentille équivalente – rétine (œil réduit)
+const V0 = 1 / D_RET;                // δ, vergence de l'œil normal au repos (≈ 58,8 δ)
+const D_LOUPE = 0.02;                // m, distance loupe – œil
+const D_VISION = 0.25;               // m, distance de lecture de référence
+const H_LETTRE = 0.001;              // m, hauteur des lettres lues à la loupe (1 mm)
+const ACUITE = 5 / 60 * Math.PI / 180;   // rad, hauteur d'une lettre d'acuité 10/10 (5′)
+const PRESETS = {N:{M:0, age:20}, M:{M:3, age:20}, H:{M:-2, age:20}, P:{M:0, age:60}};
+const S = {o:'N', running:false, dir:-1};
+
+// Amplitude d'accommodation moyenne en fonction de l'âge (relation de Hofstetter)
+const amplitude = age => Math.max(0.25, 18.5 - 0.3 * age);
+
+// Vergence demandée pour un objet à la distance s (m, Infinity possible, négative = objet virtuel)
+const vReq = s => 1 / D_RET + (isFinite(s) ? 1 / s : 0);
+
+// État de l'œil pour un objet « vu » à la distance s : accommodation utilisée, écart de vergence et flou
+function regarder(s, C) {
+  const Vrel = V0 + S.M + C, need = vReq(s), a = Math.min(Math.max(need - Vrel, 0), S.A), V = Vrel + a, dV = need - V;
+  return {a, V, dV, beta:S.dp * Math.abs(dV), flou:S.dp * D_RET * Math.abs(dV)};   // beta : angle de flou (rad), flou : diamètre sur la rétine (m)
+}
+
+function calculer() {
+  S.M = pM.value; S.age = pAge.value; S.A = amplitude(S.age); S.dp = pP.value / 1000;
+  S.C = $('cCorr').checked ? pC.value : 0; S.loupe = $('cLoupe').checked; S.inf = $('cInf').checked;
+  S.fL = pFL.value / 100; S.sL = pSL.value / 100;
+  // Punctum remotum et punctum proximum (œil + verre accolé)
+  const r = S.M + S.C, p = r + S.A;
+  S.PR = r > 1e-9 ? 1 / r : Infinity; S.PRvirt = r < -1e-9;
+  S.PP = p > 1e-9 ? 1 / p : NaN;
+  // Distance (vue par l'œil) de ce que l'œil regarde
+  if (S.loupe) {
+    const spL = Math.abs(S.sL - S.fL) < 1e-9 ? Infinity : S.sL * S.fL / (S.sL - S.fL);   // image par la loupe (convention réelle positive)
+    S.sEff = isFinite(spL) ? D_LOUPE - spL : Infinity;                                   // distance de cette image à l'œil
+    S.alphaL = H_LETTRE / S.sL * 1;                                                      // angle apparent (œil contre la loupe)
+    S.alphaL = isFinite(spL) ? H_LETTRE * (-spL / S.sL) / (D_LOUPE - spL) : H_LETTRE / S.fL;
+    S.alpha25 = H_LETTRE / D_VISION; S.G = S.alphaL / S.alpha25;
+    S.vu25 = regarder(D_VISION, S.C);
+  } else S.sEff = S.inf ? Infinity : pS.value / 100;
+  S.vu = regarder(S.sEff, S.C);
+}
+
+// =====================================================================================
+// [À ADAPTER] Tracé des rayons (pas de vue 3D dans cette simulation)
+// =====================================================================================
+// Rayons d'un point objet sur l'axe : hauteurs dans la pupille, pentes avant/après chaque lentille (coordonnées en cm)
+function rayonsAxe(nb) {
+  const out = [], rp = S.dp * 100 / 2, Vcm = S.vu.V / 100, xL = -D_LOUPE * 100, xG = S.loupe ? xL - S.sL * 100 : null;
+  for (let k = 0; k < nb; k++) {
+    const ye = rp * (2 * k / (nb - 1) - 1), pts = [];
+    if (S.loupe) {   // objet → loupe → œil ; pente initiale choisie pour arriver à la hauteur ye dans la pupille
+      const sL = S.sL * 100, f = S.fL * 100, dl = D_LOUPE * 100, u0 = ye / (sL + dl - sL * dl / f), yL = u0 * sL, u1 = u0 - yL / f;
+      pts.push([xG, 0], [xL, yL], [0, ye]); out.push({pts, u:u1 - ye * Vcm, ye});
+    } else {
+      const s = S.sEff * 100, x0 = -3.6, y0 = isFinite(s) ? ye * (x0 + s) / s : ye;
+      pts.push([isFinite(s) && -s > x0 ? -s : x0, isFinite(s) && -s > x0 ? 0 : y0], [0, ye]);
+      const u = (isFinite(s) ? -ye / s : 0) - ye * Vcm; out.push({pts, u, ye});
+    }
+  }
+  return out;
+}
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+const fD = (y, d = 2) => `${y > 0 ? '+' : y < 0 ? '−' : ''}${fr(Math.abs(y), d)} δ`;
+const fDist = m => !isFinite(m) ? '∞' : m >= 1 ? `${fr(m, 2)} m` : `${fr(100 * m, 1)} cm`;
+const pM = slider('sM', 'vM', [-6, 8], {init:0, format:y => fD(y), onChange:() => { S.o = ''; updateParametres(); }});
+const pAge = slider('sAge', 'vAge', [10, 75], {init:20, format:y => `${Math.round(y)} ans`, onChange:() => { S.o = ''; updateParametres(); }});
+const pP = slider('sP', 'vP', [2, 8], {init:4, format:y => `${fr(y, 1)} mm`, onChange:updateParametres});
+const pS = slider('sS', 'vS', [5, 1000], {log:true, init:25, format:y => fDist(y / 100), onChange:updateParametres});
+const pC = slider('sC', 'vC', [-8, 8], {init:0, format:y => fD(y), onChange:updateParametres});
+const pFL = slider('sFL', 'vFL', [2, 15], {init:5, format:y => `${fr(y, 1)} cm`, onChange:updateParametres});
+const pSL = slider('sSL', 'vSL', [0.5, 15], {init:4.5, format:y => `${fr(y, 2)} cm`, onChange:updateParametres});
+for (const b of document.querySelectorAll('#segOeil button')) b.addEventListener('click', () => { S.o = b.dataset.o; pM.set(PRESETS[S.o].M); pAge.set(PRESETS[S.o].age); updateParametres(); });
+for (const id of ['cInf', 'cCorr', 'cLoupe']) $(id).addEventListener('change', updateParametres);
+$('bLoin').addEventListener('click', () => { $('cCorr').checked = true; pC.set(-pM.value); updateParametres(); });
+$('bLire').addEventListener('click', () => {   // PP ramené à 25 cm, sans dégrader la vision de loin plus que nécessaire
+  $('cCorr').checked = true; pC.set(Math.min(8, Math.max(-8, 1 / D_VISION - pM.value - amplitude(pAge.value)))); updateParametres();
+});
+
+function updateParametres() {
+  calculer();
+  for (const b of document.querySelectorAll('#segOeil button')) b.classList.toggle('on', b.dataset.o === S.o);
+  $('rowC').classList.toggle('off', !$('cCorr').checked); $('sC').disabled = !$('cCorr').checked;
+  for (const r of ['rowFL', 'rowSL']) $(r).classList.toggle('off', !S.loupe);
+  $('sFL').disabled = $('sSL').disabled = !S.loupe;
+  $('rowS').classList.toggle('off', S.inf || S.loupe); $('sS').disabled = S.inf || S.loupe; $('cInf').disabled = S.loupe;
+  const vu = S.vu, net = vu.beta < 0.0005;
+  $('l1').textContent = `Œil réduit : rétine à 17 mm ; vergence au repos ${fr(V0 + S.M, 1)} δ (œil normal : ${fr(V0, 1)} δ)` + (S.C ? ` ; verre ${fD(S.C)}` : '');
+  $('l2').textContent = `Amplitude d'accommodation à ${Math.round(S.age)} ans : A = ${fr(S.A, 1)} δ`;
+  $('l3').innerHTML = `Punctum remotum PR : ${S.PRvirt ? 'virtuel, derrière l\'œil (hypermétropie non corrigée)' : fDist(S.PR)} ; punctum proximum PP : ${isFinite(S.PP) ? fDist(S.PP) : '<span class="ko">aucun objet réel n\'est net</span>'}`;
+  $('l4').innerHTML = `${S.loupe ? 'Image donnée par la loupe' : 'Objet'} à ${S.sEff < 0 ? 'derrière l\'œil (objet virtuel)' : fDist(S.sEff)} : accommodation ${fr(vu.a, 2)} δ sur ${fr(S.A, 1)} δ → `
+    + (net ? '<span class="ok">image nette</span>' : `<span class="ko">floue (il manque ${fr(Math.abs(vu.dV), 2)} δ ${vu.dV > 0 ? 'de convergence' : 'de divergence'})</span>`);
+  $('l5').textContent = `Tache de flou sur la rétine : ${fr(vu.flou * 1000, 3)} mm, vue sous ${fr(vu.beta * 180 / Math.PI * 60, 1)}′ (= diamètre de la pupille × écart de vergence)`;
+  $('l6').textContent = S.loupe ? `Loupe : G = α′/α(25 cm) = ${fr(S.G, 2)} ; objet au foyer : G = 25 cm/f = ${fr(D_VISION / S.fL, 2)}`
+    : `Correction de loin idéale : C = −(amétropie) = ${fD(-S.M)}` + (S.A < 4 ? ` ; pour lire à 25 cm : C = ${fD(Math.min(8, 4 - S.M - S.A))}` : '');
+  initPlot();
+}
+function initPlot() {
+  $('titreR').innerHTML = `<b>Schéma de l'œil</b> &nbsp;(rayons issus d'un point de l'objet sur l'axe)`;
+  $('titreO').innerHTML = `<b>Ce que voit l'œil</b>`;
+  drawState();
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+function drawState() {
+  $('temps').textContent = `accommodation ${fr(S.vu.a, 2)} δ`;
+  drawGraphes();
+}
+function drawGraphes() { drawSchema(); drawVue(); drawDomaine(); }
+
+function drawSchema() {
+  const [g, W, H] = fitCanvas($('cR'));
+  g.clearRect(0, 0, W, H);
+  const xmin = S.loupe ? -(D_LOUPE + S.sL) * 100 - 0.5 : -3.7, xmax = 2.35, ym = 1.35, mt = 26;
+  const sc = Math.min((W - 20) / (xmax - xmin), (H - mt - 12) / (2 * ym)), ox = (W - (xmax - xmin) * sc) / 2;
+  const X = x => ox + (x - xmin) * sc, cy = mt + (H - mt) / 2, Y = y => cy - y * sc;
+  g.setLineDash([6, 5]); g.strokeStyle = 'rgba(154,163,173,0.5)'; g.lineWidth = 1; g.beginPath(); g.moveTo(0, cy); g.lineTo(W, cy); g.stroke(); g.setLineDash([]);
+  // Globe, rétine, cornée, iris, cristallin
+  g.fillStyle = 'rgba(232,234,237,0.05)'; g.strokeStyle = 'rgba(232,234,237,0.45)'; g.lineWidth = 1.5;
+  g.beginPath(); g.arc(X(0.55), cy, 1.15 * sc, 0, 2 * Math.PI); g.fill(); g.stroke();
+  g.strokeStyle = '#e57373'; g.lineWidth = 4; g.beginPath(); g.arc(X(0.55), cy, 1.15 * sc, -0.95, 0.95); g.stroke();
+  g.strokeStyle = 'rgba(144,202,249,0.9)'; g.lineWidth = 2; g.beginPath(); g.arc(X(0.15), cy, 0.78 * sc, Math.PI - 0.72, Math.PI + 0.72); g.stroke();
+  if ($('cCorr').checked && Math.abs(S.C) > 0.01) { g.strokeStyle = COL.vert; g.lineWidth = 3; g.beginPath(); g.arc(X(0.12), cy, 0.82 * sc, Math.PI - 0.6, Math.PI + 0.6); g.stroke(); }
+  const rp = S.dp * 100 / 2; g.strokeStyle = '#5d8aa8'; g.lineWidth = 5;
+  g.beginPath(); g.moveTo(X(-0.12), Y(rp)); g.lineTo(X(-0.12), Y(0.62)); g.moveTo(X(-0.12), Y(-rp)); g.lineTo(X(-0.12), Y(-0.62)); g.stroke();
+  g.fillStyle = 'rgba(100,181,246,0.35)'; g.strokeStyle = COL.bleu; g.lineWidth = 1.5;
+  g.beginPath(); g.ellipse(X(0.12), cy, (0.17 + 0.012 * S.vu.a) * sc, 0.45 * sc, 0, 0, 2 * Math.PI); g.fill(); g.stroke();
+  // Loupe et objet
+  if (S.loupe) {
+    const xL = X(-D_LOUPE * 100), A = 1.2 * sc;
+    g.strokeStyle = g.fillStyle = COL.bleu; g.lineWidth = 2.5; g.beginPath(); g.moveTo(xL, cy - A); g.lineTo(xL, cy + A); g.stroke();
+    for (const s of [1, -1]) { g.beginPath(); g.moveTo(xL, cy - s * A - s * 8); g.lineTo(xL - 7, cy - s * A); g.lineTo(xL + 7, cy - s * A); g.closePath(); g.fill(); }
+    g.font = '600 13px "Source Sans 3", sans-serif'; g.textAlign = 'center'; g.fillText('loupe', xL, cy - A - 14);
+    const xF = X(-D_LOUPE * 100 - S.fL * 100); g.fillStyle = COL.jaune; g.beginPath(); g.arc(xF, cy, 3, 0, 2 * Math.PI); g.fill(); g.font = '12px "Source Sans 3", sans-serif'; g.fillText('F', xF, cy + 15);
+  }
+  // Rayons
+  const ry = rayonsAxe(7), xr = 1.7;
+  g.strokeStyle = COL.jaune; g.lineWidth = 1.4;
+  for (const r of ry) {
+    g.globalAlpha = 0.9; g.beginPath(); r.pts.forEach(([x, y], i) => i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)));
+    g.lineTo(X(xr), Y(r.ye + r.u * xr)); g.stroke();
+    g.globalAlpha = 0.35; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(X(xr), Y(r.ye + r.u * xr)); g.lineTo(X(xmax), Y(r.ye + r.u * xmax)); g.stroke(); g.setLineDash([]);
+  }
+  g.globalAlpha = 1;
+  // Point image (convergence des rayons) et tache de flou sur la rétine
+  const ue = ry[ry.length - 1], xi = -ue.ye / ue.u;
+  if (isFinite(xi) && xi > 0 && xi < xmax) { g.fillStyle = COL.orange; g.beginPath(); g.arc(X(xi), cy, 4, 0, 2 * Math.PI); g.fill(); }
+  const hb = Math.abs(ue.ye + ue.u * xr); g.strokeStyle = '#ffffff'; g.lineWidth = 3; g.beginPath(); g.moveTo(X(xr) + 3, Y(hb)); g.lineTo(X(xr) + 3, Y(-hb) + 0.01); g.stroke();
+  // Indications
+  g.font = '13px "Source Sans 3", sans-serif'; g.fillStyle = COL.ink; g.textAlign = 'left';
+  if (!S.loupe) g.fillText(S.inf ? '← objet à l\'infini : rayons parallèles' : `← objet à ${fDist(S.sEff)}`, X(xmin) + 4, mt + (W < 600 ? 34 : 14));
+  g.textAlign = 'right'; g.fillStyle = COL.mute;
+  g.fillText(S.vu.beta < 0.0005 ? 'image sur la rétine' : S.vu.dV < 0 ? 'image avant la rétine' : 'image derrière la rétine', W - 8, mt + 14);
+  g.fillStyle = '#e57373'; g.fillText('rétine', X(1.7) + 34, cy + 0.95 * sc);
+  g.fillStyle = COL.bleu; g.textAlign = 'center'; g.fillText('cristallin', X(0.12), cy + 0.62 * sc);
+}
+
+// Ce que voit l'œil : flou de défocalisation = disque de diamètre angulaire β (empilement de copies décalées)
+function texteFlou(g, txt, x, y, hpx, rpx, col) {
+  g.save(); g.fillStyle = col; g.font = `700 ${hpx * 1.36}px "Source Sans 3", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  if ('filter' in g && rpx > 0.4) { g.filter = `blur(${fr(rpx * 0.55, 2).replace(',', '.')}px)`; g.fillText(txt, x, y); }   // flou gaussien natif (≈ disque de rayon rpx)
+  else if (rpx <= 0.4) g.fillText(txt, x, y);
+  else {                                                                                   // repli : disque échantillonné
+    const n = Math.min(60, Math.round(10 + 1.6 * rpx)); g.globalCompositeOperation = 'lighter'; g.globalAlpha = 1 / n;
+    for (let k = 0; k < n; k++) { const r = rpx * Math.sqrt((k + 0.5) / n), t = k * 2.39996; g.fillText(txt, x + r * Math.cos(t), y + r * Math.sin(t)); }
+  }
+  g.restore();
+}
+function drawVue() {
+  const [g, W, H] = fitCanvas($('cO'));
+  g.clearRect(0, 0, W, H);
+  if (!S.loupe) {
+    // Échelle d'acuité : lignes vues sous 10′ (5/10), 5′ (10/10) et 3,3′ (15/10), quelle que soit la distance
+    const K = Math.min(Math.min(H, W) * 0.1, (H - 130) / 6.2) / ACUITE, rb = S.vu.beta * K / 2, lignes = [['5/10', 2, 'E T Z'], ['10/10', 1, 'F P O D'], ['15/10', 2 / 3, 'L E C T Z']];
+    let y = 58;
+    for (const [nom, k, t] of lignes) {
+      const hpx = ACUITE * k * K; y += hpx * 0.8 + 14;
+      g.fillStyle = COL.mute; g.font = '12px "Source Sans 3", sans-serif'; g.textAlign = 'left'; g.fillText(nom, 10, y + 4);
+      texteFlou(g, t, W / 2 + 10, y, hpx, rb, '#f5f5f5'); y += hpx * 0.8 + 6;
+    }
+    g.fillStyle = COL.mute; g.font = '12px "Source Sans 3", sans-serif'; g.textAlign = 'center';
+    g.fillText(`Échelle d'acuité à ${S.inf ? 'l\'infini' : fDist(S.sEff)} ; flou ${fr(S.vu.beta * 180 / Math.PI * 60, 1)}′`, W / 2, H - 10);
+  } else {
+    // Comparaison : lettres de 1 mm à 25 cm à l'œil nu, et à travers la loupe
+    const K = Math.min(W / 2, H) * 0.05 / S.alpha25;
+    for (const [cx, titre, alpha, vu] of [[W / 4, 'À l\'œil nu, à 25 cm', S.alpha25, S.vu25], [3 * W / 4, `À la loupe (G = ${fr(S.G, 1)})`, S.alphaL, S.vu]]) {
+      g.save(); g.beginPath(); g.rect(cx - W / 4 + 6, 30, W / 2 - 12, H - 60); g.clip();
+      g.fillStyle = '#101215'; g.fillRect(cx - W / 4 + 6, 30, W / 2 - 12, H - 60);
+      texteFlou(g, 'abc', cx, 30 + (H - 60) / 2, Math.abs(alpha) * K, vu.beta * K / 2, '#f5f5f5');
+      g.restore();
+      g.fillStyle = COL.ink; g.font = '600 13px "Source Sans 3", sans-serif'; g.textAlign = 'center'; g.fillText(titre, cx, H - 12);
+    }
+  }
+}
+
+// Bandeau : domaine de vision nette sur un axe logarithmique des distances
+function drawDomaine() {
+  const [g, W, H] = fitCanvas($('cG2'));
+  g.clearRect(0, 0, W, H); g.font = '13px "Source Sans 3", sans-serif';
+  const ml = 20, mr = 46, y = 40, h = 18, d0 = 0.05, d1 = 10, X = d => !isFinite(d) || d > d1 ? W - mr + 26 : ml + Math.log(Math.max(d, d0) / d0) / Math.log(d1 / d0) * (W - ml - mr);
+  g.fillStyle = '#323842'; g.fillRect(ml, y, W - mr + 32 - ml, h);
+  // Œil normal du même âge (référence)
+  const ppRef = 1 / amplitude(S.age);
+  g.fillStyle = 'rgba(154,163,173,0.35)'; g.fillRect(X(ppRef), y + h + 4, X(Infinity) - X(ppRef), 5);
+  // Domaine de l'œil étudié
+  if (isFinite(S.PP)) {
+    const a = X(S.PP), b = S.PRvirt || !isFinite(S.PR) ? X(Infinity) : X(S.PR);
+    g.fillStyle = 'rgba(129,199,132,0.75)'; g.fillRect(a, y, Math.max(2, b - a), h);
+  }
+  g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const [d, t] of [[0.05, '5 cm'], [0.1, '10 cm'], [0.25, '25 cm'], [0.5, '50 cm'], [1, '1 m'], [2, '2 m'], [5, '5 m'], [Infinity, '∞']]) g.fillText(t, X(d), y + h + 24);
+  // Objet regardé
+  const dO = S.loupe ? S.sEff : S.sEff;
+  if (dO > 0) { const xm = X(dO); g.fillStyle = COL.jaune; g.beginPath(); g.moveTo(xm - 6, y - 8); g.lineTo(xm + 6, y - 8); g.lineTo(xm, y - 1); g.closePath(); g.fill(); }
+  g.fillStyle = COL.ink; g.textAlign = 'left'; g.fillText(W < 600 ? 'Vision nette (vert) ; gris : œil normal' : 'Domaine de vision nette (vert) ; gris : œil normal du même âge', ml, y - 12);
+  g.textAlign = 'right'; g.fillStyle = COL.jaune; g.fillText(S.loupe ? 'image de la loupe' : 'objet', W - 8, y - 12);
+}
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+bStart.addEventListener('click', () => { S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', () => { S.running = false; bStart.classList.remove('on'); });
+$('bInit').addEventListener('click', () => {
+  S.o = 'N'; pM.set(0); pAge.set(20); pP.set(4); pS.set(25); pC.set(0); pFL.set(5); pSL.set(4.5);
+  for (const id of ['cInf', 'cCorr', 'cLoupe']) $(id).checked = false; S.dir = -1; updateParametres();
+});
+
+const ro = new ResizeObserver(() => drawGraphes());
+for (const id of ['vR', 'vO', 'vG2']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) {
+    if (S.loupe) {   // l'objet glisse entre 0,5 f et 1,1 f de la loupe
+      const lo = 0.5 * pFL.value, hi = Math.min(15, 1.1 * pFL.value);
+      let v = pSL.value + S.dir * 0.25 * (hi - lo) * dt;
+      if (v >= hi) { v = hi; S.dir = -1; } else if (v <= lo) { v = lo; S.dir = 1; }
+      pSL.set(v);
+    } else {         // l'objet va de 10 m à 5 cm puis revient (échelle logarithmique)
+      $('cInf').checked = false;
+      let l = Math.log(pS.value) + S.dir * 0.45 * dt;
+      if (l >= Math.log(1000)) { l = Math.log(1000); S.dir = -1; } else if (l <= Math.log(5)) { l = Math.log(5); S.dir = 1; }
+      pS.set(Math.exp(l));
+    }
+    updateParametres();
+  }
+  requestAnimationFrame(loop);
+}
+updateParametres();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

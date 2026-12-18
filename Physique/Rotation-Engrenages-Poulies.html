@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rotation – Engrenages et poulies</title>
+<meta name="claude:search" content="Simulation three.js de transmissions par engrenages et poulies : deux roues dentées, roue intermédiaire, train à deux étages, courroie ouverte ou croisée. Rapport de transmission ω₂/ω₁ = −Z₁/Z₂, sens de rotation, vitesse au contact ou de la courroie, couples transmis et conservation de la puissance.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     ROTATION – ENGRENAGES ET POULIES (three.js) — Jean-Marie Antonietti, 2026
+     Construit sur claude/Canevas-Simulation.html, suite de Rotation-Roulement.html.
+     Ne modifier que les sections marquées [À ADAPTER].
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+/* Rangée de plusieurs figures côte à côte : colonnes réglées par --cols ; .col empile des figures dans une colonne */
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+/* Notation vectorielle : flèche dessinée au-dessus de la lettre (le caractère combinant U+20D7 s'affiche mal selon les polices) */
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Règles propres à cette simulation ---------- */
+.leg i{font-style:normal;font-weight:700}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres ---------- -->
+  <aside class="box">
+    <h1>Engrenages et poulies</h1>
+    <div class="row">
+      <label for="selType">Transmission</label>
+      <select id="selType">
+        <option value="ext" selected>Deux engrenages</option>
+        <option value="folle">Trois engrenages (roue intermédiaire)</option>
+        <option value="train">Train à deux étages (roues 2 et 3 solidaires)</option>
+        <option value="courroie">Poulies et courroie</option>
+        <option value="croisee">Poulies et courroie croisée</option>
+      </select>
+    </div>
+    <div class="row" data-k="1">
+      <div class="lab"><label for="sZ1" id="lZ1"></label><span class="val" id="vZ1"></span></div>
+      <input type="range" id="sZ1" min="0" max="200" step="1">
+    </div>
+    <div class="row" data-k="2">
+      <div class="lab"><label for="sZ2" id="lZ2"></label><span class="val" id="vZ2"></span></div>
+      <input type="range" id="sZ2" min="0" max="200" step="1">
+    </div>
+    <div class="row" data-k="3">
+      <div class="lab"><label for="sZ3" id="lZ3"></label><span class="val" id="vZ3"></span></div>
+      <input type="range" id="sZ3" min="0" max="200" step="1">
+    </div>
+    <div class="row" data-k="4">
+      <div class="lab"><label for="sZ4" id="lZ4"></label><span class="val" id="vZ4"></span></div>
+      <input type="range" id="sZ4" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sW">Vitesse angulaire du moteur ω₁</label><span class="val" id="vW"></span></div>
+      <input type="range" id="sW" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sC">Couple moteur C₁</label><span class="val" id="vC"></span></div>
+      <input type="range" id="sC" min="0" max="200" step="1">
+    </div>
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <button id="bCam">Vue initiale de la caméra</button>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p></div>
+    <p class="hint" id="hint1"></p>
+    <p class="hint">Transmission supposée sans pertes : la puissance P = Cω est la même sur chaque arbre. Ce que l'on gagne en couple, on le perd en vitesse angulaire.</p>
+    <p class="hint">Vue 3D : glisser pour tourner, molette pour zoomer, clic droit pour déplacer.</p>
+  </aside>
+  <!-- ---------- Zone des résultats : vue 3D, puis vitesses angulaires et couples ---------- -->
+  <main class="box res" style="--rows:minmax(320px,2.4fr) minmax(200px,1.4fr); --rows-m:330px auto">
+    <div class="fig" id="v3d"><div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+    <div class="multi" style="--cols:1fr 1fr">
+      <div class="fig" id="vG1"><canvas id="cG1"></canvas></div>
+      <div class="fig" id="vG2"><canvas id="cG2"></canvas></div>
+    </div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');          // équivalent de :.3g, virgule décimale
+const fr = (x, d) => x.toFixed(d).replace('.', ',');                            // nombre fixe de décimales
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1;
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke(); g.setLineDash([]);
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+function scene3D(container, {cam, target, fov = 34, fovNarrow = 58}) {
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0x171a1e);
+  container.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(fov, 2, 0.1, 100);
+  const C0 = new THREE.Vector3(...cam), T0 = new THREE.Vector3(...target);
+  camera.position.copy(C0); camera.lookAt(T0);
+  let controls = null;
+  if (THREE.OrbitControls) { controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.copy(T0); controls.enableDamping = true; }
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(-2, 4, 5); scene.add(dl);
+  const resize = () => { const w = container.clientWidth, h = container.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.fov = w / h < 1.4 ? fovNarrow : fov; camera.updateProjectionMatrix(); };
+  const reset = () => { camera.position.copy(C0); if (controls) controls.target.copy(T0); camera.lookAt(T0); };
+  return {renderer, scene, camera, controls, resize, reset, render(){ if (controls) controls.update(); renderer.render(scene, camera); }};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et cinématique
+// Module m commun : rayon primitif r = m Z / 2, pas p = π m. Engrènement de la roue j sur la roue i, dans la
+// direction γ (de i vers j) : roulement sans glissement des cercles primitifs, dent de i dans un creux de j :
+//   θ_j = γ + π − (p/2 − r_i (γ − θ_i)) / r_j      →  ω_j = −ω_i r_i / r_j
+// Courroie ouverte : ω₂ = ω₁ r₁/r₂ (même sens) ; croisée : ω₂ = −ω₁ r₁/r₂.
+// =====================================================================================
+const MOD = 0.01;             // m, module des engrenages (Z = 20 → r = 10 cm)
+const PAS = Math.PI * MOD;
+const EP = 0.03;              // m, épaisseur des roues
+const K_V = 0.09;             // s, échelle des flèches de vitesse
+const COUL_R = [0x448aff, 0xf48fb1, 0x81c784, 0xffb74d];
+const COUL_S = [COL.bleu, COL.rose, COL.vert, COL.orange];
+const IND = ['₁', '₂', '₃', '₄'];
+const S = {t:0, running:false};
+const P = {type:'ext'};
+
+// =====================================================================================
+// [À ADAPTER] Scène 3D (roues dans le plan (x, y), axes selon z)
+// =====================================================================================
+const V = scene3D($('v3d'), {cam:[0.25, -0.55, 1.55], target:[0.25, 0, 0]});
+function etiquette(txt, color, h = 0.05) {
+  const cv = document.createElement('canvas'), g0 = cv.getContext('2d'); g0.font = '600 44px "Source Sans 3", sans-serif';
+  const w = Math.max(64, Math.ceil(g0.measureText(txt).width) + 16); cv.width = w; cv.height = 64;
+  const g = cv.getContext('2d'); g.font = '600 44px "Source Sans 3", sans-serif'; g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(txt, w / 2, 34);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(cv), depthTest:false, transparent:true}));
+  sp.scale.set(h * w / 64, h, 1); sp.renderOrder = 10; return sp;
+}
+function fleche(color, txt = '', r = 0.004) {
+  const grp = new THREE.Group(), mat = new THREE.MeshStandardMaterial({color, roughness:0.45});
+  const tige = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 1, 10), mat), tete = new THREE.Mesh(new THREE.ConeGeometry(2.8 * r, 1, 14), mat);
+  grp.add(tige, tete); const lab = txt ? etiquette(txt, color, 0.045) : null; if (lab) grp.add(lab);
+  const Yv = new THREE.Vector3(0, 1, 0);
+  grp.set = (x, y, z, dx, dy, show = true) => {
+    const len = Math.hypot(dx, dy); grp.visible = show && len > 0.004; if (!grp.visible) return;
+    const hl = Math.min(0.3 * len, 0.035);
+    tige.scale.y = Math.max(len - hl, 1e-4); tige.position.y = (len - hl) / 2; tete.scale.y = hl; tete.position.y = len - hl / 2;
+    if (lab) lab.position.y = len + 0.035;
+    grp.position.set(x, y, z); grp.quaternion.setFromUnitVectors(Yv, new THREE.Vector3(dx / len, dy / len, 0));
+  };
+  return grp;
+}
+const monde = new THREE.Group(); V.scene.add(monde);   // tout ce qui dépend des réglages (reconstruit à chaque changement)
+const flV = fleche(COL.jaune, 'v'); V.scene.add(flV);
+
+// Profil d'engrenage (dents trapézoïdales), extrudé ; un trou d'arbre et des allègements
+function roueDentee(Z, color) {
+  const r = MOD * Z / 2, ra = r + MOD, rf = r - 1.25 * MOD, pa = 2 * Math.PI / Z, sh = new THREE.Shape();
+  for (let k = 0; k < Z; k++) {
+    const c = k * pa, pts = [[rf, c - 0.5 * pa], [rf, c - 0.28 * pa], [ra, c - 0.15 * pa], [ra, c + 0.15 * pa], [rf, c + 0.28 * pa]];
+    pts.forEach(([rr, a], i) => { const x = rr * Math.cos(a), y = rr * Math.sin(a); if (k === 0 && i === 0) sh.moveTo(x, y); else sh.lineTo(x, y); });
+  }
+  sh.closePath();
+  const trou = new THREE.Path(); trou.absarc(0, 0, 0.012, 0, 2 * Math.PI, true); sh.holes.push(trou);
+  if (rf > 0.07) for (let k = 0; k < 4; k++) { const h = new THREE.Path(), a = k * Math.PI / 2 + Math.PI / 4, d = 0.55 * rf; h.absarc(d * Math.cos(a), d * Math.sin(a), 0.28 * rf, 0, 2 * Math.PI, true); sh.holes.push(h); }
+  const geo = new THREE.ExtrudeGeometry(sh, {depth:EP, bevelEnabled:false, curveSegments:24}); geo.translate(0, 0, -EP / 2);
+  const g = new THREE.Group(); g.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({color, roughness:0.45, metalness:0.2})));
+  const rep = new THREE.Mesh(new THREE.BoxGeometry(rf * 0.75, 0.006, 0.002), new THREE.MeshBasicMaterial({color:0xffffff}));   // repère radial
+  rep.position.set(0.012 + rf * 0.375, 0, EP / 2 + 0.002); g.add(rep);
+  return g;
+}
+function poulie(r, color) {
+  const g = new THREE.Group(), mat = new THREE.MeshStandardMaterial({color, roughness:0.45, metalness:0.2});
+  const d = new THREE.Mesh(new THREE.CylinderGeometry(r, r, EP, 64), mat); d.rotation.x = Math.PI / 2; g.add(d);
+  for (const s of [-1, 1]) { const j = new THREE.Mesh(new THREE.CylinderGeometry(r + 0.008, r + 0.008, 0.006, 64), mat); j.rotation.x = Math.PI / 2; j.position.z = s * (EP / 2 + 0.003); g.add(j); }
+  const rep = new THREE.Mesh(new THREE.BoxGeometry(r * 0.8, 0.008, 0.002), new THREE.MeshBasicMaterial({color:0xffffff}));
+  rep.position.set(r * 0.45, 0, EP / 2 + 0.008); g.add(rep);
+  return g;
+}
+function arbre(x, y, z0, z1) {
+  const a = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, z1 - z0, 16), new THREE.MeshStandardMaterial({color:0xcfd8dc, roughness:0.3, metalness:0.5}));
+  a.rotation.x = Math.PI / 2; a.position.set(x, y, (z0 + z1) / 2); return a;
+}
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+const fmtZ = y => P.type === 'courroie' || P.type === 'croisee' ? `r = ${fr(MOD * Math.round(y) / 2 * 100, 1)} cm` : `${Math.round(y)} dents (r = ${fr(MOD * Math.round(y) / 2 * 100, 1)} cm)`;
+const pZ = [[16, 'sZ1', 'vZ1'], [32, 'sZ2', 'vZ2'], [24, 'sZ3', 'vZ3'], [40, 'sZ4', 'vZ4']].map(([v, s, l]) => slider(s, l, [8, 60], {init:v, format:fmtZ, onChange:updateParametres}));
+const pW = slider('sW', 'vW', [-10, 10], {init:3, format:y => `${fr(y, 2)} rad/s (${fr(y * 30 / Math.PI, 0)} tr/min)`, onChange:updateParametres});
+const pC = slider('sC', 'vC', [0, 20], {init:5, format:y => `${fr(y, 1)} N·m`, onChange:updateParametres});
+$('selType').addEventListener('change', () => { P.type = $('selType').value; updateParametres(); recadrer(); });
+
+// Construction du dispositif : liste des roues {r, x, y, z, phase(θ₁) → θ}, arbres, courroie
+function construire() {
+  monde.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } });
+  monde.clear();
+  const T = P.type, Z = pZ.map(p => Math.round(p.value)), r = Z.map(z => MOD * z / 2), roues = [];
+  const engr = (i, j, gam) => th => gam + Math.PI - (PAS / 2 - r[i] * (gam - th[i])) / r[j];   // phase de j à partir de celle de i
+  if (T === 'ext' || T === 'folle') {
+    roues.push({k:0, x:0, y:0, z:0, th:() => 0});
+    roues.push({k:1, x:r[0] + r[1], y:0, z:0, th:engr(0, 1, 0)});
+    if (T === 'folle') roues.push({k:2, x:r[0] + 2 * r[1] + r[2], y:0, z:0, th:engr(1, 2, 0)});
+  } else if (T === 'train') {
+    const x2 = r[0] + r[1];
+    roues.push({k:0, x:0, y:0, z:0, th:() => 0}, {k:1, x:x2, y:0, z:0, th:engr(0, 1, 0)});
+    roues.push({k:2, x:x2, y:0, z:EP + 0.012, th:th => th[1]});                                  // solidaire de la roue 2
+    roues.push({k:3, x:x2 + r[2] + r[3], y:0, z:EP + 0.012, th:engr(2, 3, 0)});
+  } else {
+    const D = r[0] + r[1] + 0.15;
+    roues.push({k:0, x:0, y:0, z:0, th:() => 0}, {k:1, x:D, y:0, z:0, th:null});
+    P.D = D;
+  }
+  P.roues = roues; P.r = r; P.Z = Z;
+  const poul = T === 'courroie' || T === 'croisee';
+  roues.forEach(w => {
+    const m = poul ? poulie(r[w.k], COUL_R[w.k]) : roueDentee(Z[w.k], COUL_R[w.k]);
+    m.position.set(w.x, w.y, w.z); monde.add(m); w.mesh = m;
+    const lab = etiquette(`${w.k + 1}${w.k === 0 ? ' (moteur)' : ''}`, COUL_S[w.k], 0.05);
+    lab.position.set(w.x, w.z > 0 ? w.y - r[w.k] - 0.06 : w.y + r[w.k] + 0.05, w.z + 0.03); monde.add(lab);   // étage avant : étiquette en dessous
+  });
+  // Arbres (un par axe ; l'arbre 2–3 du train traverse les deux étages)
+  const axes = new Map(); roues.forEach(w => { const key = `${w.x.toFixed(4)},${w.y.toFixed(4)}`; const z = axes.get(key) || [0, 0]; axes.set(key, [Math.min(z[0], w.z - 0.05), Math.max(z[1], w.z + 0.05)]); });
+  for (const [key, [z0, z1]] of axes) { const [x, y] = key.split(',').map(Number); monde.add(arbre(x, y, z0 - 0.04, z1)); }
+  // Bâti (plaque derrière les roues)
+  const xs = roues.map(w => w.x), xmin = Math.min(...xs) - 0.25, xmax = Math.max(...xs) + 0.3;
+  const bati = new THREE.Mesh(new THREE.BoxGeometry(xmax - xmin, 0.7, 0.01), new THREE.MeshStandardMaterial({color:0x3a414b, roughness:0.9}));
+  bati.position.set((xmin + xmax) / 2, 0, -0.1); monde.add(bati);
+  P.xc = (xmin + xmax) / 2;
+  if (poul) construireCourroie(T === 'croisee');
+}
+
+// Courroie : trajet fermé (arcs + brins rectilignes) parcouru dans le sens du mouvement pour ω₁ > 0
+function arcPts(cx, cy, rr, a0, a1, sens, z = 0) {
+  let d = a1 - a0; if (sens > 0) { while (d <= 0) d += 2 * Math.PI; } else { while (d >= 0) d -= 2 * Math.PI; }
+  return Array.from({length:61}, (_, i) => [cx + rr * Math.cos(a0 + d * i / 60), cy + rr * Math.sin(a0 + d * i / 60), z]);
+}
+function segPts(a, b, bosse) { return Array.from({length:31}, (_, i) => { const u = i / 30; return [a[0] + u * (b[0] - a[0]), a[1] + u * (b[1] - a[1]), bosse * Math.sin(Math.PI * u)]; }); }
+function construireCourroie(croisee) {
+  const [r1, r2] = P.r, D = P.D, k = (croisee ? r1 + r2 : r1 - r2) / D, q = Math.sqrt(1 - k * k);
+  const nu = [k, q], nl = [k, -q], ang = n => Math.atan2(n[1], n[0]), s2 = croisee ? -1 : 1;
+  const T1u = [r1 * nu[0], r1 * nu[1]], T1l = [r1 * nl[0], r1 * nl[1]], T2u = [D + s2 * r2 * nu[0], s2 * r2 * nu[1]], T2l = [D + s2 * r2 * nl[0], s2 * r2 * nl[1]];
+  const a1 = arcPts(0, 0, r1 + 0.004, ang(nu), ang(nl), 1);
+  const b1 = segPts(T1l, T2l, croisee ? 0.02 : 0);
+  const a2 = croisee ? arcPts(D, 0, r2 + 0.004, ang([-nl[0], -nl[1]]), ang([-nu[0], -nu[1]]), -1) : arcPts(D, 0, r2 + 0.004, ang(nl), ang(nu), 1);
+  const b2 = segPts(T2u, T1u, croisee ? -0.02 : 0);
+  const pts = [...a1, ...b1.slice(1), ...a2.slice(1), ...b2.slice(1, -1)].map(p => new THREE.Vector3(...p));
+  const courbe = new THREE.CatmullRomCurve3(pts, true, 'catmullrom', 0);
+  monde.add(new THREE.Mesh(new THREE.TubeGeometry(courbe, 600, 0.005, 6, true), new THREE.MeshStandardMaterial({color:0x2b2f36, roughness:0.8})));
+  // Repères qui défilent sur la courroie (abscisse curviligne)
+  const L = courbe.getLength(), n = Math.round(L / 0.05);
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * n), 3));
+  const marques = new THREE.Points(geo, new THREE.PointsMaterial({color:0xffd54f, size:0.018})); marques.frustumCulled = false; monde.add(marques);
+  P.courroie = {courbe, L, n, geo, b2:[T2u, T1u]};
+}
+
+function updateParametres() {
+  const T = P.type, poul = T === 'courroie' || T === 'croisee', nb = {ext:2, folle:3, train:4, courroie:2, croisee:2}[T];
+  document.querySelectorAll('[data-k]').forEach(row => { row.hidden = +row.dataset.k > nb; });
+  const noms = poul ? ['Rayon de la poulie 1 (moteur)', 'Rayon de la poulie 2'] : T === 'folle' ? ['Roue 1 (moteur)', 'Roue 2 (intermédiaire)', 'Roue 3 (sortie)'] :
+    T === 'train' ? ['Roue 1 (moteur)', 'Roue 2', 'Roue 3 (solidaire de 2)', 'Roue 4 (sortie)'] : ['Roue 1 (moteur)', 'Roue 2 (sortie)'];
+  noms.forEach((n, i) => { $('lZ' + (i + 1)).textContent = n; });
+  pZ.forEach(p => p.set(p.value));
+  construire();
+  // Vitesses angulaires et couples transmis sur chaque arbre (transmission sans pertes)
+  const r = P.r, w1 = pW.value, C1 = pC.value;
+  let w, C;
+  if (T === 'ext') { w = [w1, -w1 * r[0] / r[1]]; C = [C1, C1 * r[1] / r[0]]; }
+  else if (T === 'folle') { w = [w1, -w1 * r[0] / r[1], w1 * r[0] / r[2]]; C = [C1, 0, C1 * r[2] / r[0]]; }
+  else if (T === 'train') { const w2 = -w1 * r[0] / r[1]; w = [w1, w2, w2, -w2 * r[2] / r[3]]; C = [C1, C1 * r[1] / r[0], C1 * r[1] / r[0], C1 * r[1] / r[0] * r[3] / r[2]]; }
+  else { const s = T === 'croisee' ? -1 : 1; w = [w1, s * w1 * r[0] / r[1]]; C = [C1, C1 * r[1] / r[0]]; }
+  P.w = w; P.C = C;
+  const Cs = C[C.length - 1], i = (T === 'croisee' ? -1 : 1) * r[0] / r[1];
+  const ri = T === 'train' ? `(−Z₁/Z₂)·(−Z₃/Z₄) = ${fmt3(P.Z[0] / P.Z[1] * P.Z[2] / P.Z[3])}` : T === 'folle' ? `Z₁/Z₃ = ${fmt3(P.Z[0] / P.Z[2])} (la roue intermédiaire ne change que le sens)` :
+    poul ? `${T === 'croisee' ? '−' : ''}r₁/r₂ = ${fmt3(i)}` : `−Z₁/Z₂ = ${fmt3(-P.Z[0] / P.Z[1])}`;
+  const iTh = T === 'ext' ? -r[0] / r[1] : T === 'folle' ? r[0] / r[2] : T === 'train' ? r[0] / r[1] * r[2] / r[3] : (T === 'croisee' ? -1 : 1) * r[0] / r[1];
+  $('l1').textContent = `Rapport de transmission : i = ω_sortie/ω₁ = ${ri} → ${iTh > 0 ? 'même sens' : 'sens inverse'}, ${Math.abs(iTh) < 1 ? 'réduction' : Math.abs(iTh) > 1 ? 'multiplication' : 'même vitesse'} (|i| = ${fmt3(Math.abs(iTh))})`;
+  $('l2').textContent = `${poul ? 'Vitesse de la courroie' : 'Vitesse au point de contact'} : v = ω₁r₁ = ${fmt3(Math.abs(w1) * r[0])} m/s (la même pour les deux roues qui se touchent)`;
+  $('l3').textContent = `Sortie : ω = ${fmt3(w1 * iTh)} rad/s (${fmt3(w1 * iTh * 30 / Math.PI)} tr/min), couple C = C₁/|i| = ${fmt3(Cs)} N·m ; puissance P = C₁ω₁ = ${fmt3(C1 * Math.abs(w1))} W sur chaque arbre`;
+  $('l4').textContent = `${poul ? 'Différence de tension des deux brins' : 'Force tangentielle au contact'} : F = C₁/r₁ = ${fmt3(C1 / r[0])} N`;
+  $('hint1').textContent = poul ? `Courroie : chaque point de la courroie a la vitesse v = ω₁r₁ = ω₂r₂ (pas de glissement). Ouverte, elle conserve le sens de rotation ; croisée, elle l'inverse.`
+    : `Deux roues dentées en prise ont la même vitesse au point de contact : ω₁r₁ = ω₂r₂, donc ω₂/ω₁ = −Z₁/Z₂ (contact extérieur : sens inverse). Le pas des dents p = πm est le même pour les deux roues.`;
+  initPlot();
+}
+function initPlot() {
+  S.t = 0;
+  $('titre').innerHTML = `<b>${$('selType').selectedOptions[0].textContent}</b> &nbsp;<span class="leg">(repère blanc sur chaque roue ; <i style="color:${COL.jaune}">v</i> : vitesse ${P.type === 'courroie' || P.type === 'croisee' ? 'de la courroie' : 'au point de contact'})</span>`;
+  drawState();
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+function drawState() {
+  const th = [], r = P.r, w1 = pW.value, poul = P.type === 'courroie' || P.type === 'croisee';
+  th[0] = w1 * S.t;
+  P.roues.forEach((w, n) => { if (n === 0) return; th[w.k] = w.th ? w.th(th) : P.w[1] * S.t; });
+  P.roues.forEach(w => { w.mesh.rotation.z = th[w.k]; });
+  const v = w1 * r[0];
+  if (poul) {
+    const c = P.courroie, a = c.geo.attributes.position.array, s0 = ((v * S.t) % c.L + c.L) % c.L;
+    for (let i = 0; i < c.n; i++) { const p = c.courbe.getPointAt(((s0 + i * c.L / c.n) % c.L) / c.L); a[3 * i] = p.x; a[3 * i + 1] = p.y; a[3 * i + 2] = p.z + 0.006; }
+    c.geo.attributes.position.needsUpdate = true;
+    const [A, B] = c.b2, d = Math.hypot(B[0] - A[0], B[1] - A[1]);   // flèche v sur le brin supérieur
+    flV.set(A[0] + 0.3 * (B[0] - A[0]), A[1] + 0.3 * (B[1] - A[1]) + 0.02, 0.03, K_V * v * (B[0] - A[0]) / d, K_V * v * (B[1] - A[1]) / d);
+  } else flV.set(r[0], 0, EP / 2 + 0.01, 0, K_V * v);   // contact des roues 1 et 2 : v = ω₁ × r₁
+  $('temps').textContent = `t = ${fr(S.t, 2)} s  |  roue 1 : ${fr(th[0] / (2 * Math.PI), 2)} tour  |  sortie : ${fr(P.w[P.w.length - 1] * S.t / (2 * Math.PI), 2)} tour`;
+  drawGraphes();
+}
+// Diagramme en barres horizontales (valeurs signées)
+function barres(cv, titre, rows, unite, sousTitre) {
+  const [g, W, H] = fitCanvas(cv);
+  g.clearRect(0, 0, W, H);
+  g.font = '600 14px "Source Sans 3", sans-serif'; g.fillStyle = COL.ink; g.textAlign = 'left'; g.fillText(titre, 12, 22);
+  if (sousTitre) { g.font = '13px "Source Sans 3", sans-serif'; g.fillStyle = COL.mute; g.textAlign = 'right'; g.fillText(sousTitre, W - 12, 22); }
+  const mx = Math.max(1, ...rows.map(r => Math.abs(r.v))), st = [0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500].find(s => s >= mx / 3) || 1000, lim = Math.ceil(mx / st) * st;
+  const signe = rows.some(r => r.v < -1e-9), xl = 92, xr = W - 76, x0 = signe ? (xl + xr) / 2 : xl, X = v => x0 + v / lim * (signe ? (xr - xl) / 2 : xr - xl);
+  const top = 40, bot = H - 30, rh = (bot - top) / rows.length;
+  g.strokeStyle = COL.grid; g.lineWidth = 1; g.font = '13px "Source Sans 3", sans-serif'; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (let v = signe ? -lim : 0; v <= lim + 1e-9; v += st) { g.beginPath(); g.moveTo(X(v), top - 4); g.lineTo(X(v), bot); g.stroke(); g.fillText(fr(v, st < 1 ? 1 : 0), X(v), bot + 16); }
+  g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(X(0), top - 4); g.lineTo(X(0), bot); g.stroke();
+  rows.forEach((r, i) => {
+    const yc = top + (i + 0.5) * rh, hb = Math.min(20, rh * 0.6);
+    g.fillStyle = r.c; g.globalAlpha = 0.85; g.fillRect(Math.min(X(0), X(r.v)), yc - hb / 2, Math.abs(X(r.v) - X(0)), hb); g.globalAlpha = 1;
+    g.fillStyle = COL.ink; g.textAlign = 'left'; g.fillText(r.nom, 10, yc + 4);
+    g.fillStyle = COL.jaune; g.fillText(`${fr(r.v, 2)} ${unite}`, xr + 6, yc + 4);
+  });
+}
+function drawGraphes() {
+  if (!P.w) return;
+  const nom = k => P.type === 'courroie' || P.type === 'croisee' ? `Poulie ${k + 1}` : `Roue ${k + 1}`;
+  barres($('cG1'), 'Vitesses angulaires ω', P.w.map((v, k) => ({nom:nom(k), v, c:COUL_S[k]})), 'rad/s', '+ : sens antihoraire');
+  barres($('cG2'), 'Couples transmis aux arbres', P.C.map((v, k) => ({nom:nom(k), v, c:COUL_S[k]})), 'N·m', `P = ${fmt3(pC.value * Math.abs(pW.value))} W sur chaque arbre`);
+}
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+const stop = () => { S.running = false; bStart.classList.remove('on'); };
+bStart.addEventListener('click', () => { S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', stop);
+$('bInit').addEventListener('click', initPlot);
+$('bCam').addEventListener('click', recadrer);
+// La caméra vise le centre du dispositif (il change de taille selon les réglages)
+function recadrer() { if (V.controls) V.controls.target.set(P.xc, 0, 0); V.camera.position.set(P.xc, -0.45, 1.3 + 0.35 * (P.roues.length - 2)); V.camera.lookAt(P.xc, 0, 0); }
+
+const ro = new ResizeObserver(() => { V.resize(); drawGraphes(); });
+for (const id of ['v3d', 'vG1', 'vG2']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) { S.t += dt; drawState(); }
+  V.render();
+  requestAnimationFrame(loop);
+}
+updateParametres();
+recadrer();
+V.resize();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

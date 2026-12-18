@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fluides – Poussée d'Archimède</title>
+<meta name="claude:search" content="Simulation three.js de la poussée d'Archimède et de la flottaison : bloc de différents matériaux, bateau chargé de conteneurs ou iceberg dans un bassin d'eau translucide. On voit le poids, la poussée, le centre de gravité G, le centre de carène B et le métacentre M, la fraction immergée, la stabilité, le chavirement et la courbe de stabilité GZ.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     CANEVAS DES SIMULATIONS WEB (three.js) — Jean-Marie Antonietti, 2026
+     Simulation : poussée d'Archimède, flottaison et stabilité (métacentre).
+     Ne modifier que les sections marquées [À ADAPTER].
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Règles propres à cette simulation ---------- */
+.calc p.alerte{color:var(--orange)}
+.calc p.alerte:empty{display:none}
+.row.cache{display:none}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres ---------- -->
+  <aside class="box">
+    <h1>Poussée d'Archimède et flottaison</h1>
+    <div class="row">
+      <label for="selObjet">Objet</label>
+      <select id="selObjet">
+        <option value="bloc">Bloc rectangulaire</option>
+        <option value="bateau">Bateau chargé de conteneurs</option>
+        <option value="iceberg">Iceberg</option>
+      </select>
+    </div>
+    <div class="row">
+      <label for="selFluide">Fluide</label>
+      <select id="selFluide">
+        <option value="douce">Eau douce (1000 kg/m³)</option>
+        <option value="mer">Eau de mer (1025 kg/m³)</option>
+        <option value="huile">Huile (900 kg/m³)</option>
+        <option value="mercure">Mercure (13 546 kg/m³)</option>
+      </select>
+    </div>
+    <div class="row" id="rowMat">
+      <label for="selMat">Matériau du bloc</label>
+      <select id="selMat">
+        <option value="polystyrene">Polystyrène expansé (30 kg/m³)</option>
+        <option value="liege">Liège (240 kg/m³)</option>
+        <option value="sapin" selected>Sapin (450 kg/m³)</option>
+        <option value="chene">Chêne (750 kg/m³)</option>
+        <option value="glace">Glace (917 kg/m³)</option>
+        <option value="pe">Polyéthylène (950 kg/m³)</option>
+        <option value="alu">Aluminium (2700 kg/m³)</option>
+        <option value="perso">Personnalisé</option>
+      </select>
+    </div>
+    <div class="row">
+      <label for="selDepart">Départ</label>
+      <select id="selDepart">
+        <option value="incline">À la flottaison, incliné de θ₀</option>
+        <option value="surface">Lâché depuis la surface, incliné de θ₀</option>
+      </select>
+    </div>
+    <div class="row" id="rowRho">
+      <div class="lab"><label for="sRho">Masse volumique de l'objet ρ</label><span class="val" id="vRho"></span></div>
+      <input type="range" id="sRho" min="0" max="200" step="1">
+    </div>
+    <div class="row" id="rowH">
+      <div class="lab"><label for="sH">Hauteur du bloc (largeur 1 m)</label><span class="val" id="vH"></span></div>
+      <input type="range" id="sH" min="0" max="200" step="1">
+    </div>
+    <div class="row" id="rowMc">
+      <div class="lab"><label for="sMc">Masse de la cargaison</label><span class="val" id="vMc"></span></div>
+      <input type="range" id="sMc" min="0" max="200" step="1">
+    </div>
+    <div class="row" id="rowHc">
+      <div class="lab"><label for="sHc">Hauteur de la cargaison (au-dessus de la quille)</label><span class="val" id="vHc"></span></div>
+      <input type="range" id="sHc" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sTh">Inclinaison initiale θ₀</label><span class="val" id="vTh"></span></div>
+      <input type="range" id="sTh" min="0" max="200" step="1">
+    </div>
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <button id="bCam">Vue initiale de la caméra</button>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p><p id="l5"></p><p id="l6" class="alerte"></p></div>
+    <p class="hint">Vue 3D : glisser pour tourner, molette pour zoomer, clic droit pour déplacer.<br>
+      G : centre de gravité ; B : centre de carène (centre de la partie immergée, où s'applique la poussée) ; M : métacentre. Le corps est stable si M est au-dessus de G (GM &gt; 0). Mouvement vertical et roulis seulement ; l'eau freine les oscillations (amortissement simplifié).</p>
+  </aside>
+  <main class="box res" style="--rows-m:300px auto 92px">
+    <div class="fig" id="v3d"><div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+    <div class="multi" style="--cols:1fr 1fr 1fr">
+      <div class="fig" id="vG1"><canvas id="cG1"></canvas></div>
+      <div class="fig" id="vG2"><canvas id="cG2"></canvas></div>
+      <div class="fig" id="vG3"><canvas id="cG3"></canvas></div>
+    </div>
+    <div class="fig" id="vG4"><canvas id="cG4"></canvas></div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');          // équivalent de :.3g, virgule décimale
+const fr = (x, d) => x.toFixed(d).replace('.', ',');                            // nombre fixe de décimales
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);                     // slider → valeur (linéaire)
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1; // Aléatoire reproductible (équivalent de np.random.default_rng(1))
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke();
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+function scene3D(container, {cam, target, fov = 34, fovNarrow = 58}) {
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0x171a1e);
+  container.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(fov, 2, 0.1, 100);
+  const C0 = new THREE.Vector3(...cam), T0 = new THREE.Vector3(...target);
+  camera.position.copy(C0); camera.lookAt(T0);
+  let controls = null;
+  if (THREE.OrbitControls) { controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.copy(T0); controls.enableDamping = true; }
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(-2, 4, 5); scene.add(dl);
+  const resize = () => { const w = container.clientWidth, h = container.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.fov = w / h < 1.4 ? fovNarrow : fov; camera.updateProjectionMatrix(); };
+  const reset = () => { camera.position.copy(C0); if (controls) controls.target.copy(T0); camera.lookAt(T0); };
+  return {renderer, scene, camera, controls, resize, reset, render(){ if (controls) controls.update(); renderer.render(scene, camera); }};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et physique de la simulation
+// Corps flottant vu en coupe (x horizontal, y vertical, surface libre en y = 0), de longueur L selon z.
+// Degrés de liberté : altitude y du centre de gravité G et inclinaison θ (G reste sur la verticale x = 0).
+// Poussée d'Archimède ρ_f·g·V_imm appliquée au centre de carène B (centre de la partie immergée).
+// =====================================================================================
+const G0 = 9.81, ZETA = 0.1;                       // pesanteur ; amortissement hydrodynamique (fraction du critique)
+const FLUIDES = {douce:{rho:1000, nom:'eau douce'}, mer:{rho:1025, nom:'eau de mer'}, huile:{rho:900, nom:'huile'}, mercure:{rho:13546, nom:'mercure'}};
+const MATERIAUX = {polystyrene:30, liege:240, sapin:450, chene:750, glace:917, pe:950, alu:2700};
+const RHO_ACIER = 7850;
+const COQUE_EXT = [[-2,1.5],[-2,0.5],[-1.7,0.12],[-1.2,0],[1.2,0],[1.7,0.12],[2,0.5],[2,1.5]];
+const COQUE_INT = [[-1.96,1.5],[-1.96,0.51],[-1.67,0.15],[-1.19,0.04],[1.19,0.04],[1.67,0.15],[1.96,0.51],[1.96,1.5]];
+const ICEBERG = [[-22.1,17.3],[-17,4.3],[-8.8,0],[1.2,1.8],[9.4,8.3],[12.2,14.8],[17.6,20.2],[22.1,25.2],[16.9,27.4],[9.7,26.7],[1.9,30],[-8.3,31.4],[-17.3,26.8]];   // orienté dans sa position stable
+const OBJETS = {   // L : longueur (m) ; W, D : demi-largeur et profondeur du bassin ; acc : facteur d'accélération du temps
+  bloc:    {L:1,  W:3,  D:2.2, acc:1, cam:[3.0, 1.2, 7.6],   cible:[0, -0.8, 0]},
+  bateau:  {L:10, W:7,  D:4,   acc:1, cam:[7.5, 5.5, 15],    cible:[0, 0, 0]},
+  iceberg: {L:25, W:42, D:40,  acc:4, cam:[40, 14, 92],      cible:[0, -12, 0]}
+};
+const S = {t:0, running:false};
+
+// Propriétés d'un polygone : aire, centre, moment polaire J par rapport à l'origine
+function propsPoly(P) {
+  let A = 0, cx = 0, cy = 0, J = 0;
+  for (let i = 0, n = P.length; i < n; i++) {
+    const [x0, y0] = P[i], [x1, y1] = P[(i + 1) % n], c = x0 * y1 - x1 * y0;
+    A += c; cx += (x0 + x1) * c; cy += (y0 + y1) * c; J += c * (x0 * x0 + x0 * x1 + x1 * x1 + y0 * y0 + y0 * y1 + y1 * y1);
+  }
+  A /= 2;
+  return {A, cx: A ? cx / (6 * A) : 0, cy: A ? cy / (6 * A) : 0, J:J / 12};
+}
+// Partie d'un polygone située sous le niveau y = h (algorithme de Sutherland-Hodgman pour un demi-plan)
+function sousNiveau(P, h = 0) {
+  const out = [];
+  for (let i = 0, n = P.length; i < n; i++) {
+    const a = P[i], b = P[(i + 1) % n], ia = a[1] <= h, ib = b[1] <= h;
+    if (ia) out.push(a);
+    if (ia !== ib) { const t = (h - a[1]) / (b[1] - a[1]); out.push([a[0] + t * (b[0] - a[0]), h]); }
+  }
+  return out;
+}
+const tourne = (P, th, y) => { const c = Math.cos(th), s = Math.sin(th); return P.map(([x, z]) => [x * c - z * s, x * s + z * c + y]); };
+
+// Construction du corps : polygone de flottaison (repère du corps, origine en G), masse, inertie
+function construireCorps(p) {
+  const o = OBJETS[p.objet], L = o.L, B = {objet:p.objet, L, rhoF:p.rhoF};
+  if (p.objet === 'bateau') {
+    const pe = propsPoly(COQUE_EXT), pi = propsPoly(COQUE_INT);
+    const As = pe.A - pi.A, mh = RHO_ACIER * As * L;
+    const xh = (pe.A * pe.cx - pi.A * pi.cx) / As, yh = (pe.A * pe.cy - pi.A * pi.cy) / As;
+    const Jh = RHO_ACIER * L * (pe.J - pi.J);                                  // par rapport à l'origine (quille)
+    const mc = p.mc, wc = 2.4, hc = 0.8, yc = p.hc;                            // cargaison : bloc de conteneurs
+    const m = mh + mc, gx = (mh * xh) / m, gy = (mh * yh + mc * yc) / m;
+    const I = Jh + mc * ((wc * wc + hc * hc) / 12 + yc * yc) - m * (gx * gx + gy * gy);
+    Object.assign(B, {m, I, mh, mc, gy, Ashell:As, Aext:pe.A,
+      poly:COQUE_EXT.map(([x, y]) => [x - gx, y - gy]), polyInt:COQUE_INT.map(([x, y]) => [x - gx, y - gy]),
+      pont:[[-2 - gx, 1.5 - gy], [2 - gx, 1.5 - gy]], cargo:{w:wc, h:hc, y:yc - gy}, rhoMoy:m / (pe.A * L)});
+  } else {
+    const P = p.objet === 'bloc' ? [[-0.5, 0], [0.5, 0], [0.5, p.h], [-0.5, p.h]] : ICEBERG;
+    const pr = propsPoly(P), m = p.rhoO * pr.A * L;
+    const Jg = pr.J - pr.A * (pr.cx * pr.cx + pr.cy * pr.cy);
+    Object.assign(B, {m, I:p.rhoO * L * Jg, poly:P.map(([x, y]) => [x - pr.cx, y - pr.cy]), rhoMoy:p.rhoO});
+  }
+  B.A = propsPoly(B.poly).A;
+  return B;
+}
+
+// Partie immergée pour une position (y, θ) : aire, centre de carène, largeur à la flottaison
+function carene(B, y, th) {
+  const W = tourne(B.poly, th, y), Q = sousNiveau(W, 0);
+  if (Q.length < 3) return {A:0, bx:0, by:0, bwl:0, W};
+  const pr = propsPoly(Q);
+  let x0 = Infinity, x1 = -Infinity;
+  for (const [x, z] of Q) if (Math.abs(z) < 1e-9) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); }
+  return {A:pr.A, bx:pr.cx, by:pr.cy, bwl:x1 > x0 ? x1 - x0 : 0, W};
+}
+// Équilibre vertical pour une inclinaison donnée (dichotomie sur y) ; null si le corps coule
+function equilibre(B, th) {
+  const At = B.m / (B.rhoF * B.L);
+  if (At >= B.A * 0.9999) return null;
+  let lo = -1e3, hi = 1e3;
+  for (let k = 0; k < 60; k++) { const mid = (lo + hi) / 2; if (carene(B, mid, th).A > At) lo = mid; else hi = mid; }
+  const y = (lo + hi) / 2, c = carene(B, y, th);
+  return {y, ...c, gz:-c.bx};                       // GZ > 0 : couple de redressement
+}
+// Hauteur métacentrique à l'équilibre droit (θ = 0) : GM = KB + BM − KG, avec BM = I_flottaison / V
+function metacentre(B) {
+  const e = equilibre(B, 0); if (!e) return null;
+  const BM = e.bwl ** 3 / 12 / e.A;
+  return {...e, BM, GM:e.by + BM - e.y, tirant:-Math.min(...e.W.map(p => p[1]))};
+}
+// Courbe de stabilité GZ(θ)
+function courbeGZ(B) {
+  const th = [], gz = [];
+  for (let a = -90; a <= 90; a += 2) { const e = equilibre(B, a * Math.PI / 180); if (!e) return null; th.push(a); gz.push(e.gz); }
+  return {th, gz};
+}
+
+// Un pas d'intégration (Euler semi-implicite) ; renvoie les forces pour l'affichage
+function pasDynamique(B, st, dt) {
+  const D = OBJETS[B.objet].D, c = carene(B, st.y, st.th);
+  if (B.objet === 'bateau' && !st.coule) for (const [x, z] of tourne(B.pont, st.th, st.y)) if (z < 0) st.coule = true;
+  // Poussée : volume de carène ; un bateau envahi par l'eau ne garde que le volume de sa tôle
+  const Aeff = st.coule ? c.A * B.Ashell / B.Aext : c.A;
+  const FA = B.rhoF * G0 * Aeff * B.L, P = B.m * G0;
+  let Fy = FA - P, tau = FA * c.bx;
+  // Amortissement hydrodynamique (seulement quand le corps touche l'eau)
+  if (c.A > 0) { Fy -= B.cy * st.vy; tau -= B.cth * st.w; }
+  // Contact avec le fond du bassin (ressort-amortisseur sur les sommets qui le traversent)
+  let N = 0;
+  const cs = Math.cos(st.th), sn = Math.sin(st.th);
+  for (const [px, pz] of B.poly) {
+    const x = px * cs - pz * sn, z = px * sn + pz * cs + st.y, pen = -D - z;
+    if (pen > 0) { const vz = st.vy + st.w * x, f = Math.max(B.kc * pen - B.cc * vz, 0); N += f; Fy += f; tau += f * x - 0.2 * B.cc * st.w * x * x; }
+  }
+  st.vy += Fy / B.m * dt; st.w += tau / B.I * dt; st.y += st.vy * dt; st.th += st.w * dt;
+  return {FA, P, N, c};
+}
+function preparerDynamique(B) {
+  const e = metacentre(B), bwl = e ? e.bwl : 2 * Math.max(...B.poly.map(p => Math.abs(p[0])));
+  const kh = B.rhoF * G0 * B.L * bwl, kth = B.rhoF * G0 * B.L * bwl ** 3 / 12;
+  B.cy = 2 * ZETA * Math.sqrt(B.m * kh); B.cth = 2 * ZETA * Math.sqrt(B.I * kth);
+  B.kc = 4000 * B.m; B.cc = 60 * B.m;
+}
+
+const T_FEN = 20;            // s, fenêtre des graphiques temporels
+const DT = 0.002;            // s, pas d'intégration
+function niceTicks(a, b, n = 5) {
+  if (!(b - a > 1e-9)) { a -= 0.5; b += 0.5; }
+  const raw = (b - a) / n, e = 10 ** Math.floor(Math.log10(raw)), m = raw / e;
+  const st = Math.max((m < 1.5 ? 1 : m < 3 ? 2 : m < 7 ? 5 : 10) * e, 0.1);
+  const lo = Math.floor(a / st) * st, hi = Math.ceil(b / st) * st, ticks = [];
+  for (let t = lo; t <= hi + st / 2; t += st) ticks.push(+t.toFixed(6));
+  return {lo, hi, ticks};
+}
+
+// =====================================================================================
+// [À ADAPTER] Scène 3D : bassin, eau translucide, corps extrudé, points G, B, M, forces
+// =====================================================================================
+const V = scene3D($('v3d'), {cam:OBJETS.bloc.cam, target:OBJETS.bloc.cible});
+V.camera.far = 1000; V.camera.updateProjectionMatrix();   // l'iceberg demande une scène plus profonde
+const bassin = new THREE.Group(); V.scene.add(bassin);
+const corps = new THREE.Group(); V.scene.add(corps);
+const matEau = new THREE.MeshStandardMaterial({color:0x3d8fd6, transparent:true, opacity:0.22, depthWrite:false, side:THREE.DoubleSide});
+const matSurf = new THREE.MeshStandardMaterial({color:0x64b5f6, transparent:true, opacity:0.28, depthWrite:false, side:THREE.DoubleSide});
+const matFond = new THREE.MeshStandardMaterial({color:0x5d5048, roughness:0.95});
+const matBord = new THREE.LineBasicMaterial({color:0x6d7782});
+function etiquette(txt, coul) {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d');
+  g.fillStyle = coul; g.font = 'bold 44px "Source Sans 3", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, 32, 34);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(cv), depthTest:false})); sp.renderOrder = 10; V.scene.add(sp); return sp;
+}
+function point(coul) { const m = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), new THREE.MeshBasicMaterial({color:coul, depthTest:false})); m.renderOrder = 10; V.scene.add(m); return m; }
+const ptG = point(0xffd54f), ptB = point(0x64b5f6), ptM = point(0x81c784);
+const lbG = etiquette('G', '#ffd54f'), lbB = etiquette('B', '#64b5f6'), lbM = etiquette('M', '#81c784');
+function fleche(coul) { const a = new THREE.ArrowHelper(new THREE.Vector3(0, 1, 0), new THREE.Vector3(), 1, coul);
+  for (const o of [a.line, a.cone]) { o.material.depthTest = false; o.renderOrder = 9; } V.scene.add(a); return a; }
+const flP = fleche(0xf48fb1), flA = fleche(0x64b5f6), flN = fleche(0x81c784);
+const zFront = () => S.B.L / 2 + 0.02 * S.taille;
+
+function construireScene() {
+  const o = OBJETS[S.B.objet], L = o.L, Lz = L / 2 + Math.max(0.6, 0.35 * L);
+  bassin.clear(); corps.clear();
+  const eau = new THREE.Mesh(new THREE.BoxGeometry(2 * o.W, o.D, 2 * Lz), matEau); eau.position.y = -o.D / 2; bassin.add(eau);
+  const surf = new THREE.Mesh(new THREE.PlaneGeometry(2 * o.W, 2 * Lz), matSurf); surf.rotation.x = -Math.PI / 2; bassin.add(surf);
+  const fond = new THREE.Mesh(new THREE.BoxGeometry(2 * o.W, 0.03 * o.D, 2 * Lz), matFond); fond.position.y = -o.D - 0.015 * o.D; bassin.add(fond);
+  const bords = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(2 * o.W, o.D * 1.25, 2 * Lz)), matBord); bords.position.y = -o.D * 0.375; bassin.add(bords);
+  // Corps
+  const ext = (P, holes = []) => { const sh = new THREE.Shape(P.map(([x, y]) => new THREE.Vector2(x, y)));
+    for (const h of holes) sh.holes.push(new THREE.Path(h.map(([x, y]) => new THREE.Vector2(x, y))));
+    const g = new THREE.ExtrudeGeometry(sh, {depth:L, bevelEnabled:false}); g.translate(0, 0, -L / 2); return g; };
+  if (S.B.objet === 'bateau') {
+    // Coque : tôle entre le contour extérieur et le contour intérieur (ouverte sur le dessus)
+    const coque = S.B.poly.concat(S.B.polyInt.slice().reverse());
+    corps.add(new THREE.Mesh(ext(coque), new THREE.MeshStandardMaterial({color:0x8a2f2f, roughness:0.6, side:THREE.DoubleSide})));
+    if (S.B.mc > 0) {
+      const c = S.B.cargo, n = 4, lc = L * 0.85 / n;
+      for (let i = 0; i < n; i++) { const b = new THREE.Mesh(new THREE.BoxGeometry(c.w, c.h, lc * 0.92), new THREE.MeshStandardMaterial({color:[0xffb74d, 0x64b5f6, 0x81c784, 0xf48fb1][i], roughness:0.6}));
+        b.position.set(0, c.y, -L * 0.425 + lc * (i + 0.5)); corps.add(b); }
+      // Pilier qui porte la cargaison au-dessus du pont
+      const yb = S.B.cargo.y - c.h / 2, yq = -S.B.gy + 0.05;
+      if (yb > yq) { const pil = new THREE.Mesh(new THREE.BoxGeometry(0.3, yb - yq, L * 0.8), new THREE.MeshStandardMaterial({color:0x6d7782})); pil.position.y = (yb + yq) / 2; corps.add(pil); }
+    }
+  } else {
+    const col = S.B.objet === 'iceberg' ? 0xe3f2fd : S.couleurBloc;
+    corps.add(new THREE.Mesh(ext(S.B.poly), new THREE.MeshStandardMaterial({color:col, roughness:S.B.objet === 'iceberg' ? 0.35 : 0.7})));
+  }
+  const r = 0.025 * S.taille; for (const p of [ptG, ptB, ptM]) p.scale.setScalar(r);
+  for (const l of [lbG, lbB, lbM]) l.scale.set(0.13 * S.taille, 0.13 * S.taille, 1);
+}
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+const COUL_MAT = {polystyrene:0xf5f5f5, liege:0xc8a27a, sapin:0xd9b380, chene:0x9c6b3c, glace:0xe3f2fd, pe:0x90caf9, alu:0xb0bec5, perso:0xa1887f};
+const pRho = slider('sRho', 'vRho', [20, 20000], {log:true, init:450, format:y => `${fmt3(y)} kg/m³`, onChange:() => { if (S.objet === 'bloc') $('selMat').value = 'perso'; updateParametres(); }});
+const pH = slider('sH', 'vH', [0.2, 3], {init:1, format:y => `${fr(y, 2)} m`, onChange:updateParametres});
+const pMc = slider('sMc', 'vMc', [0, 45000], {init:10000, format:y => `${fmt3(y / 1000)} t`, onChange:updateParametres});
+const pHc = slider('sHc', 'vHc', [0.5, 4.5], {init:0.6, format:y => `${fr(y, 2)} m`, onChange:updateParametres});
+const pTh = slider('sTh', 'vTh', [-45, 45], {init:10, format:y => `${fr(y, 0)}°`, onChange:updateParametres});
+$('selMat').addEventListener('change', () => { const r = MATERIAUX[$('selMat').value]; if (r) pRho.set(r); updateParametres(); });
+$('selFluide').addEventListener('change', updateParametres);
+$('selDepart').addEventListener('change', updateParametres);
+$('selObjet').addEventListener('change', () => {
+  const ob = $('selObjet').value;
+  if (ob === 'iceberg') { pRho.set(917); $('selFluide').value = 'mer'; pTh.set(5); }
+  if (ob === 'bloc') { pRho.set(MATERIAUX[$('selMat').value] || 450); $('selFluide').value = 'douce'; pTh.set(10); }
+  if (ob === 'bateau') { $('selFluide').value = 'douce'; pTh.set(10); }
+  updateParametres(); V.reset();
+});
+
+function updateParametres() {
+  const ob = S.objet = $('selObjet').value, o = OBJETS[ob];
+  $('rowMat').classList.toggle('cache', ob !== 'bloc'); $('rowH').classList.toggle('cache', ob !== 'bloc');
+  $('rowRho').classList.toggle('cache', ob === 'bateau'); $('rowMc').classList.toggle('cache', ob !== 'bateau'); $('rowHc').classList.toggle('cache', ob !== 'bateau');
+  const fl = FLUIDES[$('selFluide').value];
+  S.B = construireCorps({objet:ob, rhoF:fl.rho, rhoO:pRho.value, h:pH.value, mc:pMc.value, hc:pHc.value});
+  preparerDynamique(S.B);
+  S.couleurBloc = COUL_MAT[$('selMat').value];
+  S.taille = Math.max(...S.B.poly.map(p => Math.hypot(p[0], p[1]))) * 2;
+  // Caméra adaptée à l'objet
+  const C0 = new THREE.Vector3(...o.cam), T0 = new THREE.Vector3(...o.cible);
+  if (S.camObjet !== ob) { V.camera.position.copy(C0); if (V.controls) V.controls.target.copy(T0); V.camera.lookAt(T0); S.camObjet = ob; }
+  V.reset = () => { V.camera.position.copy(C0); if (V.controls) V.controls.target.copy(T0); V.camera.lookAt(T0); };
+  S.meta = metacentre(S.B); S.gzc = courbeGZ(S.B);
+  const B = S.B, P = B.m * G0, Vtot = B.A * B.L;
+  $('l1').textContent = `Poids : P = mg = ${siFormat(P, 'N')}  (m = ${B.m >= 1000 ? fmt3(B.m / 1000) + ' t' : fmt3(B.m) + ' kg'})`;
+  $('l2').textContent = `Poussée maximale (objet entièrement immergé) : ρ_f·V·g = ${siFormat(fl.rho * Vtot * G0, 'N')}`;
+  if (S.meta) {
+    const fracTxt = ob === 'bateau' ? `masse volumique moyenne ${fmt3(B.rhoMoy)} kg/m³` : `ρ/ρ_f = ${fmt3(B.rhoMoy / fl.rho)}`;
+    $('l3').textContent = `À l'équilibre droit : V_immergé/V = ${fr(100 * S.meta.A / B.A, 1)} % (${fracTxt}) ; tirant d'eau ${fmt3(S.meta.tirant)} m`;
+    $('l4').textContent = `Hauteur métacentrique : GM = KB + BM − KG = ${fmt3(S.meta.GM)} m → ${S.meta.GM > 0 ? 'stable en position droite' : 'instable en position droite'}`;
+    const ze = []; if (S.gzc) for (let i = 1; i < S.gzc.th.length; i++) { const a = S.gzc.gz[i - 1], b = S.gzc.gz[i]; if (a < 0 && b >= 0) ze.push(S.gzc.th[i - 1] + 2 * (-a) / (b - a)); }
+    $('l5').textContent = ze.length ? `Positions d'équilibre stables : θ = ${ze.map(z => fr(Math.abs(z) < 0.5 ? 0 : z, 0) + '°').join(' ; ')}` : 'Aucune position d’équilibre stable entre −90° et 90°';
+  } else {
+    $('l3').textContent = `L'objet est plus dense que le fluide (${fmt3(B.rhoMoy)} > ${fmt3(fl.rho)} kg/m³) : il coule.`;
+    $('l4').textContent = 'Au fond, la réaction du fond compense la différence entre le poids et la poussée.';
+    $('l5').textContent = '';
+  }
+  construireScene();
+  initPlot();
+}
+function initPlot() {
+  const B = S.B, th = pTh.value * Math.PI / 180, e = equilibre(B, th);
+  const ybas = -Math.min(...tourne(B.poly, th, 0).map(p => p[1]));
+  S.st = {y:$('selDepart').value === 'surface' || !e ? ybas : e.y, th, vy:0, w:0, coule:false};
+  S.t = 0; S.hist = {t:[], e:[], th:[]};
+  S.f = pasDynamique(B, {...S.st}, 0);
+  $('l6').textContent = '';
+  $('titre').innerHTML = `<b>Corps flottant</b> &nbsp;(rose : poids en G ; bleu : poussée d'Archimède en B ; vert : réaction du fond ; M : métacentre)`;
+  drawState();
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+function drawState() {
+  const B = S.B, st = S.st, f = S.f, zf = zFront(), u = S.taille;
+  corps.position.set(0, st.y, 0); corps.rotation.z = st.th;
+  ptG.position.set(0, st.y, zf); lbG.position.set(-0.07 * u, st.y + 0.05 * u, zf);
+  const c = f.c, hasB = c.A > 0;
+  ptB.visible = lbB.visible = hasB; ptB.position.set(c.bx, c.by, zf); lbB.position.set(c.bx + 0.07 * u, c.by - 0.04 * u, zf);
+  // Métacentre : intersection de la verticale de B avec l'axe de symétrie du corps (si l'inclinaison est notable)
+  const up = [-Math.sin(st.th), Math.cos(st.th)], okM = hasB && Math.abs(up[0]) > 0.02 && B.objet !== 'iceberg';
+  ptM.visible = lbM.visible = false;
+  if (okM) { const s = c.bx / up[0]; if (Math.abs(s) < 1.5 * u) { const mx = s * up[0], my = st.y + s * up[1]; ptM.visible = lbM.visible = true; ptM.position.set(mx, my, zf); lbM.position.set(mx + 0.07 * u, my + 0.04 * u, zf); } }
+  // Forces (longueur : 0,45 × taille pour une force égale au poids)
+  const k = 0.45 * u / f.P;
+  flP.position.set(0, st.y, zf); flP.setDirection(new THREE.Vector3(0, -1, 0)); flP.setLength(f.P * k, 0.06 * u, 0.04 * u);
+  flA.visible = hasB; flA.position.set(c.bx, c.by, zf); flA.setLength(Math.max(f.FA * k, 1e-3), Math.min(0.06 * u, f.FA * k * 0.5 + 1e-3), 0.04 * u);
+  flN.visible = f.N > 0.01 * f.P; flN.position.set(0, -OBJETS[B.objet].D, zf); flN.setLength(Math.max(f.N * k, 1e-3), Math.min(0.06 * u, f.N * k * 0.5 + 1e-3), 0.04 * u);
+  const thd = st.th * 180 / Math.PI;
+  const tirant = -Math.min(...tourne(B.poly, st.th, st.y).map(p => p[1]));
+  S.hist.t.push(S.t); S.hist.e.push(tirant); S.hist.th.push(thd);
+  while (S.hist.t.length && S.hist.t[0] < S.t - T_FEN) { S.hist.t.shift(); S.hist.e.shift(); S.hist.th.shift(); }
+  const acc = OBJETS[B.objet].acc;
+  $('temps').textContent = `t = ${fr(S.t, 1)} s${acc > 1 ? ` (accéléré ×${acc})` : ''}  |  F_A/P = ${fr(f.FA / f.P, 2)}`;
+  if (st.coule) $('l6').textContent = 'Le bateau embarque de l’eau par-dessus le pont : son volume de carène disparaît et il coule.';
+  else if (f.N > 0.01 * f.P) $('l6').textContent = 'L’objet repose sur le fond : poids = poussée + réaction du fond.';
+  else $('l6').textContent = '';
+  drawGraphes();
+}
+function drawGraphes() {
+  if (!S.hist) return;
+  const h = S.hist, t0 = Math.max(0, S.t - T_FEN), xt = Array.from({length:11}, (_, i) => Math.ceil(t0 / 2) * 2 + 2 * i).filter(t => t <= t0 + T_FEN);
+  // 1) Tirant d'eau
+  const eq = S.meta ? S.meta.tirant : null, ev = h.e.concat(eq !== null ? [eq] : []);
+  const te = niceTicks(Math.min(0, ...ev), Math.max(...ev) * 1.25 + 0.01, 4);
+  const ser1 = [{x:h.t, y:h.e, color:COL.bleu, label:'Tirant d’eau'}];
+  if (eq !== null) ser1.push({x:[t0, t0 + T_FEN], y:[eq, eq], color:COL.jaune, dash:[5, 4], label:'Équilibre droit'});
+  plot2D($('cG1'), {xlim:[t0, t0 + T_FEN], ylim:[te.lo, te.hi], xticks:xt, yticks:te.ticks, xlabel:'Temps t (s)', ylabel:'Profondeur (m)', series:ser1});
+  // 2) Inclinaison
+  const amax = Math.max(10, ...h.th.map(Math.abs)), tt = niceTicks(-amax * 1.1, amax * 1.4, 4);
+  plot2D($('cG2'), {xlim:[t0, t0 + T_FEN], ylim:[tt.lo, tt.hi], xticks:xt, yticks:tt.ticks, xlabel:'Temps t (s)', ylabel:'θ (°)', series:[{x:h.t, y:h.th, color:COL.rose, label:'Inclinaison θ'}]});
+  // 3) Courbe de stabilité GZ(θ)
+  if (S.gzc) {
+    const gmax = Math.max(...S.gzc.gz.map(Math.abs)), tg = niceTicks(-gmax * 1.1, gmax * 1.5, 4);
+    const r = plot2D($('cG3'), {xlim:[-90, 90], ylim:[tg.lo, tg.hi], xticks:[-90, -60, -30, 0, 30, 60, 90], yticks:tg.ticks, xlabel:'Inclinaison θ (°)', ylabel:'GZ (m)',
+      vlines:[{x:Math.max(-90, Math.min(90, S.st.th * 180 / Math.PI))}], series:[{x:S.gzc.th, y:S.gzc.gz, color:COL.vert, label:'Bras de redressement'}]});
+    r.g.fillStyle = COL.mute; r.g.textAlign = 'left'; r.g.font = '12px "Source Sans 3", sans-serif'; r.g.fillText('GZ > 0 : redresse vers θ = 0', r.X(-88), r.Y(tg.lo) - 6);
+  } else {
+    const [g, W, H] = fitCanvas($('cG3')); g.clearRect(0, 0, W, H); g.fillStyle = COL.mute; g.font = '13px "Source Sans 3", sans-serif'; g.textAlign = 'center';
+    g.fillText('Courbe de stabilité : sans objet (le corps coule)', W / 2, H / 2);
+  }
+  // 4) Bandeau : bilan des forces
+  const [g, W, H] = fitCanvas($('cG4')), f = S.f, ml = 150, w = W - ml - 120, Fm = Math.max(f.P, f.FA + f.N) * 1.05;
+  g.clearRect(0, 0, W, H); g.font = '13px "Source Sans 3", sans-serif';
+  const barre = (y, lab, segs) => { g.fillStyle = COL.ink; g.textAlign = 'right'; g.fillText(lab, ml - 10, y + 13); let x = ml;
+    for (const [v, c] of segs) { g.fillStyle = c; g.fillRect(x, y, w * v / Fm, 18); x += w * v / Fm; }
+    g.fillStyle = COL.jaune; g.textAlign = 'left'; g.fillText(siFormat(segs.reduce((s, [v]) => s + v, 0), 'N'), x + 8, y + 13); };
+  barre(16, 'Poids P', [[f.P, COL.rose]]);
+  barre(50, 'Poussée + réaction', [[f.FA, COL.bleu], [f.N, COL.vert]]);
+}
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+bStart.addEventListener('click', () => { S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', () => { S.running = false; bStart.classList.remove('on'); });
+$('bInit').addEventListener('click', initPlot);
+$('bCam').addEventListener('click', () => V.reset());
+
+const ro = new ResizeObserver(() => { V.resize(); drawGraphes(); });
+for (const id of ['v3d', 'vG1', 'vG2', 'vG3', 'vG4']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05) * OBJETS[S.B.objet].acc; last = now;
+  if (S.running) {
+    const n = Math.max(1, Math.round(dt / DT));
+    for (let i = 0; i < n; i++) S.f = pasDynamique(S.B, S.st, dt / n);
+    S.t += dt; drawState();
+  }
+  V.render();
+  requestAnimationFrame(loop);
+}
+updateParametres();
+V.resize();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

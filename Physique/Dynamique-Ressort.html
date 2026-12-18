@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dynamique – Bille sur ressort (énergie)</title>
+<meta name="claude:search" content="Simulation three.js d'une bille qui tombe sur un ressort vertical : vue 3D, histogramme des énergies cinétique, potentielle de pesanteur, potentielle élastique et mécanique, évolution temporelle des énergies, frottement visqueux. Conversion de Dynamique-Ressort.pyw.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     DYNAMIQUE – BALLE SUR RESSORT (avec notion d'énergie) — Jean-Marie Antonietti, 2026
+     Version web de Dynamique-Ressort.pyw, construite sur claude/Canevas-Simulation.html.
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+/* Rangée de plusieurs figures côte à côte : colonnes réglées par --cols ; .col empile des figures dans une colonne */
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+/* Notation vectorielle : flèche dessinée au-dessus de la lettre (le caractère combinant U+20D7 s'affiche mal selon les polices) */
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Règles propres à cette simulation ---------- */
+@media(max-width:900px){#v3d{min-height:360px}}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres (même ordre que dans l'app PyQt) ---------- -->
+  <aside class="box">
+    <h1>Bille sur ressort : conservation de l'énergie</h1>
+    <div class="row">
+      <div class="lab"><label for="sM">Masse m</label><span class="val" id="vM"></span></div>
+      <input type="range" id="sM" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sK">Raideur k</label><span class="val" id="vK"></span></div>
+      <input type="range" id="sK" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sL">Frottement λ</label><span class="val" id="vL"></span></div>
+      <input type="range" id="sL" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sZ">Hauteur initiale z₀</label><span class="val" id="vZ"></span></div>
+      <input type="range" id="sZ" min="0" max="200" step="1">
+    </div>
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <button id="bCam">Vue initiale de la caméra</button>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p></div>
+    <p class="hint">Vue 3D : glisser la bille verticalement pour choisir sa hauteur initiale ; glisser ailleurs pour tourner, molette pour zoomer, clic droit pour déplacer.</p>
+    <p class="hint">Origines : E<sub>p,mg</sub> = 0 en z = 0 (extrémité fixe du ressort), E<sub>p,élas</sub> = 0 en z = ℓ₀ (ressort au repos). z repère le point bas de la bille.</p>
+  </aside>
+  <!-- ---------- Zone des résultats : vue 3D + histogramme des énergies, puis énergies en fonction du temps ---------- -->
+  <main class="box res" style="--rows:minmax(380px,3fr) minmax(170px,1.4fr); --rows-m:auto 220px">
+    <div class="multi" style="--cols:1fr 1.2fr">
+      <div class="fig" id="v3d"><div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+      <div class="fig" id="vG1"><canvas id="cG1"></canvas><div class="cap"><span><b>Énergies</b></span></div></div>
+    </div>
+    <div class="fig" id="vG2"><canvas id="cG2"></canvas></div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');          // équivalent de :.3g, virgule décimale
+const fr = (x, d) => x.toFixed(d).replace('.', ',');                            // nombre fixe de décimales
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+// Notation vectorielle en HTML (à insérer avec innerHTML) : vec('p', '₁') → p₁ surmonté d'une flèche.
+// Dans les canvas 2D (graphiques), écrire simplement « p₁ » : la flèche CSS n'y est pas disponible.
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);                     // slider → valeur (linéaire)
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1; // Aléatoire reproductible (équivalent de np.random.default_rng(1))
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+// Slider : relie un <input range>, son label de valeur et une grandeur physique
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+// Canvas 2D net quelle que soit la densité de l'écran
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+// Graphique 2D standard (équivalent d'un axe matplotlib avec le style apps.mplstyle)
+// opt = {xlim, ylim, xticks, yticks, xlabel, ylabel, series:[{x, y, color, label, dash}], vlines:[{x, color, dash}], zero:true}
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke();
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+// Scène three.js standard : fond, caméra, lumières, contrôle orbital, redimensionnement
+function scene3D(container, {cam, target, fov = 34, fovNarrow = 58}) {
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0x171a1e);
+  container.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(fov, 2, 0.1, 100);
+  const C0 = new THREE.Vector3(...cam), T0 = new THREE.Vector3(...target);
+  camera.position.copy(C0); camera.lookAt(T0);
+  let controls = null;
+  if (THREE.OrbitControls) { controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.copy(T0); controls.enableDamping = true; }
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(-2, 4, 5); scene.add(dl);
+  const resize = () => { const w = container.clientWidth, h = container.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.fov = w / h < 1.4 ? fovNarrow : fov; camera.updateProjectionMatrix(); };
+  const reset = () => { camera.position.copy(C0); if (controls) controls.target.copy(T0); camera.lookAt(T0); };
+  return {renderer, scene, camera, controls, resize, reset, render(){ if (controls) controls.update(); renderer.render(scene, camera); }};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et physique de la simulation (repris de Dynamique-Ressort.pyw)
+// =====================================================================================
+const G_TERRE = 9.81;        // m/s², pc.g_terre
+const L0 = 4;                // m, longueur au repos du ressort (self.l0)
+const R_BILLE = 0.5;         // m, rayon de la bille (dessin)
+const H_INT = 1e-3;          // s, pas d'intégration (Runge-Kutta 4)
+const T_FEN = 10;            // s, fenêtre temporelle du graphique des énergies
+const RALENTI = 1;           // facteur de ralenti de l'animation
+const NOMS = ['Ec', 'Ep,mg', 'Ep,élas', 'Em'];
+const COULEURS = [COL.vert, COL.bleu, COL.orange, COL.rose];   // cs.vert, cs.bleu, cs.jaune, cs.bordeaux
+const S = {t:0, y:[6, 0], running:false, hist:{t:[], e:[[], [], [], []]}, Em0:0, yMin:0, yMax:1};
+
+// Équation différentielle (self.fun) : pesanteur, frottement visqueux, ressort s'il y a contact (z < l0)
+function fun(z, vz) {
+  let fz = -S.lambdaV * vz - S.m * G_TERRE;
+  if (z < L0) fz += -S.k * (z - L0);
+  return [vz, fz / S.m];
+}
+function rk4(h) {
+  const [z, v] = S.y;
+  const k1 = fun(z, v);
+  const k2 = fun(z + h / 2 * k1[0], v + h / 2 * k1[1]);
+  const k3 = fun(z + h / 2 * k2[0], v + h / 2 * k2[1]);
+  const k4 = fun(z + h * k3[0], v + h * k3[1]);
+  S.y = [z + h / 6 * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]), v + h / 6 * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1])];
+}
+function avance(dt) { const n = Math.max(1, Math.ceil(dt / H_INT)), h = dt / n; for (let i = 0; i < n; i++) rk4(h); S.t += dt; }
+
+function energies([z, v]) {
+  const Ec = 0.5 * S.m * v * v;
+  const Epmg = S.m * G_TERRE * z;                       // zéro en z = 0 (extrémité fixe du ressort)
+  const Epelas = 0.5 * S.k * Math.min(z - L0, 0) ** 2;  // zéro en z = l0 (extrémité libre du ressort)
+  return [Ec, Epmg, Epelas, Ec + Epmg + Epelas];
+}
+
+// Graduations « rondes » pour les axes d'énergie
+function niceTicks(a, b, n = 5) {
+  const raw = (b - a) / n, p = 10 ** Math.floor(Math.log10(raw)), m = raw / p;
+  const step = (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * p, out = [];
+  for (let t = Math.ceil(a / step) * step; t <= b + 1e-9; t += step) out.push(Math.round(t / step) * step);
+  return out;
+}
+
+// =====================================================================================
+// [À ADAPTER] Scène 3D : sol, ressort hélicoïdal, plateau, bille, plan de l'extrémité libre
+// =====================================================================================
+const V = scene3D($('v3d'), {cam:[4.5, 6, 13], target:[0, 4, 0], fov:44, fovNarrow:44});
+const sol = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.12, 2.6), new THREE.MeshStandardMaterial({color:0x6d7782, roughness:0.8}));
+sol.position.y = -0.06; V.scene.add(sol);
+const NS = 500, N_SPIRES = 14, R_RES = 0.25, ressortGeo = new THREE.BufferGeometry();
+ressortGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * NS), 3));
+V.scene.add(new THREE.Line(ressortGeo, new THREE.LineBasicMaterial({color:0xe8eaed})));
+const plateau = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.06, 32), new THREE.MeshStandardMaterial({color:0xa1887f, roughness:0.7}));
+V.scene.add(plateau);
+const bille = new THREE.Mesh(new THREE.SphereGeometry(R_BILLE, 40, 24), new THREE.MeshStandardMaterial({color:0x448aff, roughness:0.4}));
+V.scene.add(bille);
+const repere = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 2.2), new THREE.MeshBasicMaterial({color:0xffd54f, transparent:true, opacity:0.16, side:THREE.DoubleSide, depthWrite:false}));
+repere.rotation.x = -Math.PI / 2; repere.position.y = L0; V.scene.add(repere);
+
+function dessinRessort(haut) {  // hélice entre z = 0 et z = haut (équivalent de la fonction spring)
+  const p = ressortGeo.attributes.position.array;
+  for (let i = 0; i < NS; i++) { const s = i / (NS - 1), a = 2 * Math.PI * N_SPIRES * s, r = R_RES * (s > 0.02 && s < 0.98);
+    p[3*i] = r * Math.cos(a); p[3*i+1] = haut * s; p[3*i+2] = r * Math.sin(a); }
+  ressortGeo.attributes.position.needsUpdate = true;
+}
+
+// Interaction : glisser la bille pour choisir la position initiale (clic_on / bouge / clic_off)
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), hit = new THREE.Vector3();
+let drag = false;
+function pointeur(e) {
+  const r = V.renderer.domElement.getBoundingClientRect();
+  ndc.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
+  ray.setFromCamera(ndc, V.camera);
+}
+function hauteurPointeur() {  // intersection du rayon avec le plan vertical passant par l'axe, face à la caméra
+  const n = new THREE.Vector3(); V.camera.getWorldDirection(n); n.y = 0;
+  if (n.lengthSq() < 1e-6) return null; n.normalize();
+  return ray.ray.intersectPlane(new THREE.Plane(n, 0), hit) ? hit.y : null;
+}
+$('v3d').addEventListener('pointerdown', e => {
+  if (e.button !== 0) return;
+  pointeur(e);
+  if (ray.intersectObject(bille).length) { drag = true; e.stopPropagation(); if (V.controls) V.controls.enabled = false; $('v3d').style.cursor = 'grabbing'; }
+}, true);
+window.addEventListener('pointermove', e => {
+  if (!drag) { if (e.target === V.renderer.domElement) { pointeur(e); V.renderer.domElement.style.cursor = ray.intersectObject(bille).length ? 'grab' : ''; } return; }
+  pointeur(e); const y = hauteurPointeur();
+  if (y !== null) { pZ.set(Math.min(Z_RANGE[1], Math.max(Z_RANGE[0], y - R_BILLE))); updateParametres(); }
+});
+window.addEventListener('pointerup', () => { if (drag) { drag = false; if (V.controls) V.controls.enabled = true; $('v3d').style.cursor = ''; } });
+
+// =====================================================================================
+// [À ADAPTER] Contrôles (mêmes plages que dans le .pyw)
+// =====================================================================================
+const Z_RANGE = [1, 8.5];
+const pM = slider('sM', 'vM', [1, 2], {init:1.5, format:y => `${fr(y, 2)} kg`, onChange:updateParametres});    // masse entre 1 et 2 kg
+const pK = slider('sK', 'vK', [15, 50], {init:36, format:y => `${fr(y, 1)} N/m`, onChange:updateParametres});  // raideur entre 15 et 50 N/m
+const pL = slider('sL', 'vL', [0, 1], {init:0, format:y => `${fr(y, 2)} kg/s`, onChange:updateParametres});    // frottement entre 0 et 1 kg/s
+const pZ = slider('sZ', 'vZ', Z_RANGE, {init:6, format:y => `${fr(y, 2)} m`, onChange:updateParametres});      // self.z0
+
+function updateParametres() {
+  S.m = pM.value; S.k = pK.value; S.lambdaV = pL.value; S.z0 = pZ.value;
+  const zeq = L0 - S.m * G_TERRE / S.k;
+  $('l1').textContent = `Équilibre : z_éq = ℓ₀ − mg/k = ${fr(zeq, 2)} m`;
+  $('l2').textContent = `Pulsation au contact : ω = √(k/m) = ${fmt3(Math.sqrt(S.k / S.m))} rad/s`;
+  $('l3').textContent = `Énergie mécanique initiale : Em₀ = mgz₀ = ${fmt3(S.m * G_TERRE * S.z0)} J`;
+  initPlot();
+}
+function initPlot() {
+  S.t = 0; S.y = [S.z0, 0];
+  S.hist = {t:[], e:[[], [], [], []]};
+  S.Em0 = energies(S.y)[3];
+  S.yMax = 1.1 * S.Em0; S.yMin = 0;   // ylim(0, 1.1 Em) comme dans le .pyw, élargie si Ep,mg devient négative
+  $('titre').innerHTML = `<b>Bille sur ressort</b> &nbsp;(plan jaune : extrémité libre du ressort au repos, z = ℓ₀)`;
+  drawState();
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+function drawState() {
+  const [z, v] = S.y, haut = Math.min(z, L0);
+  bille.position.y = z + R_BILLE;
+  plateau.position.y = haut - 0.03;
+  dessinRessort(haut - 0.06);
+  const E = energies(S.y);
+  S.hist.t.push(S.t); E.forEach((e, i) => S.hist.e[i].push(e));
+  while (S.hist.t.length && S.hist.t[0] < S.t - T_FEN) { S.hist.t.shift(); S.hist.e.forEach(a => a.shift()); }
+  S.yMin = Math.min(S.yMin, 1.1 * Math.min(...E));
+  $('temps').textContent = `t = ${fr(S.t, 2)} s  |  z = ${fr(z, 2)} m  |  v = ${fr(v, 2)} m/s`;
+  $('l4').textContent = `Énergie dissipée : Em₀ − Em = ${fr(Math.max(0, S.Em0 - E[3]), 2)} J`;
+  drawGraphes();
+}
+
+function drawBarres() {  // histogramme des quatre énergies (sc_mr_energy)
+  const [g, W, H] = fitCanvas($('cG1'));
+  const ml = 52, mr = 14, mt = 30, mb = 34, y0 = S.yMin, y1 = S.yMax;
+  const Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb), w = (W - ml - mr) / 4;
+  const E = energies(S.y);
+  g.clearRect(0, 0, W, H); g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'right';
+  for (const t of niceTicks(y0, y1)) { g.beginPath(); g.moveTo(ml, Y(t)); g.lineTo(W - mr, Y(t)); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4); }
+  g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText('Énergie E (J)', 0, 0); g.restore();
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  E.forEach((e, i) => { const x = ml + w * (i + 0.15), yb = Y(0), yt = Y(e); g.fillStyle = COULEURS[i]; g.fillRect(x, Math.min(yb, yt), w * 0.7, Math.abs(yb - yt)); });
+  g.restore();
+  g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke();
+  g.textAlign = 'center';
+  E.forEach((e, i) => { const xc = ml + w * (i + 0.5);
+    g.fillStyle = COL.ink; g.fillText(NOMS[i], xc, H - mb + 16);
+    g.fillStyle = COL.jaune; g.fillText(`${fr(e, 1)} J`, xc, Math.max(mt + 12, Math.min(Y(Math.max(e, 0)) - 6, H - mb - 4))); });
+}
+
+function drawGraphes() {
+  drawBarres();
+  const t0 = Math.max(0, S.t - T_FEN);
+  plot2D($('cG2'), {xlim:[t0, t0 + T_FEN], ylim:[S.yMin, S.yMax], xticks:Array.from({length:11}, (_, i) => Math.ceil(t0) + i).filter(t => t <= t0 + T_FEN),
+    yticks:niceTicks(S.yMin, S.yMax, 4), xlabel:'Temps t (s)', ylabel:'Énergie E (J)',
+    series:NOMS.map((n, i) => ({x:S.hist.t, y:S.hist.e[i], color:COULEURS[i], label:n}))});
+}
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+bStart.addEventListener('click', () => { S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', () => { S.running = false; bStart.classList.remove('on'); });
+$('bInit').addEventListener('click', initPlot);
+$('bCam').addEventListener('click', V.reset);
+
+const ro = new ResizeObserver(() => { V.resize(); drawGraphes(); });
+for (const id of ['v3d', 'vG1', 'vG2']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running && !drag) { avance(dt / RALENTI); drawState(); }
+  V.render();
+  requestAnimationFrame(loop);
+}
+updateParametres();
+V.resize();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Laser 1 – Transitions radiatives</title>
+<meta name="claude:search" content="Simulation web, première page de la série sur le laser : transitions entre deux niveaux électroniques E₁ et E₂. Absorption, émission spontanée et émission stimulée sur un ensemble d'atomes (Monte-Carlo), photons dessinés comme trains d'onde (énergie, direction, phase), condition de résonance hν = E₂ − E₁ (raie lorentzienne), coefficients d'Einstein A₂₁, B₁₂ = B₂₁, populations N₁/N et N₂/N, amplification par inversion de population et impossibilité de l'inversion dans un système à deux niveaux. Vue 2D, sans three.js.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     Laser 1 – Transitions radiatives entre deux niveaux : absorption, émission spontanée,
+     émission stimulée. Jean-Marie Antonietti, 2026, avec Claude ai
+     Variante du canevas : la scène est dessinée dans un canvas 2D (pas de three.js),
+     comme Dynamique-Rampe.html ; une vue 3D n'apporte rien ici.
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Règles propres à cette simulation ---------- */
+.profil{color:var(--mute);margin:-6px 0 12px;font-size:14px}
+.cap .leg{color:var(--mute)}
+.cap .fd{color:var(--bleu)} .cap .ex{color:var(--rose)}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres ---------- -->
+  <aside class="box">
+    <h1>Transitions radiatives</h1>
+    <div class="row">
+      <label for="cmbSit">Situation</label>
+      <select id="cmbSit"></select>
+    </div>
+    <p class="profil" id="lblSit"></p>
+    <div class="row">
+      <div class="lab"><label for="sF">Flux de photons incidents</label><span class="val" id="vF"></span></div>
+      <input type="range" id="sF" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sE">Énergie des photons hν</label><span class="val" id="vE"></span></div>
+      <input type="range" id="sE" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sT">Durée de vie de E₂ : τ</label><span class="val" id="vT"></span></div>
+      <input type="range" id="sT" min="0" max="200" step="1">
+    </div>
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <button id="bPhoton">Envoyer un seul photon</button>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p><p id="l5"></p></div>
+    <p class="hint">Le temps est très ralenti : pour une transition optique permise, τ vaut typiquement 1 à 100 ns. La largeur de la raie est exagérée pour la lisibilité. Les deux niveaux ont la même dégénérescence, donc B₁₂ = B₂₁ : un photon résonant a la même probabilité de provoquer une absorption (atome au fondamental) ou une émission stimulée (atome excité).</p>
+  </aside>
+  <!-- ---------- Zone des résultats : atomes et photons, puis processus, populations et résonance ---------- -->
+  <main class="box res" style="--rows:minmax(300px,3fr) minmax(220px,2fr);--rows-m:320px auto">
+    <div class="fig" id="vS"><canvas id="cS"></canvas>
+      <div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+    <div class="multi" style="--cols:1.35fr 1.6fr 1fr">
+      <div class="fig" id="vP"><canvas id="cP"></canvas></div>
+      <div class="fig" id="vN"><canvas id="cN"></canvas></div>
+      <div class="fig" id="vR"><canvas id="cR"></canvas></div>
+    </div>
+  </main>
+</div>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations (scene3D omis : pas de 3D ici)
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');
+const fr = (x, d) => x.toFixed(d).replace('.', ',');
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1;
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke(); g.setLineDash([]);
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et physique de la simulation
+// =====================================================================================
+const E21 = 1.96;          // eV, écart E₂ − E₁ (λ ≈ 633 nm, comme le laser He-Ne)
+const GAMMA = 0.10;        // eV, largeur à mi-hauteur de la raie (exagérée)
+const P0 = 0.35;           // probabilité d'interaction à résonance quand un photon frôle un atome
+const R_INT = 0.2;         // rayon d'interaction photon-atome (unités de la vue)
+const C_VIS = 3.0;         // vitesse apparente des photons (unités/s, temps ralenti)
+const WX = 12, WY = 5;     // dimensions de la vue (unités arbitraires)
+const NX = 12, NY = 5, NA = NX * NY;
+const T_FEN = 30;          // s, fenêtre du graphique des populations
+const H_INT = 0.01;        // s, pas de la simulation Monte-Carlo
+const C_ABS = COL.vert, C_SPO = COL.orange, C_STI = '#ce93d8';  // couleurs des trois processus
+
+const SITUATIONS = {
+  "Absorption":           {n2:0, flux:12, tau:30, E:E21,
+    texte:"Tous les atomes sont au fondamental E₁. Un photon d'énergie hν ≈ E₂ − E₁ peut être absorbé : il disparaît et l'atome passe dans l'état excité E₂. Hors résonance, les photons traversent sans interagir."},
+  "Émission spontanée":   {n2:1, flux:0, tau:4, E:E21,
+    texte:"Tous les atomes sont excités, sans lumière incidente. Chacun revient seul au fondamental après une durée aléatoire (durée de vie moyenne τ) et émet un photon dans une direction et avec une phase quelconques : N₂ décroît en e^(−t/τ)."},
+  "Émission stimulée":    {n2:1, flux:3, tau:30, E:E21,
+    texte:"Tous les atomes sont excités (inversion de population). Un photon incident déclenche la désexcitation : le photon émis est la copie du premier (même énergie, même direction, même phase). La lumière est amplifiée : il sort plus de photons qu'il n'en entre."},
+  "Les trois processus":  {n2:0, flux:25, tau:3, E:E21,
+    texte:"Atomes au fondamental, éclairés en continu. Absorption, émission stimulée et émission spontanée finissent par se compenser : N₂ reste inférieur à N₁. Avec seulement deux niveaux, la lumière ne peut pas créer d'inversion de population."},
+};
+
+const lorentz = E => 1 / (1 + ((E - E21) / (GAMMA / 2)) ** 2);   // probabilité relative (raie lorentzienne)
+const lambdaNm = E => 1239.84 / E;                                  // λ (nm) = hc / E
+
+// Couleur approximative d'une longueur d'onde visible (nm)
+function lambdaRGB(l, a = 1) {
+  let r = 0, v = 0, b = 0;
+  if (l < 440) { r = -(l - 440) / 60; b = 1; } else if (l < 490) { v = (l - 440) / 50; b = 1; }
+  else if (l < 510) { v = 1; b = -(l - 510) / 20; } else if (l < 580) { r = (l - 510) / 70; v = 1; }
+  else if (l < 645) { r = 1; v = -(l - 645) / 65; } else r = 1;
+  const f = l < 420 ? 0.45 + 0.55 * (l - 380) / 40 : l > 700 ? Math.max(0.45, 0.45 + 0.55 * (780 - l) / 80) : 1;
+  const c = x => Math.round(255 * Math.pow(Math.max(0, x * f), 0.8));
+  return `rgba(${c(r)},${c(v)},${c(b)},${a})`;
+}
+
+// Atomes sur une grille légèrement désordonnée (positions fixes, reproductibles)
+const ATOMES = [];
+for (let i = 0; i < NX; i++) for (let j = 0; j < NY; j++)
+  ATOMES.push({x:1.55 + i * 0.83 + 0.3 * (rnd() - 0.5), y:0.7 + j * 0.9 + 0.3 * (rnd() - 0.5), ph:2 * Math.PI * rnd(), fl:0, fc:'#fff'});
+const Y_RANGEES = Array.from({length:NY}, (_, j) => 0.7 + j * 0.9);
+
+const TRANSIT = (WX + 0.3) / C_VIS;  // s, durée de traversée d'un photon du faisceau
+const S = {t:0, running:false, ph:[], exc:[], acc:0, n:{}, entrees:[], fl:{abs:0, spo:0, sti:0}, hist:{t:[], n1:[], n2:[]}, n2_0:0};
+
+function flash(i, c) { ATOMES[i].fl = 1; ATOMES[i].fc = c; }
+function injecte(y) {     // photon du faisceau incident (phase aléatoire : source ordinaire)
+  S.ph.push({x:0, y, ux:1, uy:0, E:S.E, phi:2 * Math.PI * rnd(), last:-1, vivant:true});
+  S.n.in++; S.entrees.push(S.t);
+}
+function pas(h) {
+  S.acc += S.flux * h;
+  while (S.acc >= 1) { S.acc -= 1; injecte(0.4 + 4.2 * rnd()); }
+  const nouv = [];
+  for (const p of S.ph) {
+    p.x += p.ux * C_VIS * h; p.y += p.uy * C_VIS * h;
+    for (let i = 0; i < NA; i++) {
+      if (i === p.last) continue;
+      const a = ATOMES[i], dx = p.x - a.x, dy = p.y - a.y;
+      if (dx * dx + dy * dy > R_INT * R_INT) continue;
+      p.last = i;                                    // un seul essai par passage près d'un atome
+      if (rnd() >= P0 * lorentz(p.E)) break;
+      if (!S.exc[i]) {                               // Absorption : le photon disparaît, l'atome est excité
+        S.exc[i] = 1; p.vivant = false; S.n.abs++; S.fl.abs = 1; flash(i, C_ABS);
+      } else {                                       // Émission stimulée : copie conforme du photon
+        S.exc[i] = 0; S.n.sti++; S.fl.sti = 1; flash(i, C_STI);
+        nouv.push({x:p.x - p.uy * 0.11, y:p.y + p.ux * 0.11, ux:p.ux, uy:p.uy, E:p.E, phi:p.phi, last:i, vivant:true});
+      }
+      break;
+    }
+  }
+  for (let i = 0; i < NA; i++) {                     // Émission spontanée : probabilité h/τ par pas
+    if (S.exc[i] && rnd() < h / S.tau) {
+      S.exc[i] = 0; S.n.spo++; S.fl.spo = 1; flash(i, C_SPO);
+      const th = 2 * Math.PI * rnd(), a = ATOMES[i];
+      nouv.push({x:a.x, y:a.y, ux:Math.cos(th), uy:Math.sin(th), E:E21, phi:2 * Math.PI * rnd(), last:i, vivant:true});
+    }
+  }
+  S.ph = S.ph.concat(nouv).filter(p => {
+    if (!p.vivant) return false;
+    if (p.x > WX + 0.3) { if (p.ux > 0.9) S.n.out++; return false; }
+    return p.x > -0.6 && p.y > -0.5 && p.y < WY + 0.5;
+  });
+}
+function avance(dt) {
+  const n = Math.max(1, Math.ceil(dt / H_INT)), h = dt / n;
+  for (let i = 0; i < n; i++) pas(h);
+  S.t += dt;
+}
+const nExc = () => S.exc.reduce((s, e) => s + e, 0);
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+const cmb = $('cmbSit');
+for (const nom of Object.keys(SITUATIONS)) cmb.add(new Option(nom, nom));
+const pF = slider('sF', 'vF', [0, 40], {init:12, format:y => `${fr(y, 1)} photons/s`, onChange:updateParametres});
+const pE = slider('sE', 'vE', [1.6, 2.4], {init:E21, format:y => `${fr(y, 3)} eV`, onChange:updateParametres});
+const pT = slider('sT', 'vT', [0.5, 30], {log:true, init:30, format:y => `${fmt3(y)} s`, onChange:updateParametres});
+
+function changeSituation() {
+  const s = SITUATIONS[cmb.value];
+  $('lblSit').textContent = s.texte;
+  pF.set(s.flux); pE.set(s.E); pT.set(s.tau);     // valeurs exactes de la situation
+  updateParametres();
+}
+cmb.addEventListener('change', changeSituation);
+
+function updateParametres() {
+  S.flux = pF.value; S.E = pE.value; S.tau = pT.value;
+  $('l1').textContent = `Transition : E₂ − E₁ = ${fr(E21, 2)} eV  (λ = ${fr(lambdaNm(E21), 0)} nm)`;
+  $('l2').textContent = `Photons incidents : λ = hc/E = ${fr(lambdaNm(S.E), 0)} nm`;
+  $('l3').textContent = `Probabilité relative d'interaction : ${fr(100 * lorentz(S.E), 0)} %`;
+  initPlot();
+}
+function initPlot() {
+  seed = 1;
+  const s = SITUATIONS[cmb.value];
+  S.t = 0; S.ph = []; S.acc = 0; S.entrees = []; S.exc = Array(NA).fill(s.n2); S.n2_0 = s.n2;
+  S.n = {abs:0, spo:0, sti:0, in:0, out:0}; S.fl = {abs:0, spo:0, sti:0};
+  for (const a of ATOMES) a.fl = 0;
+  S.hist = {t:[0], n1:[1 - s.n2], n2:[s.n2]};
+  $('titre').innerHTML = `<b>Atomes à deux niveaux</b> <span class="leg">&nbsp;(<span class="fd">●</span> fondamental E₁ ; <span class="ex">●</span> excité E₂ ; anneaux : <span style="color:${C_ABS}">absorption</span>, <span style="color:${C_SPO}">ém. spontanée</span>, <span style="color:${C_STI}">ém. stimulée</span>)</span>`;
+  drawState();
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+function niceTicks(a, b, n = 6) {
+  const pas0 = (b - a) / n, p = 10 ** Math.floor(Math.log10(pas0)), r = pas0 / p;
+  const s = (r < 1.5 ? 1 : r < 3.5 ? 2 : r < 7.5 ? 5 : 10) * p, out = [];
+  for (let t = Math.ceil(a / s) * s; t <= b + 1e-9; t += s) out.push(Math.round(t / s) * s);
+  return out;
+}
+function fleche(g, x0, y0, x1, y1, col, lw = 2.5) {   // flèche droite (transition entre niveaux)
+  const L = Math.hypot(x1 - x0, y1 - y0), ux = (x1 - x0) / L, uy = (y1 - y0) / L, t = Math.min(9, 0.4 * L);
+  g.strokeStyle = g.fillStyle = col; g.lineWidth = lw;
+  g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1 - ux * t * 0.8, y1 - uy * t * 0.8); g.stroke();
+  g.beginPath(); g.moveTo(x1, y1); g.lineTo(x1 - ux * t - uy * t * 0.5, y1 - uy * t + ux * t * 0.5);
+  g.lineTo(x1 - ux * t + uy * t * 0.5, y1 - uy * t - ux * t * 0.5); g.closePath(); g.fill();
+}
+function onde(g, x0, y0, x1, y1, col, phi = 0) {      // photon schématique : flèche ondulée
+  const L = Math.hypot(x1 - x0, y1 - y0), ux = (x1 - x0) / L, uy = (y1 - y0) / L, Lw = L - 7;
+  g.strokeStyle = col; g.lineWidth = 1.6; g.beginPath();
+  for (let s = 0; s <= Lw; s += 1) { const a = 3.5 * Math.sin(2 * Math.PI * s / 9 + phi), px = x0 + ux * s - uy * a, py = y0 + uy * s + ux * a; s ? g.lineTo(px, py) : g.moveTo(px, py); }
+  g.stroke(); fleche(g, x1 - ux * 8, y1 - uy * 8, x1, y1, col, 1.6);
+}
+
+// Vue principale : cellule d'atomes et photons (trains d'onde)
+function drawScene() {
+  const [g, W, H] = fitCanvas($('cS'));
+  const etroit = W < 640, mt = $('titre').parentElement.offsetHeight + 12, mb = etroit ? 44 : 28, ml = 10, mr = 10;
+  const k = Math.min((W - ml - mr) / WX, (H - mt - mb) / WY);
+  const ox = ml + (W - ml - mr - k * WX) / 2, oy = mt + (H - mt - mb - k * WY) / 2;
+  const X = x => ox + x * k, Y = y => oy + (WY - y) * k;
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif';
+
+  // Faisceau incident et cellule
+  if (S.flux > 0) {
+    const gr = g.createLinearGradient(X(0), 0, X(1.1), 0);
+    gr.addColorStop(0, lambdaRGB(lambdaNm(S.E), 0.16)); gr.addColorStop(1, lambdaRGB(lambdaNm(S.E), 0));
+    g.fillStyle = gr; g.fillRect(X(0), Y(4.6), X(1.1) - X(0), Y(0.4) - Y(4.6));
+  }
+  g.fillStyle = 'rgba(255,255,255,.03)'; g.strokeStyle = COL.grid; g.lineWidth = 1;
+  g.beginPath(); g.rect(X(1.05), Y(4.85), X(11.45) - X(1.05), Y(0.15) - Y(4.85)); g.fill(); g.stroke();
+
+  // Atomes
+  const r = Math.max(4, 0.13 * k);
+  ATOMES.forEach((a, i) => {
+    const px = X(a.x + 0.02 * Math.sin(4 * S.t + a.ph)), py = Y(a.y + 0.02 * Math.cos(5 * S.t + a.ph));
+    if (S.exc[i]) {
+      const gl = g.createRadialGradient(px, py, r * 0.5, px, py, r * 2.8);
+      gl.addColorStop(0, 'rgba(244,143,177,.55)'); gl.addColorStop(1, 'rgba(244,143,177,0)');
+      g.fillStyle = gl; g.beginPath(); g.arc(px, py, r * 2.8, 0, 2 * Math.PI); g.fill();
+      g.fillStyle = COL.rose;
+    } else g.fillStyle = 'rgba(100,181,246,.8)';
+    g.beginPath(); g.arc(px, py, r, 0, 2 * Math.PI); g.fill();
+    if (a.fl > 0) {
+      g.globalAlpha = a.fl; g.strokeStyle = a.fc; g.lineWidth = 2;
+      g.beginPath(); g.arc(px, py, r * (1.3 + 2.2 * (1 - a.fl)), 0, 2 * Math.PI); g.stroke(); g.globalAlpha = 1;
+    }
+  });
+
+  // Photons : train d'onde dont la phase avance avec le temps (même horloge pour tous :
+  // les photons stimulés restent en phase avec le photon qui les a déclenchés)
+  const Lp = 0.6, sig = Lp / 4.5, wt = 2 * Math.PI * 1.5 * S.t;
+  for (const p of S.ph) {
+    const lv = 0.17 * lambdaNm(p.E) / 633, A = 0.08;
+    g.strokeStyle = lambdaRGB(lambdaNm(p.E)); g.lineWidth = 2; g.beginPath();
+    for (let q = 0; q <= 40; q++) {
+      const s = -Lp / 2 + q / 40 * Lp, env = Math.exp(-s * s / (2 * sig * sig));
+      const a = A * env * Math.sin(2 * Math.PI * s / lv - wt + p.phi);
+      const wx = p.x + p.ux * s - p.uy * a, wy = p.y + p.uy * s + p.ux * a;
+      q ? g.lineTo(X(wx), Y(wy)) : g.moveTo(X(wx), Y(wy));
+    }
+    g.stroke();
+  }
+
+  // Légendes du bas
+  g.fillStyle = COL.mute; g.textAlign = 'left';
+  g.fillText(S.flux > 0 ? `→ faisceau incident (${fr(lambdaNm(S.E), 0)} nm)` : 'pas de faisceau incident', X(0), H - (etroit ? 27 : 9));
+  g.textAlign = etroit ? 'left' : 'right';
+  g.fillText(`photons entrés : ${S.n.in}   sortis dans l'axe : ${S.n.out} →`, etroit ? X(0) : X(WX), H - 9);
+}
+
+// Schémas des trois processus, avec compteurs et éclair à chaque événement
+function drawProcessus() {
+  const [g, W, H] = fitCanvas($('cP'));
+  g.clearRect(0, 0, W, H);
+  const P = [
+    ['Absorption', C_ABS, 'taux ∝ B₁₂ ρ N₁', S.n.abs, S.fl.abs, 'abs'],
+    ['Émission spontanée', C_SPO, 'taux ∝ A₂₁ N₂', S.n.spo, S.fl.spo, 'spo'],
+    ['Émission stimulée', C_STI, 'taux ∝ B₂₁ ρ N₂', S.n.sti, S.fl.sti, 'sti']];
+  const pw = W / 3, top = 44, bas = H - 44, ec = Math.min(0.67 * (bas - top), 100), mid = (top + bas) / 2, yE2 = mid - ec / 2, yE1 = mid + ec / 2;
+  const cPh = lambdaRGB(lambdaNm(E21));
+  P.forEach(([nom, c, taux, n, fl, type], i) => {
+    const x0 = i * pw, cx = x0 + pw / 2, a = Math.min(pw / 2 - 8, 62), dl = Math.min(26, a * 0.45);
+    // Cadre (s'illumine à chaque événement)
+    g.globalAlpha = 0.05 + 0.25 * Math.max(0, fl); g.fillStyle = c; g.fillRect(x0 + 4, 4, pw - 8, H - 8);
+    g.globalAlpha = 0.35 + 0.65 * Math.max(0, fl); g.strokeStyle = c; g.lineWidth = 1.5; g.strokeRect(x0 + 4.5, 4.5, pw - 9, H - 9);
+    g.globalAlpha = 1;
+    // Titre (sur deux lignes si nécessaire)
+    g.font = '600 13px "Source Sans 3", sans-serif'; g.fillStyle = c; g.textAlign = 'center';
+    const lignes = g.measureText(nom).width > pw - 14 ? nom.split(' ') : [nom];
+    lignes.forEach((l, j) => g.fillText(l, cx, 20 + 15 * j));
+    // Niveaux
+    g.strokeStyle = COL.ink; g.lineWidth = 2;
+    for (const y of [yE1, yE2]) { g.beginPath(); g.moveTo(cx - dl, y); g.lineTo(cx + dl, y); g.stroke(); }
+    g.font = '12px "Source Sans 3", sans-serif'; g.fillStyle = COL.mute; g.textAlign = 'left';
+    g.fillText('E₂', cx - dl, yE2 - 5); g.fillText('E₁', cx - dl, yE1 - 5);
+    // Transition et électron (cercle vide : état initial ; plein : état final)
+    const [ya, yb] = type === 'abs' ? [yE1, yE2] : [yE2, yE1];
+    fleche(g, cx, ya, cx, yb + (yb > ya ? -5 : 5), c);
+    g.strokeStyle = COL.ink; g.lineWidth = 1.5; g.beginPath(); g.arc(cx + dl * 0.55, ya, 4, 0, 2 * Math.PI); g.stroke();
+    g.fillStyle = COL.ink; g.beginPath(); g.arc(cx + dl * 0.55, yb, 4, 0, 2 * Math.PI); g.fill();
+    // Photons
+    if (type !== 'spo') onde(g, cx - a, mid, cx - dl - 4, mid, cPh);
+    if (type === 'spo') onde(g, cx + dl + 4, mid, cx + a, mid - 0.55 * (a - dl), cPh, 1.3);
+    if (type === 'sti') { onde(g, cx + dl + 4, mid - 6, cx + a, mid - 6, cPh); onde(g, cx + dl + 4, mid + 6, cx + a, mid + 6, cPh); }
+    // Taux et compteur
+    g.textAlign = 'center'; g.fillStyle = COL.mute; g.fillText(taux, cx, H - 26);
+    g.font = '13px "Source Sans 3", sans-serif'; g.fillStyle = COL.jaune; g.fillText(`${n} événement${n > 1 ? 's' : ''}`, cx, H - 10);
+  });
+}
+
+function drawPopulations() {
+  const t0 = Math.max(0, S.t - T_FEN), t1 = t0 + T_FEN;
+  const series = [{x:S.hist.t, y:S.hist.n1, color:COL.bleu, label:'N₁/N (fondamental)'},
+                  {x:S.hist.t, y:S.hist.n2, color:COL.rose, label:'N₂/N (excité)'},
+                  {x:[t0, t1], y:[0.5, 0.5], color:'rgba(255,255,255,.35)', dash:[4, 4]}];
+  if (S.flux === 0 && S.n2_0 > 0) {     // Décroissance théorique de l'émission spontanée
+    const tx = [], ty = [];
+    for (let i = 0; i <= 120; i++) { const t = t0 + i / 120 * T_FEN; tx.push(t); ty.push(S.n2_0 * Math.exp(-t / S.tau)); }
+    series.push({x:tx, y:ty, color:COL.jaune, dash:[6, 4], label:'e^(−t/τ) théorique'});
+  }
+  const P = plot2D($('cN'), {xlim:[t0, t1], ylim:[0, 1.05], xticks:niceTicks(t0, t1, 6), yticks:[0, 0.2, 0.4, 0.6, 0.8, 1],
+    xlabel:'Temps t (s, ralenti)', ylabel:'Fraction des atomes', series, zero:false});
+  P.g.fillStyle = COL.mute; P.g.textAlign = 'right'; P.g.fillText('N₂ = N₁', P.X(t1) - 6, P.Y(0.5) - 5);
+}
+
+const RES_E = Array.from({length:241}, (_, i) => 1.6 + i / 240 * 0.8), RES_L = RES_E.map(lorentz);
+function drawResonance() {
+  const P = plot2D($('cR'), {xlim:[1.6, 2.4], ylim:[0, 1.15], xticks:[1.6, 1.8, 2.0, 2.2, 2.4], yticks:[0, 0.5, 1],
+    xlabel:'Énergie du photon hν (eV)', ylabel:'Probabilité relative', zero:false,
+    series:[{x:RES_E, y:RES_L, color:COL.orange}],
+    vlines:[{x:E21, color:'rgba(255,255,255,.35)', dash:[3, 3]}, {x:S.E, color:COL.jaune}]});
+  const {g, X, Y} = P;
+  g.fillStyle = COL.jaune; g.beginPath(); g.arc(X(S.E), Y(lorentz(S.E)), 4.5, 0, 2 * Math.PI); g.fill();
+  g.font = '12px "Source Sans 3", sans-serif'; g.fillStyle = COL.mute; g.textAlign = 'left';
+  g.fillText('E₂ − E₁', X(E21) + 4, Y(1.1));
+}
+
+function drawState() {
+  // Gain : photons sortis dans l'axe / photons incidents ayant eu le temps de traverser la cellule
+  const nArr = S.entrees.filter(t => t <= S.t - TRANSIT).length, n2 = nExc(), G = nArr > 0 ? S.n.out / nArr : null;
+  $('l4').textContent = `Transmission ou gain : ${G === null ? '—' : `sortis / entrés = ${fr(G, 2)}`}`;
+  $('l5').textContent = `Populations : N₁ = ${NA - n2}, N₂ = ${n2}  (N = ${NA})`;
+  $('temps').textContent = `t = ${fr(S.t, 1)} s  |  N₂/N = ${fr(n2 / NA, 2)}`;
+  drawGraphes();
+}
+function drawGraphes() { drawScene(); drawProcessus(); drawPopulations(); drawResonance(); }
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+const startAnim = () => { S.running = true; bStart.classList.add('on'); };
+bStart.addEventListener('click', startAnim);
+$('bStop').addEventListener('click', () => { S.running = false; bStart.classList.remove('on'); });
+$('bInit').addEventListener('click', initPlot);
+$('bPhoton').addEventListener('click', () => {   // un photon visant une rangée d'atomes
+  injecte(Y_RANGEES[Math.floor(rnd() * NY)]); startAnim(); drawState();
+});
+
+const ro = new ResizeObserver(() => drawGraphes());
+for (const id of ['vS', 'vP', 'vN', 'vR']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) {
+    avance(dt);
+    const n2 = nExc() / NA;
+    S.hist.t.push(S.t); S.hist.n1.push(1 - n2); S.hist.n2.push(n2);
+    while (S.hist.t.length && S.hist.t[0] < S.t - T_FEN) { S.hist.t.shift(); S.hist.n1.shift(); S.hist.n2.shift(); }
+    for (const a of ATOMES) a.fl = Math.max(0, a.fl - 1.5 * dt);
+    for (const c in S.fl) S.fl[c] = Math.max(0, S.fl[c] - 1.2 * dt);
+    drawState();
+  }
+  requestAnimationFrame(loop);
+}
+changeSituation();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Laser 2 – Pompage et inversion de population</title>
+<meta name="claude:search" content="Simulation web, deuxième page de la série sur le laser : pompage et inversion de population. Systèmes à deux niveaux (pompage optique direct, inversion impossible), trois niveaux (rubis, seuil W > 1/τ) et quatre niveaux (Nd:YAG, inversion dès le moindre pompage). Diagramme d'énergie où chaque atome est un point, Monte-Carlo comparé aux équations de population, inversion stationnaire ΔN/N en fonction du taux de pompage W, niveau métastable, désexcitation rapide non radiative. Vue 2D, sans three.js.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     Laser 2 – Pompage et inversion de population : systèmes à deux, trois et quatre niveaux.
+     Jean-Marie Antonietti, 2026, avec Claude ai
+     Variante du canevas : la scène est dessinée dans un canvas 2D (pas de three.js),
+     comme Dynamique-Rampe.html et Optique-Laser-Transitions.html.
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Règles propres à cette simulation ---------- */
+.profil{color:var(--mute);margin:-6px 0 12px;font-size:14px}
+.cap .leg{color:var(--mute)}
+.ok{color:var(--vert)} .ko{color:#ef9a9a}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres ---------- -->
+  <aside class="box">
+    <h1>Pompage et inversion</h1>
+    <div class="row">
+      <label for="cmbSys">Système</label>
+      <select id="cmbSys"></select>
+    </div>
+    <p class="profil" id="lblSys"></p>
+    <div class="row">
+      <div class="lab"><label for="sW">Taux de pompage W</label><span class="val" id="vW"></span></div>
+      <input type="range" id="sW" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sT">Durée de vie du niveau laser haut τ</label><span class="val" id="vT"></span></div>
+      <input type="range" id="sT" min="0" max="200" step="1">
+    </div>
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <button id="bPompe">Couper la pompe</button>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p><p id="l5"></p><p id="l6"></p></div>
+    <p class="hint">Chaque colonne de points est un atome : sa hauteur indique son niveau d'énergie, et le nombre de points sur une ligne donne la population du niveau. Les tirets des graphiques sont la solution des équations de population ; les traits pleins, le tirage aléatoire sur 100 atomes. Le temps est très ralenti : les désexcitations rapides non radiatives durent en réalité de la picoseconde à la nanoseconde, la durée de vie du niveau métastable de la microseconde à la milliseconde.</p>
+  </aside>
+  <!-- ---------- Zone des résultats : diagramme d'énergie, populations et inversion stationnaire, bandeau d'inversion ---------- -->
+  <main class="box res" style="--rows:minmax(300px,3fr) minmax(210px,1.8fr) 92px;--rows-m:340px auto 92px">
+    <div class="fig" id="vS"><canvas id="cS"></canvas>
+      <div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+    <div class="multi" style="--cols:1.6fr 1fr">
+      <div class="fig" id="vN"><canvas id="cN"></canvas></div>
+      <div class="fig" id="vI"><canvas id="cI"></canvas></div>
+    </div>
+    <div class="fig" id="vB"><canvas id="cB"></canvas></div>
+  </main>
+</div>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations (scene3D omis : pas de 3D ici)
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');
+const fr = (x, d) => x.toFixed(d).replace('.', ',');
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1;
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(opt.xfmt ? opt.xfmt(t) : fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = s.width || 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - (opt.legW || 150); g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke(); g.setLineDash([]);
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et physique de la simulation
+// =====================================================================================
+const NA = 100;            // nombre d'atomes
+const TAU_R = 0.08;        // s, durée des désexcitations rapides non radiatives (temps ralenti)
+const T_FEN = 30;          // s, fenêtre du graphique des populations
+const H_INT = 0.01;        // s, pas de la simulation
+const W_RANGE = [0.01, 10], T_RANGE = [0.5, 20];
+const C_POMPE = COL.vert, C_RAP = COL.mute, C_LASER = '#ef5350', C_BANDE = '#ce93d8';
+const TYPES = {pompe:'pompage', stim:'ém. stimulée par la pompe', rapide:'désexcitation rapide', laser:'émission spontanée (laser)'};
+
+// Systèmes : énergies d'affichage (0 à 1), noms et couleurs des niveaux, transitions [départ, arrivée, type],
+// niveaux laser haut et bas, flèches du schéma [départ, arrivée, type, position]
+const SYSTEMES = {
+  "Deux niveaux": {
+    E:[0, 0.72], nom:["E₁ fondamental", "E₂ niveau laser haut"], court:["E₁", "E₂"], c:[COL.bleu, COL.rose],
+    trans:[[0, 1, 'pompe'], [1, 0, 'stim'], [1, 0, 'laser']], haut:1, bas:0, laser:"E₂ → E₁",
+    fleches:[[0, 1, 'pompe', 0.2], [1, 0, 'stim', 0.45], [1, 0, 'laser', 0.75]],
+    texte:"Pompage optique direct sur la transition E₁ → E₂. La pompe provoque autant d'émissions stimulées que d'absorptions (B₁₂ = B₂₁) : même très intense, elle rend N₂ égal à N₁ au mieux. L'inversion est impossible."},
+  "Trois niveaux (rubis)": {
+    E:[0, 0.62, 0.9], nom:["E₁ fondamental", "E₂ métastable (laser haut)", "E₃ bande de pompage"], court:["E₁", "E₂", "E₃"], c:[COL.bleu, COL.rose, C_BANDE],
+    trans:[[0, 2, 'pompe'], [2, 0, 'stim'], [2, 1, 'rapide'], [1, 0, 'laser']], haut:1, bas:0, laser:"E₂ → E₁, λ = 694 nm (rubis)",
+    fleches:[[0, 2, 'pompe', 0.2], [2, 1, 'rapide', 0.5], [1, 0, 'laser', 0.75]],
+    texte:"La pompe excite E₁ → E₃ (bande large), qui se vide très vite vers E₂, niveau métastable de longue durée de vie (τ ≈ 3 ms dans le rubis). Le niveau laser bas est le fondamental : il faut y enlever plus de la moitié des atomes, d'où un seuil élevé, W > 1/τ."},
+  "Quatre niveaux (Nd:YAG)": {
+    E:[0, 0.2, 0.66, 0.92], nom:["E₀ fondamental", "E₁ niveau laser bas", "E₂ métastable (laser haut)", "E₃ bande de pompage"], court:["E₀", "E₁", "E₂", "E₃"], c:[COL.bleu, COL.orange, COL.rose, C_BANDE],
+    trans:[[0, 3, 'pompe'], [3, 0, 'stim'], [3, 2, 'rapide'], [2, 1, 'laser'], [1, 0, 'rapide']], haut:2, bas:1, laser:"E₂ → E₁, λ = 1064 nm (Nd:YAG, infrarouge)",
+    fleches:[[0, 3, 'pompe', 0.2], [3, 2, 'rapide', 0.5], [2, 1, 'laser', 0.75], [1, 0, 'rapide', 0.5]],
+    texte:"La pompe excite E₀ → E₃, qui se vide vers le niveau métastable E₂ (τ ≈ 230 µs dans le Nd:YAG). Le niveau laser bas E₁ est au-dessus du fondamental et se vide aussitôt : il reste presque vide, et l'inversion entre E₂ et E₁ apparaît dès le moindre pompage."},
+};
+const NOMS_SYS = Object.keys(SYSTEMES);
+const C_SYS = [COL.bleu, COL.rose, COL.vert];   // couleurs des courbes ΔN(W) des trois systèmes
+
+const taux = (type, W, tau) => type === 'pompe' || type === 'stim' ? W : type === 'rapide' ? 1 / TAU_R : 1 / tau;
+function matrice(sys, W, tau) {            // dn/dt = A n (équations de population)
+  const n = sys.E.length, A = Array.from({length:n}, () => Array(n).fill(0));
+  for (const [a, b, type] of sys.trans) { const k = taux(type, W, tau); A[b][a] += k; A[a][a] -= k; }
+  return A;
+}
+function resout(M, b) {                    // Élimination de Gauss avec pivot partiel
+  const n = b.length; M = M.map(r => r.slice()); b = b.slice();
+  for (let c = 0; c < n; c++) {
+    let p = c; for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
+    [M[c], M[p]] = [M[p], M[c]]; [b[c], b[p]] = [b[p], b[c]];
+    for (let r = c + 1; r < n; r++) { const f = M[r][c] / M[c][c]; for (let k = c; k < n; k++) M[r][k] -= f * M[c][k]; b[r] -= f * b[c]; }
+  }
+  const x = Array(n).fill(0);
+  for (let r = n - 1; r >= 0; r--) { let s = b[r]; for (let k = r + 1; k < n; k++) s -= M[r][k] * x[k]; x[r] = s / M[r][r]; }
+  return x;
+}
+function stationnaire(sys, W, tau) {       // Populations stationnaires (somme = 1)
+  const A = matrice(sys, W, tau), n = A.length, b = Array(n).fill(0);
+  A[n - 1] = Array(n).fill(1); b[n - 1] = 1;
+  return resout(A, b);
+}
+const inversion = (sys, n) => n[sys.haut] - n[sys.bas];
+function seuil(sys, tau) {                 // W tel que ΔN = 0 (dichotomie en échelle log)
+  const f = lw => inversion(sys, stationnaire(sys, 10 ** lw, tau));
+  let a = -4, b = 4;
+  if (f(a) * f(b) > 0) return f(b) < 0 ? Infinity : 0;
+  for (let i = 0; i < 60; i++) { const m = (a + b) / 2; if (f(a) * f(m) <= 0) b = m; else a = m; }
+  return 10 ** ((a + b) / 2);
+}
+function rk4(n, h, A) {
+  const d = v => A.map(r => r.reduce((s, x, k) => s + x * v[k], 0)), add = (v, w, c) => v.map((x, k) => x + c * w[k]);
+  const k1 = d(n), k2 = d(add(n, k1, h / 2)), k3 = d(add(n, k2, h / 2)), k4 = d(add(n, k3, h));
+  return n.map((x, k) => x + h / 6 * (k1[k] + 2 * k2[k] + 2 * k3[k] + k4[k]));
+}
+
+let SYS;
+const S = {t:0, running:false, pompe:1, lev:[], yd:[], nth:[], A:null, n:{}, fl:{}, photons:[], hist:{t:[], mc:[], th:[]}};
+
+function construitA() { S.A = matrice(SYS, S.W * S.pompe, S.tau); }
+function pas(h) {
+  const W = S.W * S.pompe;
+  for (let i = 0; i < NA; i++) {
+    const lv = S.lev[i], sorties = []; let R = 0;
+    for (const t of SYS.trans) if (t[0] === lv) { const k = taux(t[2], W, S.tau); if (k > 0) { sorties.push([t, k]); R += k; } }
+    if (!R || rnd() >= 1 - Math.exp(-R * h)) continue;
+    let u = rnd() * R, ch = sorties[0][0];
+    for (const [t, k] of sorties) if ((u -= k) <= 0) { ch = t; break; }
+    S.lev[i] = ch[1]; S.n[ch[2]]++; S.fl[ch[2]] = 1;
+    if (ch[2] === 'laser' && S.photons.length < 60) S.photons.push({i, e:(SYS.E[ch[0]] + SYS.E[ch[1]]) / 2, age:0, dir:rnd() < 0.5 ? -1 : 1});
+  }
+  S.nth = rk4(S.nth, h, S.A);
+}
+function avance(dt) {
+  const n = Math.max(1, Math.ceil(dt / H_INT)), h = dt / n;
+  for (let i = 0; i < n; i++) pas(h);
+  S.t += dt;
+}
+function populations() { const p = SYS.E.map(() => 0); for (const l of S.lev) p[l]++; return p.map(x => x / NA); }
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+const cmb = $('cmbSys');
+for (const nom of NOMS_SYS) cmb.add(new Option(nom, nom));
+cmb.value = NOMS_SYS[1];
+const pW = slider('sW', 'vW', W_RANGE, {log:true, init:0.5, format:y => `${fmt3(y)} s⁻¹`, onChange:updateParametres});
+const pT = slider('sT', 'vT', T_RANGE, {log:true, init:5, format:y => `${fmt3(y)} s`, onChange:updateParametres});
+
+function changeSysteme() { SYS = SYSTEMES[cmb.value]; $('lblSys').textContent = SYS.texte; updateParametres(); }
+cmb.addEventListener('change', changeSysteme);
+
+function updateParametres() {
+  S.W = pW.value; S.tau = pT.value;
+  const Ws = seuil(SYS, S.tau); S.Ws = Ws;
+  $('l1').textContent = `Transition laser : ${SYS.laser}`;
+  $('l2').textContent = `Produit W·τ = ${fmt3(S.W * S.tau)}`;
+  majStationnaire();
+  $('l4').textContent = `Seuil d'inversion : ${Ws === Infinity ? 'aucun, inversion impossible' : Ws < 1e-3 ? 'aucun, inversion dès W > 0' : `W > ${fmt3(Ws)} s⁻¹  (1/τ = ${fmt3(1 / S.tau)} s⁻¹)`}`;
+  initPlot();
+}
+function majStationnaire() {      // Inversion stationnaire avec la pompe actuelle (coupée ou non)
+  const dN = inversion(SYS, stationnaire(SYS, S.W * S.pompe, S.tau)); S.dNst = dN;
+  $('l3').innerHTML = `Inversion stationnaire : ΔN/N = <span class="${dN > 0 ? 'ok' : 'ko'}">${fr(dN, 2)}</span>` + (S.pompe ? '' : ' (pompe coupée)');
+}
+function initPlot() {
+  seed = 1;
+  const n = SYS.E.length;
+  S.t = 0; S.lev = Array(NA).fill(0); S.yd = Array(NA).fill(0); S.photons = [];
+  S.nth = Array(n).fill(0); S.nth[0] = 1; construitA();
+  S.n = {pompe:0, stim:0, rapide:0, laser:0}; S.fl = {pompe:0, stim:0, rapide:0, laser:0};
+  S.hist = {t:[0], mc:SYS.E.map((_, k) => [k ? 0 : 1]), th:SYS.E.map((_, k) => [k ? 0 : 1])};
+  $('titre').innerHTML = `<b>Diagramme d'énergie : ${NA} atomes</b> <span class="leg">&nbsp;(un point = un atome ; flèches : <span style="color:${C_POMPE}">pompage</span>, <span style="color:${COL.ink}">désexcitation rapide</span>, <span style="color:${C_LASER}">transition laser</span>)</span>`;
+  drawState();
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+function niceTicks(a, b, n = 6) {
+  const pas0 = (b - a) / n, p = 10 ** Math.floor(Math.log10(pas0)), r = pas0 / p;
+  const s = (r < 1.5 ? 1 : r < 3.5 ? 2 : r < 7.5 ? 5 : 10) * p, out = [];
+  for (let t = Math.ceil(a / s) * s; t <= b + 1e-9; t += s) out.push(Math.round(t / s) * s);
+  return out;
+}
+function fleche(g, x0, y0, x1, y1, col, lw = 2.5, dash = []) {
+  const L = Math.hypot(x1 - x0, y1 - y0), ux = (x1 - x0) / L, uy = (y1 - y0) / L, t = Math.min(10, 0.4 * L);
+  g.strokeStyle = g.fillStyle = col; g.lineWidth = lw; g.setLineDash(dash);
+  g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1 - ux * t * 0.8, y1 - uy * t * 0.8); g.stroke(); g.setLineDash([]);
+  g.beginPath(); g.moveTo(x1, y1); g.lineTo(x1 - ux * t - uy * t * 0.5, y1 - uy * t + ux * t * 0.5);
+  g.lineTo(x1 - ux * t + uy * t * 0.5, y1 - uy * t - ux * t * 0.5); g.closePath(); g.fill();
+}
+const couleurType = t => t === 'pompe' || t === 'stim' ? C_POMPE : t === 'laser' ? C_LASER : '#c5cbd3';
+
+function drawScene() {
+  const [g, W, H] = fitCanvas($('cS'));
+  const etroit = W < 640, mt = $('titre').parentElement.offsetHeight + 22, mb = etroit ? 40 : 26, ml = 10, mr = 12;
+  const lLab = etroit ? 30 : 175, lFl = etroit ? 70 : 120;          // largeurs : noms des niveaux, flèches
+  const xf0 = ml + lLab, xd0 = xf0 + lFl + 10, xd1 = W - mr - 52;
+  const Y = e => mt + (1 - e) * (H - mt - mb);
+  const nl = SYS.E.length;
+  g.clearRect(0, 0, W, H);
+
+  // Niveaux et noms
+  g.font = '13px "Source Sans 3", sans-serif';
+  for (let k = 0; k < nl; k++) {
+    g.strokeStyle = SYS.c[k]; g.globalAlpha = 0.8; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(ml, Y(SYS.E[k])); g.lineTo(W - mr, Y(SYS.E[k])); g.stroke(); g.globalAlpha = 1;
+    g.fillStyle = SYS.c[k]; g.textAlign = 'left';
+    g.fillText(etroit ? SYS.court[k] : SYS.nom[k], ml, Y(SYS.E[k]) - 7);
+  }
+
+  // Flèches du schéma (s'éclairent à chaque événement)
+  for (const [a, b, type, pos] of SYS.fleches) {
+    const x = xf0 + pos * lFl, up = b > a, f = Math.max(S.fl[type] || 0, type === 'pompe' ? S.fl.stim || 0 : 0);
+    const y0 = Y(SYS.E[a]) + (up ? -3 : 3), y1 = Y(SYS.E[b]) + (up ? 3 : -3);
+    g.globalAlpha = (type === 'pompe' && S.pompe === 0) ? 0.15 : 0.45 + 0.55 * f;
+    fleche(g, x, y0, x, y1, couleurType(type), type === 'rapide' ? 2 : 3, type === 'rapide' ? [5, 4] : type === 'stim' ? [2, 3] : []);
+    g.globalAlpha = 1;
+  }
+  if (!etroit) {   // étiquettes des flèches
+    g.font = '11px "Source Sans 3", sans-serif'; g.textAlign = 'center'; g.fillStyle = COL.mute;
+    const yb = Y(0) + 15;
+    const vus = new Set();
+    for (const [, , type, pos] of SYS.fleches) if (!vus.has(type)) { vus.add(type);
+      g.fillText({pompe:'pompe', stim:'stim.', rapide:'rapide', laser:'laser'}[type], xf0 + pos * lFl, yb); }
+  }
+
+  // Atomes : une colonne par atome
+  const dx = (xd1 - xd0) / NA, r = Math.max(1.4, Math.min(3.4, dx * 0.4));
+  for (let i = 0; i < NA; i++) {
+    const x = xd0 + (i + 0.5) * dx, y = Y(S.yd[i]);
+    g.fillStyle = SYS.c[S.lev[i]];
+    g.beginPath(); g.arc(x, y - r - 1, r, 0, 2 * Math.PI); g.fill();
+  }
+  // Photons de la transition laser (émission spontanée, direction quelconque)
+  for (const p of S.photons) {
+    const x0 = xd0 + (p.i + 0.5) * dx + p.dir * p.age * 140, y0 = Y(p.e);
+    g.globalAlpha = Math.max(0, 1 - p.age / 0.8); g.strokeStyle = C_LASER; g.lineWidth = 1.6; g.beginPath();
+    for (let s = 0; s <= 18; s++) { const xx = x0 + p.dir * s, yy = y0 + 3 * Math.sin(s / 18 * 4 * Math.PI); s ? g.lineTo(xx, yy) : g.moveTo(xx, yy); }
+    g.stroke(); g.globalAlpha = 1;
+  }
+
+  // Populations à droite de chaque niveau et compteurs
+  const pop = populations();
+  g.font = '13px "Source Sans 3", sans-serif'; g.textAlign = 'right'; g.fillStyle = COL.jaune;
+  for (let k = 0; k < nl; k++) g.fillText(`N = ${Math.round(pop[k] * NA)}`, W - mr, Y(SYS.E[k]) - 7);
+  g.fillStyle = COL.mute; g.textAlign = 'left';
+  const t1 = `pompages : ${S.n.pompe}   rapides : ${S.n.rapide}`, t2 = `spontanées (laser) : ${S.n.laser}` + (S.n.stim ? `   stimulées (pompe) : ${S.n.stim}` : '');
+  if (etroit) { g.fillText(t1, ml, H - 24); g.fillText(t2, ml, H - 8); } else g.fillText(`${t1}   ${t2}`, xd0, H - 8);
+}
+
+function drawPopulations() {
+  const t0 = Math.max(0, S.t - T_FEN), t1 = t0 + T_FEN, series = [];
+  for (let k = SYS.E.length - 1; k >= 0; k--) {
+    series.push({x:S.hist.t, y:S.hist.mc[k], color:SYS.c[k], label:`${SYS.court[k]} : population`});
+    series.push({x:S.hist.t, y:S.hist.th[k], color:'rgba(255,255,255,.55)', dash:[4, 4], width:1.3});
+  }
+  plot2D($('cN'), {xlim:[t0, t1], ylim:[0, 1.05], xticks:niceTicks(t0, t1, 6), yticks:[0, 0.2, 0.4, 0.6, 0.8, 1],
+    xlabel:'Temps t (s, ralenti)', ylabel:'Fraction des atomes', series, zero:false, legW:130});
+}
+
+// Inversion stationnaire en fonction du pompage, pour les trois systèmes (abscisse : log₁₀ W)
+function drawInversionW() {
+  const lx = [], N = 120;
+  for (let i = 0; i <= N; i++) lx.push(-2 + 3 * i / N);
+  const series = NOMS_SYS.map((nom, j) => {
+    const s = SYSTEMES[nom], courant = s === SYS;
+    return {x:lx, y:lx.map(l => inversion(s, stationnaire(s, 10 ** l, S.tau))), color:C_SYS[j], width:courant ? 2.5 : 1.3,
+            nom:nom.replace(/ \(.*\)/, ''), dash:courant ? [] : [5, 4]};
+  });
+  const vlines = [{x:Math.log10(S.W), color:COL.jaune, dash:[]}];
+  if (S.Ws > 0.01 && S.Ws < 10) vlines.push({x:Math.log10(S.Ws), color:'rgba(255,255,255,.45)', dash:[4, 4]});
+  const P = plot2D($('cI'), {xlim:[-2, 1], ylim:[-1.05, 1.05], xticks:[-2, -1, 0, 1], xfmt:t => fr(10 ** t, Math.max(0, -t)),
+    yticks:[-1, -0.5, 0, 0.5, 1], xlabel:'Taux de pompage W (s⁻¹)', ylabel:'Inversion ΔN/N', series, vlines});
+  const {g, X, Y} = P;
+  g.fillStyle = COL.jaune; g.beginPath(); g.arc(X(Math.log10(S.W)), Y(inversion(SYS, stationnaire(SYS, S.W, S.tau))), 4.5, 0, 2 * Math.PI); g.fill();
+  g.font = '12px "Source Sans 3", sans-serif'; g.fillStyle = COL.mute; g.textAlign = 'left';
+  g.fillText(`stationnaire, τ = ${fmt3(S.tau)} s`, X(-2) + 6, Y(0.9));
+  series.forEach((s, j) => {   // légende en bas à droite (zone libre)
+    const lx = X(1) - 108, ly = Y(-1) - 12 - 17 * (2 - j);
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash); g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke(); g.setLineDash([]);
+    g.fillStyle = COL.ink; g.font = '13px "Source Sans 3", sans-serif'; g.fillText(s.nom, lx + 28, ly);
+  });
+}
+
+// Bandeau : inversion actuelle (tirage) et stationnaire (équations)
+function drawBandeau() {
+  const [g, W, H] = fitCanvas($('cB'));
+  const ml = 20, mr = 20, X = v => ml + (v + 1) / 2 * (W - ml - mr), y = 26, h = 22;
+  g.clearRect(0, 0, W, H); g.font = '13px "Source Sans 3", sans-serif';
+  g.fillStyle = 'rgba(239,83,80,.15)'; g.fillRect(X(-1), y, X(0) - X(-1), h);
+  g.fillStyle = 'rgba(129,199,132,.15)'; g.fillRect(X(0), y, X(1) - X(0), h);
+  const p = populations(), dN = p[SYS.haut] - p[SYS.bas];
+  g.fillStyle = dN > 0 ? COL.vert : '#ef5350'; g.fillRect(Math.min(X(0), X(dN)), y + 5, Math.abs(X(dN) - X(0)), h - 10);
+  g.strokeStyle = 'rgba(255,255,255,.6)'; g.lineWidth = 1; g.beginPath(); g.moveTo(X(0), y - 3); g.lineTo(X(0), y + h + 3); g.stroke();
+  g.strokeStyle = COL.jaune; g.lineWidth = 2; g.beginPath(); g.moveTo(X(S.dNst), y - 4); g.lineTo(X(S.dNst), y + h + 4); g.stroke();
+  const et = W < 640;
+  g.fillStyle = COL.ink; g.textAlign = 'left'; g.fillText(et ? `ΔN/N = ${fr(dN, 2)}` : `Inversion ΔN/N = (N haut − N bas)/N = ${fr(dN, 2)}`, ml, 17);
+  g.textAlign = 'right'; g.fillStyle = COL.jaune; g.fillText(et ? `stationnaire : ${fr(S.dNst, 2)}` : `trait jaune : valeur stationnaire ${fr(S.dNst, 2)}`, W - mr, 17);
+  g.fillStyle = COL.mute; g.textAlign = 'left'; g.fillText(et ? 'absorbant' : 'milieu absorbant (ΔN < 0)', X(-1) + 6, y + h + 18);
+  g.textAlign = 'right'; g.fillText(et ? 'amplificateur' : 'milieu amplificateur (ΔN > 0)', X(1) - 6, y + h + 18);
+  g.textAlign = 'center'; for (const v of et ? [0] : [-0.5, 0, 0.5]) g.fillText(fr(v, v % 1 ? 1 : 0), X(v), y + h + 18);
+}
+
+function drawState() {
+  const p = populations(), dN = p[SYS.haut] - p[SYS.bas];
+  $('l5').textContent = `Populations : ` + SYS.court.map((c, k) => `${c.replace('E', 'N')} = ${Math.round(p[k] * NA)}`).join(', ');
+  $('l6').innerHTML = dN > 0 ? `<span class="ok">Inversion : le milieu amplifie la lumière laser</span>` : `<span class="ko">Pas d'inversion : le milieu absorbe la lumière laser</span>`;
+  $('temps').textContent = `t = ${fr(S.t, 1)} s  |  ΔN/N = ${fr(dN, 2)}`;
+  drawGraphes();
+}
+function drawGraphes() { drawScene(); drawPopulations(); drawInversionW(); drawBandeau(); }
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart'), bPompe = $('bPompe');
+bStart.addEventListener('click', () => { S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', () => { S.running = false; bStart.classList.remove('on'); });
+$('bInit').addEventListener('click', initPlot);
+bPompe.addEventListener('click', () => {      // Couper / rétablir la pompe sans repartir de t = 0
+  S.pompe = 1 - S.pompe; bPompe.textContent = S.pompe ? 'Couper la pompe' : 'Rétablir la pompe';
+  bPompe.classList.toggle('on', !S.pompe); construitA(); majStationnaire(); drawState();
+});
+
+const ro = new ResizeObserver(() => drawGraphes());
+for (const id of ['vS', 'vN', 'vI', 'vB']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) {
+    avance(dt);
+    const p = populations(), lisse = 1 - Math.exp(-14 * dt);
+    S.hist.t.push(S.t); p.forEach((x, k) => { S.hist.mc[k].push(x); S.hist.th[k].push(S.nth[k]); });
+    while (S.hist.t.length && S.hist.t[0] < S.t - T_FEN) { S.hist.t.shift(); for (const a of [...S.hist.mc, ...S.hist.th]) a.shift(); }
+    for (let i = 0; i < NA; i++) S.yd[i] += (SYS.E[S.lev[i]] - S.yd[i]) * lisse;
+    for (const c in S.fl) S.fl[c] = Math.max(0, S.fl[c] - 3 * dt);
+    for (const ph of S.photons) ph.age += dt;
+    S.photons = S.photons.filter(ph => ph.age < 0.8);
+    drawState();
+  }
+  requestAnimationFrame(loop);
+}
+changeSysteme();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

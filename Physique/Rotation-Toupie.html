@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rotation – Toupie</title>
+<meta name="claude:search" content="Simulation three.js d'une toupie pesante symétrique dont la pointe reste fixe sur le sol : précession et nutation, trace de l'axe sur une sphère (rebroussements, festons, boucles selon la vitesse de précession initiale), seuil de la toupie dormeuse, potentiel effectif U(θ) et frottement qui fait ralentir puis tomber la toupie.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     ROTATION – TOUPIE (three.js) — Jean-Marie Antonietti, 2026
+     Construit sur claude/Canevas-Simulation.html, moteur repris de Rotation-Gyroscope.html.
+     Ne modifier que les sections marquées [À ADAPTER].
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+/* Rangée de plusieurs figures côte à côte : colonnes réglées par --cols ; .col empile des figures dans une colonne */
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+/* Notation vectorielle : flèche dessinée au-dessus de la lettre (le caractère combinant U+20D7 s'affiche mal selon les polices) */
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Règles propres à cette simulation ---------- */
+.chk{display:flex;align-items:center;gap:8px;margin:4px 0 8px;font-weight:600;cursor:pointer}
+.chk input{width:18px;height:18px;accent-color:var(--acc);margin:0}
+.cap.g{left:58px;right:auto;max-width:calc(100% - 240px)}
+.cap.g span{background:rgba(23,26,30,.85);padding:0 4px;border-radius:3px}
+.leg i{font-style:normal;font-weight:700}
+.alerte{color:var(--rose)}
+.ok{color:var(--vert)}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres ---------- -->
+  <aside class="box">
+    <h1>Toupie</h1>
+    <div class="row">
+      <label for="selRegime">Lancement (vitesse de précession initiale)</label>
+      <select id="selRegime">
+        <option value="0" selected>Sans poussée : rebroussements</option>
+        <option value="0.5">Poussée dans le sens de Ω : festons</option>
+        <option value="-0.5">Poussée en sens inverse : boucles</option>
+        <option value="1">Précession régulière</option>
+        <option value="perso">Personnalisé</option>
+      </select>
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sK">Précession initiale Ω₀ / Ω_rég</label><span class="val" id="vK"></span></div>
+      <input type="range" id="sK" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sW">Rotation propre ω₃</label><span class="val" id="vW"></span></div>
+      <input type="range" id="sW" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sT">Inclinaison initiale θ₀</label><span class="val" id="vT"></span></div>
+      <input type="range" id="sT" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <label for="selFrot">Frottement à la pointe</label>
+      <select id="selFrot">
+        <option value="0" selected>Aucun</option>
+        <option value="60">Faible (rotation propre amortie, τ = 60 s)</option>
+        <option value="15">Fort (τ = 15 s)</option>
+      </select>
+    </div>
+    <div class="row">
+      <label for="selRal">Vitesse de l'animation</label>
+      <select id="selRal">
+        <option value="1">Temps réel</option>
+        <option value="2" selected>Ralenti × 2</option>
+        <option value="5">Ralenti × 5</option>
+        <option value="10">Ralenti × 10</option>
+      </select>
+    </div>
+    <label class="chk"><input type="checkbox" id="cbLM" checked>Afficher L, M et le poids</label>
+    <label class="chk"><input type="checkbox" id="cbTr" checked>Afficher la trace de l'axe sur la sphère</label>
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <button id="bCam">Vue initiale de la caméra</button>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p><p id="l5"></p></div>
+    <p class="hint">La pointe reste fixe sur le sol. L'extrémité de l'axe trace sur la sphère une courbe qui dépend de la vitesse de précession au départ : rebroussements si on lâche la toupie sans la pousser, festons si on la pousse dans le sens de la précession, boucles si on la pousse en sens inverse.</p>
+    <p class="hint">Toupie dormeuse : une toupie presque verticale reste debout si ω₃ dépasse ω_c (le potentiel effectif a alors un minimum en θ = 0). Avec frottement, ω₃ diminue : quand il passe sous ω_c, la toupie se met à osciller puis tombe.</p>
+    <p class="hint">Vue 3D : glisser pour tourner, molette pour zoomer, clic droit pour déplacer.</p>
+  </aside>
+  <!-- ---------- Zone des résultats : vue 3D, puis rangée de deux graphiques ---------- -->
+  <main class="box res" style="--rows:minmax(340px,3fr) minmax(200px,1.5fr); --rows-m:360px auto">
+    <div class="fig" id="v3d"><div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+    <div class="multi" style="--cols:1fr 1fr">
+      <div class="fig" id="vG1"><canvas id="cG1"></canvas><div class="cap g"><span>Inclinaison de l'axe (nutation)</span></div></div>
+      <div class="fig" id="vG2"><canvas id="cG2"></canvas><div class="cap g"><span>Potentiel effectif et énergie</span></div></div>
+    </div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');          // équivalent de :.3g, virgule décimale
+const fr = (x, d) => x.toFixed(d).replace('.', ',');                            // nombre fixe de décimales
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1;
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke(); g.setLineDash([]);
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+function scene3D(container, {cam, target, fov = 34, fovNarrow = 58}) {
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0x171a1e);
+  container.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(fov, 2, 0.1, 100);
+  const C0 = new THREE.Vector3(...cam), T0 = new THREE.Vector3(...target);
+  camera.position.copy(C0); camera.lookAt(T0);
+  let controls = null;
+  if (THREE.OrbitControls) { controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.copy(T0); controls.enableDamping = true; }
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(-2, 4, 5); scene.add(dl);
+  const resize = () => { const w = container.clientWidth, h = container.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.fov = w / h < 1.4 ? fovNarrow : fov; camera.updateProjectionMatrix(); };
+  const reset = () => { camera.position.copy(C0); if (controls) controls.target.copy(T0); camera.lookAt(T0); };
+  return {renderer, scene, camera, controls, resize, reset, render(){ if (controls) controls.update(); renderer.render(scene, camera); }};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et physique
+// Toupie pesante symétrique dont la pointe reste fixe sur le sol (toupie de Lagrange).
+// Même moteur que Rotation-Gyroscope : moment cinétique L par rapport à la pointe et quaternion q.
+//   dL/dt = M = r_G × m g − (L·e₃/τ) e₃ (frottement facultatif),  ω = L⊥/I₁ + (L·e₃/I₃) e₃,  dq/dt = ½ (0, ω) ⊗ q
+// =====================================================================================
+const G = 9.81;               // m/s²
+const M_T = 0.5;              // kg, masse de la toupie (concentrée dans le disque ; elle ne change pas le mouvement)
+const R_D = 0.08;             // m, rayon du disque
+const D_G = 0.12;             // m, distance pointe – centre de masse
+const R_S = 0.20;             // m, rayon de la sphère de référence (extrémité de la tige)
+const TH_MIN = 0.5;           // °, petite inclinaison toujours présente (une toupie parfaitement verticale ne bouge pas)
+const H_INT = 2.5e-4;         // s, pas d'intégration (Runge-Kutta 4)
+const DT_REC = 0.01;          // s, intervalle d'enregistrement du graphe θ(t)
+const T_FEN = 10;             // s, fenêtre temporelle du graphe
+const N_TR = 6000;            // nombre de points de la trace
+const VIOLET = '#b388ff';
+const S = {t:0, running:false, y:null, chute:false, tRec:0, hist:{t:[], th:[]}, scT:null, ral:2};
+const P = {I3:0.5 * M_T * R_D ** 2, I1:0.25 * M_T * R_D ** 2 + M_T * D_G ** 2, mgd:M_T * G * D_G};
+P.wc = 2 * Math.sqrt(P.I1 * P.mgd) / P.I3;                      // seuil de la toupie dormeuse
+P.thChute = Math.atan(D_G / R_D);                              // au-delà, le bord du disque touche le sol
+
+function rot(q, v) {
+  const [w, x, y, z] = q;
+  const tx = 2 * (y * v[2] - z * v[1]), ty = 2 * (z * v[0] - x * v[2]), tz = 2 * (x * v[1] - y * v[0]);
+  return [v[0] + w * tx + (y * tz - z * ty), v[1] + w * ty + (z * tx - x * tz), v[2] + w * tz + (x * ty - y * tx)];
+}
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+
+function cinematique(y) {
+  const q = [y[3], y[4], y[5], y[6]], e3 = rot(q, [0, 0, 1]), L = [y[0], y[1], y[2]];
+  const Lp = dot(L, e3), w = [0, 1, 2].map(k => (L[k] - Lp * e3[k]) / P.I1 + Lp / P.I3 * e3[k]);
+  return {q, e3, L, Lp, w};
+}
+function deriv(y) {
+  const {q, e3, Lp, w} = cinematique(y), f = P.tau > 0 ? Lp / P.tau : 0;
+  const M = [-P.mgd * e3[1] - f * e3[0], P.mgd * e3[0] - f * e3[1], -f * e3[2]];
+  const qv = [q[1], q[2], q[3]], c = cross(w, qv);
+  return [M[0], M[1], M[2], -0.5 * dot(w, qv), 0.5 * (q[0] * w[0] + c[0]), 0.5 * (q[0] * w[1] + c[1]), 0.5 * (q[0] * w[2] + c[2])];
+}
+function rk4(y, h) {
+  const add = (a, b, f) => a.map((v, i) => v + f * b[i]);
+  const k1 = deriv(y), k2 = deriv(add(y, k1, h / 2)), k3 = deriv(add(y, k2, h / 2)), k4 = deriv(add(y, k3, h));
+  const r = y.map((v, i) => v + h / 6 * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]));
+  const nq = Math.hypot(r[3], r[4], r[5], r[6]); for (let k = 3; k < 7; k++) r[k] /= nq;
+  return r;
+}
+// Inclinaison θ (depuis la verticale), vitesse de précession Ω = dφ/dt, rotation propre ω₃, énergies
+function observables(y) {
+  const {e3, L, Lp, w} = cinematique(y), de3 = cross(w, e3), rho2 = e3[0] ** 2 + e3[1] ** 2;
+  const E = 0.5 * dot(L, w) + P.mgd * e3[2];
+  return {theta:Math.acos(Math.max(-1, Math.min(1, e3[2]))), Omega:rho2 > 1e-9 ? (e3[0] * de3[1] - e3[1] * de3[0]) / rho2 : 0,
+    w3:Lp / P.I3, Lz:L[2], Lp, Ep:E - Lp * Lp / (2 * P.I3), e3};
+}
+// Potentiel effectif U(θ) = (L_z − L₃ cos θ)² / (2 I₁ sin²θ) + mgd cos θ ;  E' = ½ I₁ θ'² + U(θ)
+const Ueff = (th, Lz, Lp) => (Lz - Lp * Math.cos(th)) ** 2 / (2 * P.I1 * Math.sin(th) ** 2) + P.mgd * Math.cos(th);
+
+// Vitesse de précession régulière exacte : mgd = Ω I₃ω₃ − I₁ Ω² cos θ (racine lente)
+function omegaReg(w3, th) {
+  const Lp = P.I3 * w3, D = Lp * Lp - 4 * P.I1 * P.mgd * Math.cos(th);
+  return D >= 0 && Lp + Math.sqrt(D) > 1e-9 ? 2 * P.mgd / (Lp + Math.sqrt(D)) : null;
+}
+function etatInitial() {
+  const th = P.th0, q = [Math.cos(th / 2), 0, Math.sin(th / 2), 0], e3 = rot(q, [0, 0, 1]), c = Math.cos(th);
+  const L = [0, 1, 2].map(k => P.I1 * P.O0 * ((k === 2) - c * e3[k]) + P.I3 * P.w3 * e3[k]);
+  return [...L, ...q];
+}
+
+function echelle(lo, hi, minSpan) {
+  if (hi - lo < minSpan) { const c = (lo + hi) / 2; lo = c - minSpan / 2; hi = c + minSpan / 2; }
+  const raw = (hi - lo) / 5, p = 10 ** Math.floor(Math.log10(raw)), st = [1, 2, 5, 10].map(k => k * p).find(s => s >= raw);
+  lo = Math.floor(lo / st - 1e-9) * st; hi = Math.ceil(hi / st + 1e-9) * st;
+  const ticks = []; for (let v = lo; v <= hi + st * 1e-6; v += st) ticks.push(+v.toFixed(6));
+  return {lim:[lo, hi], ticks};
+}
+
+// =====================================================================================
+// [À ADAPTER] Scène 3D. Repère de simulation (x, y, z vers le haut) → three.js (y vers le haut)
+// La pointe de la toupie est à l'origine, sur le sol (z = 0).
+// =====================================================================================
+const V = scene3D($('v3d'), {cam:[0.3, 0.25, 0.37], target:[0, 0.085, 0]});
+const labo = new THREE.Group();
+labo.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0)));
+V.scene.add(labo);
+
+function etiquette(txt, color) {
+  const cv = document.createElement('canvas'); cv.width = 128; cv.height = 64;
+  const g = cv.getContext('2d'); g.font = '600 44px "Source Sans 3", sans-serif'; g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(txt, 64, 34);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(cv), depthTest:false, transparent:true}));
+  sp.scale.set(0.07, 0.035, 1); sp.renderOrder = 10; return sp;
+}
+function fleche(color, r = 0.004, txt = '', dLab = 0.025) {
+  const grp = new THREE.Group(), mat = new THREE.MeshStandardMaterial({color, roughness:0.45});
+  const tige = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 1, 16), mat), tete = new THREE.Mesh(new THREE.ConeGeometry(2.6 * r, 1, 20), mat);
+  grp.add(tige, tete);
+  const lab = txt ? etiquette(txt, color) : null; if (lab) grp.add(lab);
+  const Yv = new THREE.Vector3(0, 1, 0);
+  grp.set = (dir, len) => {
+    const hl = Math.min(0.2 * len, 0.022);
+    tige.scale.y = Math.max(len - hl, 1e-4); tige.position.y = (len - hl) / 2;
+    tete.scale.y = hl; tete.position.y = len - hl / 2;
+    if (lab) lab.position.y = len + dLab;
+    grp.quaternion.setFromUnitVectors(Yv, dir.clone().normalize());
+  };
+  return grp;
+}
+const axeZ = m => { m.rotation.x = Math.PI / 2; return m; };
+
+// Sol et sphère de référence (hémisphère supérieur, centrée sur la pointe)
+{
+  const grille = new THREE.GridHelper(0.8, 16, 0x3a414b, 0x2c3238); grille.rotation.x = Math.PI / 2; labo.add(grille);
+  const sph = new THREE.Mesh(new THREE.SphereGeometry(R_S, 36, 12, 0, 2 * Math.PI, 0, Math.PI / 2),
+    new THREE.MeshBasicMaterial({color:0x9aa3ad, wireframe:true, transparent:true, opacity:0.10, depthWrite:false}));
+  labo.add(axeZ(sph));
+}
+// Toupie : cône (pointe en bas), disque, tige ; orientée par q(t)
+const solide = new THREE.Group(); labo.add(solide);
+{
+  const bois = new THREE.MeshStandardMaterial({color:0xa1887f, roughness:0.6});
+  const H_C = D_G - 0.008;
+  const cone = axeZ(new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.001, H_C, 32), bois)); cone.position.z = H_C / 2; solide.add(cone);
+  const disque = axeZ(new THREE.Mesh(new THREE.CylinderGeometry(R_D, R_D, 0.016, 64), new THREE.MeshStandardMaterial({color:0x448aff, roughness:0.45})));
+  disque.position.z = D_G; solide.add(disque);
+  for (const a of [0, Math.PI]) {   // deux secteurs blancs sur la face supérieure pour voir la rotation propre
+    const b = new THREE.Mesh(new THREE.BoxGeometry(R_D * 0.85, 0.012, 0.001), new THREE.MeshBasicMaterial({color:0xe8eaed}));
+    b.position.set(Math.cos(a) * R_D * 0.5, Math.sin(a) * R_D * 0.5, D_G + 0.0085); b.rotation.z = a; solide.add(b);
+  }
+  const rep = new THREE.Mesh(new THREE.SphereGeometry(0.009, 16, 12), new THREE.MeshStandardMaterial({color:0xffd54f})); rep.position.set(R_D, 0, D_G); solide.add(rep);
+  const tige = axeZ(new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, R_S - D_G, 16), bois)); tige.position.z = (R_S + D_G) / 2; solide.add(tige);
+  const bout = new THREE.Mesh(new THREE.SphereGeometry(0.008, 16, 12), new THREE.MeshStandardMaterial({color:0xffd54f})); bout.position.z = R_S; solide.add(bout);
+}
+const flL = fleche(VIOLET, 0.0045, 'L'); labo.add(flL);
+const flM = fleche(COL.orange, 0.004, 'M'); labo.add(flM);
+const flP = fleche(COL.vert, 0.0035, 'mg'); labo.add(flP);
+// Trace de l'extrémité de l'axe sur la sphère
+const traceGeo = new THREE.BufferGeometry();
+traceGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * N_TR), 3));
+const trace = new THREE.Line(traceGeo, new THREE.LineBasicMaterial({color:0xffd54f}));
+trace.frustumCulled = false; labo.add(trace);
+let nTr = 0;
+function ajouterTrace(p) {
+  const a = traceGeo.attributes.position.array;
+  if (nTr === N_TR) { a.copyWithin(0, 3); nTr--; }
+  a[3 * nTr] = p[0]; a[3 * nTr + 1] = p[1]; a[3 * nTr + 2] = p[2]; nTr++;
+  traceGeo.setDrawRange(0, nTr); traceGeo.attributes.position.needsUpdate = true;
+}
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+const deg = Math.PI / 180;
+const pK = slider('sK', 'vK', [-1, 2], {init:0, format:y => fr(y, 2), onChange:() => { majRegime(); updateParametres(); }});
+const pW = slider('sW', 'vW', [0, 300], {init:120, format:y => `${fr(y, 0)} rad/s (${fr(y * 30 / Math.PI, 0)} tr/min)`, onChange:updateParametres});
+const pT = slider('sT', 'vT', [0, 50], {init:30, format:y => `${fr(y, 0)}°`, onChange:updateParametres});
+// Liste des lancements : applique la valeur exacte ; un réglage manuel du curseur passe en « Personnalisé »
+$('selRegime').addEventListener('change', () => { const v = $('selRegime').value; if (v !== 'perso') pK.set(+v); updateParametres(); });
+function majRegime() { const o = [...$('selRegime').options].find(o => o.value !== 'perso' && Math.abs(+o.value - pK.value) < 0.008); $('selRegime').value = o ? o.value : 'perso'; }
+$('selFrot').addEventListener('change', updateParametres);
+$('selRal').addEventListener('change', () => { S.ral = +$('selRal').value; });
+$('cbLM').addEventListener('change', () => { flL.visible = flM.visible = flP.visible = $('cbLM').checked; });
+$('cbTr').addEventListener('change', () => { trace.visible = $('cbTr').checked; });
+
+function nomRegime(k) {
+  if (Math.abs(k) < 0.02) return 'rebroussements (l\'axe s\'arrête à chaque oscillation)';
+  if (Math.abs(k - 1) < 0.02) return 'précession régulière (pas de nutation)';
+  if (k < 0) return 'boucles (Ω change de signe)';
+  return k < 1 ? 'festons (l\'axe descend d\'abord)' : 'festons (l\'axe remonte d\'abord)';
+}
+function updateParametres() {
+  P.w3 = pW.value; P.th0 = Math.max(pT.value, TH_MIN) * deg; P.tau = +$('selFrot').value;
+  const Oreg = omegaReg(P.w3, P.th0), Lp = P.I3 * P.w3;
+  P.Oreg = Oreg; P.O0 = pK.value * (Oreg !== null ? Oreg : (Lp > 1e-9 ? P.mgd / Lp : 0));
+  $('l1').textContent = `Moments d'inertie : I₃ = ${fmt3(P.I3 * 1e3)}·10⁻³ kg·m² (axe), I₁ = ${fmt3(P.I1 * 1e3)}·10⁻³ kg·m² (pointe)`;
+  $('l2').innerHTML = `Moment cinétique propre : |${vec('L')}| = I₃ω₃ = ${fmt3(Lp)} kg·m²/s ; moment du poids : mgd sin θ₀ = ${fmt3(P.mgd * Math.sin(P.th0))} N·m`;
+  $('l3').innerHTML = `Toupie dormeuse : ω_c = 2√(I₁mgd)/I₃ = ${fmt3(P.wc)} rad/s → ` +
+    (P.w3 > P.wc ? `<span class="ok">verticale stable</span>` : `<span class="alerte">verticale instable</span>`);
+  $('l4').textContent = Oreg !== null
+    ? `Précession régulière : Ω_rég = ${fmt3(Oreg)} rad/s (approx. mgd/(I₃ω₃) = ${fmt3(P.mgd / Lp)} rad/s)`
+    : `Précession régulière impossible à θ₀ = ${fr(P.th0 / deg, 0)}° : rotation propre trop faible`;
+  $('l5').textContent = `Ω₀ = ${fmt3(P.O0)} rad/s → ` + (Oreg !== null ? nomRegime(pK.value) : 'la toupie tombe');
+  initPlot();
+}
+function initPlot() {
+  S.t = 0; S.tRec = 0; S.chute = false; S.y = etatInitial();
+  S.hist = {t:[], th:[]}; S.scT = null; nTr = 0;
+  $('titre').innerHTML = `<b>Toupie</b> &nbsp;<span class="leg">(<i style="color:${VIOLET}">L</i> moment cinétique, <i style="color:${COL.orange}">M</i> moment du poids au bout de L, <i style="color:${COL.vert}">mg</i> poids, <i style="color:${COL.jaune}">trace</i> de l'axe ; longueurs non à l'échelle)</span>`;
+  enregistrer();
+  drawState();
+}
+function enregistrer() {
+  const th = observables(S.y).theta / deg;
+  S.hist.t.push(S.t); S.hist.th.push(th);
+  while (S.hist.t.length && S.hist.t[0] < S.t - T_FEN) { S.hist.t.shift(); S.hist.th.shift(); }
+  S.scT = S.scT ? [Math.min(S.scT[0], th), Math.max(S.scT[1], th)] : [th, th];
+}
+function avancer(dt) {
+  const n = Math.max(1, Math.round(dt / H_INT)), h = dt / n;
+  for (let i = 0; i < n && !S.chute; i++) {
+    S.y = rk4(S.y, h); S.t += h;
+    if (S.t >= S.tRec + DT_REC) { S.tRec += DT_REC; enregistrer(); }
+    if (observables(S.y).theta > P.thChute) S.chute = true;
+    if (i % 8 === 0) ajouterTrace(cinematique(S.y).e3.map(v => R_S * v));   // trace fine même à grande vitesse
+  }
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+const v3 = a => new THREE.Vector3(a[0], a[1], a[2]);
+function drawState() {
+  const {q, e3, L} = cinematique(S.y), o = observables(S.y);
+  solide.quaternion.set(q[1], q[2], q[3], q[0]);
+  if (!nTr) ajouterTrace(e3.map(v => R_S * v));
+  const vis = $('cbLM').checked, nL = Math.hypot(...L), lenL = Math.min(Math.max(1.4 * nL, 0.25), 0.42);
+  flL.visible = vis && nL > 1e-9; if (nL > 1e-9) flL.set(v3(L), lenL);
+  const M = [-P.mgd * e3[1], P.mgd * e3[0], 0], nM = Math.hypot(...M);
+  flM.visible = vis && nM > 1e-4;
+  if (nM > 1e-4) { flM.position.set(...L.map(v => v / nL * lenL)); flM.set(v3(M), Math.min(Math.max(0.3 * nM, 0.03), 0.16)); }
+  flP.position.set(...e3.map(v => D_G * v)); flP.set(new THREE.Vector3(0, 0, -1), 0.09);
+  $('temps').innerHTML = `t = ${fr(S.t, 2)} s  |  θ = ${fr(o.theta / deg, 1)}°  |  Ω = ${fr(o.Omega, 2)} rad/s  |  ω₃ = ${fr(o.w3, 0)} rad/s` +
+    (S.chute ? `  |  <span class="alerte">le disque touche le sol : chute</span>` : '');
+  drawGraphes();
+}
+function drawGraphes() {
+  const h = S.hist; if (!h.t.length) return;
+  const t0 = Math.max(0, S.t - T_FEN), xt = Array.from({length:11}, (_, i) => Math.ceil(t0) + i).filter(t => t <= t0 + T_FEN);
+  const eT = echelle(Math.max(0, S.scT[0] - 0.5), S.scT[1] + 0.5, 4);
+  plot2D($('cG1'), {xlim:[t0, t0 + T_FEN], ylim:eT.lim, xticks:xt, yticks:eT.ticks, xlabel:'Temps t (s)', ylabel:'Inclinaison θ (°)',
+    series:[{x:h.t, y:h.th, color:COL.bleu, label:'θ(t)'}]});
+  // Potentiel effectif (en mJ) avec la valeur actuelle de L_z et de L₃ (elles changent s'il y a du frottement)
+  const o = observables(S.y), xs = [], us = [];
+  for (let a = 0.5; a <= 89.5; a += 0.5) { xs.push(a); us.push(1e3 * Ueff(a * deg, o.Lz, o.Lp)); }
+  const Ep = 1e3 * o.Ep, Umin = Math.min(...us), r = Math.max(Ep - Umin, 2);
+  const eU = echelle(Umin - 0.3 * r, Ep + 0.7 * r, 2);
+  const p = plot2D($('cG2'), {xlim:[0, 90], ylim:eU.lim, xticks:[0, 10, 20, 30, 40, 50, 60, 70, 80, 90], yticks:eU.ticks,
+    xlabel:'Inclinaison θ (°)', ylabel:'Énergie (mJ)', vlines:[{x:P.thChute / deg, color:COL.rose}],
+    series:[{x:xs, y:us, color:COL.vert, label:'U_eff(θ)'}, {x:[0, 90], y:[Ep, Ep], color:COL.jaune, dash:[6, 4], label:'Énergie E\''}]});
+  p.g.fillStyle = COL.rose; p.g.beginPath(); p.g.arc(p.X(o.theta / deg), p.Y(Ep), 5, 0, 2 * Math.PI); p.g.fill();
+  p.g.font = '12px "Source Sans 3", sans-serif'; p.g.textAlign = 'right'; p.g.fillText('contact sol', p.X(P.thChute / deg) - 4, p.H - 40);
+}
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+const stop = () => { S.running = false; bStart.classList.remove('on'); };
+bStart.addEventListener('click', () => { if (S.chute) initPlot(); S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', stop);
+$('bInit').addEventListener('click', initPlot);
+$('bCam').addEventListener('click', V.reset);
+
+const ro = new ResizeObserver(() => { V.resize(); drawGraphes(); });
+for (const id of ['v3d', 'vG1', 'vG2']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) { avancer(dt / S.ral); drawState(); if (S.chute) stop(); }
+  V.render();
+  requestAnimationFrame(loop);
+}
+updateParametres();
+V.resize();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

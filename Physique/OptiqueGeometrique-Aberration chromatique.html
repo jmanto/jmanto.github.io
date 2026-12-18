@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Optique géométrique – Aberration chromatique</title>
+<meta name="claude:search" content="Simulation three.js de l'aberration chromatique : une lentille dont l'indice suit la loi de Cauchy focalise le bleu plus près que le rouge ; un doublet achromatique (crown et flint) fait se rejoindre les foyers. On règle le verre, la focale, la hauteur du faisceau, la lumière blanche ou monochromatique et la position d'un écran qui montre la tache colorée en vraies couleurs, avec la courbe f′(λ).">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     SIMULATION WEB (three.js) — Aberration chromatique
+     Construite à partir de claude/Canevas-Simulation.html. Seules les sections [À ADAPTER] diffèrent.
+     Loi de Cauchy et couleurs reprises de OptiqueGeometrique-Dispersion (n_vs_wl et wl2rgb de defs_optique).
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+/* Rangée de plusieurs figures côte à côte : colonnes réglées par --cols ; .col empile des figures dans une colonne */
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+/* Notation vectorielle : flèche dessinée au-dessus de la lettre (le caractère combinant U+20D7 s'affiche mal selon les polices) */
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Styles propres à cette simulation ---------- */
+.chk{display:flex;align-items:center;gap:8px;margin:2px 0 8px;font-weight:600;cursor:pointer}
+.chk input{width:18px;height:18px;accent-color:var(--acc);margin:0}
+.row.off{opacity:.45}
+.ok{color:var(--vert)} .ko{color:var(--rose)}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:12px}
+.seg button{margin:0;font-size:15px}
+@media(max-width:900px){.multi .fig{min-height:300px}}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres (même ordre que dans les apps PyQt) ---------- -->
+  <aside class="box">
+    <h1>Aberration chromatique</h1>
+    <div class="row"><label>Système</label></div>
+    <div class="seg" id="segSys">
+      <button data-sys="S">Lentille simple</button><button data-sys="D">Doublet achromatique</button>
+    </div>
+    <div class="row" id="rowVerre">
+      <label for="selVerre">Verre de la lentille simple</label>
+      <select id="selVerre"></select>
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sF">Focale f′ (raie D, 589 nm)</label><span class="val" id="vF"></span></div>
+      <input type="range" id="sF" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sH">Hauteur du faisceau h</label><span class="val" id="vH"></span></div>
+      <input type="range" id="sH" min="0" max="200" step="1">
+    </div>
+    <label class="chk"><input type="checkbox" id="cBlanc" checked> Lumière blanche</label>
+    <div class="row" id="rowWl">
+      <div class="lab"><label for="sWl">Longueur d'onde λ</label><span class="val" id="vWl"></span></div>
+      <input type="range" id="sWl" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sZ">Position de l'écran z</label><span class="val" id="vZ"></span></div>
+      <input type="range" id="sZ" min="0" max="200" step="1">
+    </div>
+    <label class="chk"><input type="checkbox" id="cAuto" checked> Écran sur le cercle de moindre confusion</label>
+    <button id="bStart">Démarrer : l'écran traverse la zone focale</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <button id="bCam">Vue initiale de la caméra</button>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p><p id="l5"></p><p id="l6"></p></div>
+    <p class="hint">Lentille mince idéale : seule la dispersion du verre est représentée (pas d'aberration sphérique). z est compté depuis le foyer F′ de la raie D (589 nm), dans le sens de la lumière.</p>
+    <p class="hint">Vue 3D : glisser pour tourner, molette pour zoomer, clic droit pour déplacer.</p>
+  </aside>
+  <!-- ---------- [COMMUN] Zone des résultats : deux rangées de figures et un graphique ---------- -->
+  <main class="box res" style="--rows: minmax(300px,2.1fr) minmax(240px,1.8fr) 170px; --rows-m: auto auto 200px">
+    <div class="multi" style="--cols:1fr 1.5fr">
+      <div class="fig" id="v3d"><div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+      <div class="fig" id="vC"><div class="cap"><span id="titreC"></span></div><canvas id="cC"></canvas></div>
+    </div>
+    <div class="multi" style="--cols:1.5fr 1fr">
+      <div class="fig" id="vZm"><div class="cap"><span id="titreZ"></span></div><canvas id="cZm"></canvas></div>
+      <div class="fig" id="vT"><div class="cap"><span id="titreT"></span></div><canvas id="cT"></canvas></div>
+    </div>
+    <div class="fig" id="vG"><canvas id="cG"></canvas></div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');          // équivalent de :.3g, virgule décimale
+const fr = (x, d) => x.toFixed(d).replace('.', ',');                            // nombre fixe de décimales
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+// Notation vectorielle en HTML (à insérer avec innerHTML) : vec('p', '₁') → p₁ surmonté d'une flèche.
+// Dans les canvas 2D (graphiques), écrire simplement « p₁ » : la flèche CSS n'y est pas disponible.
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);                     // slider → valeur (linéaire)
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1; // Aléatoire reproductible (équivalent de np.random.default_rng(1))
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+// Slider : relie un <input range>, son label de valeur et une grandeur physique
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+// Canvas 2D net quelle que soit la densité de l'écran
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+// Graphique 2D standard (équivalent d'un axe matplotlib avec le style apps.mplstyle)
+// opt = {xlim, ylim, xticks, yticks, xlabel, ylabel, series:[{x, y, color, label, dash}], vlines:[{x, color, dash}], zero:true}
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke();
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+// Scène three.js standard : fond, caméra, lumières, contrôle orbital, redimensionnement
+function scene3D(container, {cam, target, fov = 34, fovNarrow = 58}) {
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0x171a1e);
+  container.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(fov, 2, 0.1, 100);
+  const C0 = new THREE.Vector3(...cam), T0 = new THREE.Vector3(...target);
+  camera.position.copy(C0); camera.lookAt(T0);
+  let controls = null;
+  if (THREE.OrbitControls) { controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.copy(T0); controls.enableDamping = true; }
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(-2, 4, 5); scene.add(dl);
+  const resize = () => { const w = container.clientWidth, h = container.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.fov = w / h < 1.4 ? fovNarrow : fov; camera.updateProjectionMatrix(); };
+  const reset = () => { camera.position.copy(C0); if (controls) controls.target.copy(T0); camera.lookAt(T0); };
+  return {renderer, scene, camera, controls, resize, reset, render(){ if (controls) controls.update(); renderer.render(scene, camera); }};
+}
+
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et physique de la simulation
+// =====================================================================================
+// Distances en cm. Lentille mince en x = 0, lumière incidente parallèle à l'axe venant de la gauche.
+const LC = 656.3, LD = 589.3, LF = 486.1;   // nm, raies de Fraunhofer C (rouge), D (jaune), F (bleu)
+const WL_SPEC = [400, 700];                 // nm, domaine spectral de la lumière blanche
+const F_RANGE = [10, 40], F_INIT = 20;      // cm, focale à 589 nm
+const H_RANGE = [0.5, 4], H_INIT = 3;       // cm, demi-hauteur du faisceau
+const A_LENT = 4.4;                         // cm, demi-ouverture dessinée de la lentille
+const V_ECR = 0.25;                         // fraction de la plage de l'écran par seconde (animation)
+const VERRES = {'Crown BK7':[1.5168, 64.17], 'Flint F2':[1.6200, 36.37], 'Flint lourd SF11':[1.7847, 25.68], 'Verre de la version Python':[1.600, 38.0]};
+const CROWN = VERRES['Crown BK7'], FLINT = VERRES['Flint F2'];   // verres du doublet
+const S = {sys:'S', running:false, dir:1};
+
+// Loi de Cauchy n(λ) = A + B/λ², coefficients tirés de nd et du nombre d'Abbe (n_vs_wl dans defs_optique)
+function cauchy([nd, vd]) { const B = (nd - 1) / (vd * (1 / LF ** 2 - 1 / LC ** 2)); return [nd - B / LD ** 2, B]; }
+const indice = (ab, wl) => ab[0] + ab[1] / wl ** 2;
+
+// Vergence φ(λ) d'un système de lentilles minces accolées : φ = Σ Kᵢ (nᵢ(λ) − 1), avec Kᵢ = φᵢ(D)/(ndᵢ − 1)
+function systeme(sys, verre, fD) {
+  const phi = 1 / fD;
+  if (sys === 'S') { const ab = cauchy(verre); return {elts:[{ab, K:phi / (verre[0] - 1), phiD:phi, nd:verre[0]}]}; }
+  const [v1, v2] = [CROWN[1], FLINT[1]], p1 = phi * v1 / (v1 - v2), p2 = -phi * v2 / (v1 - v2);   // condition φ₁/ν₁ + φ₂/ν₂ = 0
+  return {elts:[{ab:cauchy(CROWN), K:p1 / (CROWN[0] - 1), phiD:p1, nd:CROWN[0]}, {ab:cauchy(FLINT), K:p2 / (FLINT[0] - 1), phiD:p2, nd:FLINT[0]}]};
+}
+const focale = (sy, wl) => 1 / sy.elts.reduce((s, e) => s + e.K * (indice(e.ab, wl) - 1), 0);
+
+// Rayon du faisceau d'une couleur à la distance d de la lentille (cône de sommet F′λ)
+const rayonEn = (fl, d) => S.h * Math.abs(1 - d / fl);
+
+// Couleur d'une longueur d'onde (wl2rgb dans defs_optique), composantes entre 0 et 1
+function wl2rgb(wl) {
+  let r = 0, g = 0, b = 0;
+  if (wl >= 380 && wl < 440) { r = -(wl - 440) / 60; b = 1; }
+  else if (wl < 490) { g = (wl - 440) / 50; b = 1; }
+  else if (wl < 510) { g = 1; b = -(wl - 510) / 20; }
+  else if (wl < 580) { r = (wl - 510) / 70; g = 1; }
+  else if (wl < 645) { r = 1; g = -(wl - 645) / 65; }
+  else if (wl < 781) { r = 1; }
+  const f = wl < 380 || wl >= 781 ? 0 : wl < 420 ? 0.3 + 0.7 * (wl - 380) / 40 : wl < 701 ? 1 : 0.3 + 0.7 * (780 - wl) / 80;
+  return [r, g, b].map(c => c ? Math.round(255 * (c * f) ** 0.8) / 255 : 0);
+}
+const css = (c, a = 1) => `rgba(${c.map(v => Math.round(255 * v)).join(',')},${a})`;
+
+function calculer() {
+  S.sys = S.sys || 'S'; S.verre = VERRES[$('selVerre').value]; S.fD = pF.value; S.h = pH.value; S.blanc = $('cBlanc').checked; S.wl = pWl.value;
+  S.sy = systeme(S.sys, S.verre, S.fD); S.syS = systeme('S', S.verre, S.fD); S.syD = systeme('D', S.verre, S.fD);
+  S.wls = S.blanc ? Array.from({length:61}, (_, k) => 400 + 5 * k) : [S.wl];          // couleurs présentes
+  S.fl = S.wls.map(w => focale(S.sy, w));
+  S.fmin = Math.min(...S.fl); S.fmax = Math.max(...S.fl);
+  // Plage de l'écran : fixée par la lentille simple du même verre, pour comparer à la même échelle
+  const dS = focale(S.syS, 700) - focale(S.syS, 400);
+  S.zr = Math.max(1.6 * dS, 0.01 * S.fD);
+  // Cercle de moindre confusion : les cônes extrêmes ont le même rayon
+  S.dLC = 2 / (1 / S.fmin + 1 / S.fmax); S.rLC = rayonEn(S.fmin, S.dLC);
+}
+
+// Profil radial de la tache à la distance d : chaque couleur éclaire uniformément un disque de rayon rλ (flux égal par couleur)
+function profil(d, rv, nb = 300) {
+  const P = Array.from({length:nb}, () => [0, 0, 0]), rmin = rv / nb * 1.5;
+  for (let k = 0; k < S.wls.length; k++) {
+    const r = Math.max(rayonEn(S.fl[k], d), rmin), I = 1 / (r * r), c = wl2rgb(S.wls[k]), jm = Math.min(nb, Math.ceil(r / rv * nb));
+    for (let j = 0; j < jm; j++) for (let q = 0; q < 3; q++) P[j][q] += I * c[q];
+  }
+  // Exposition : le halo extérieur reste visible, le cœur sature vers le blanc
+  const rmax = Math.max(...S.fl.map(f => rayonEn(f, d)), rmin), jr = Math.min(nb - 1, Math.floor(0.6 * rmax / rv * nb));
+  const ref = Math.max(...P[jr], 1e-9);
+  return P.map(p => p.map(v => 1 - Math.exp(-1.3 * v / ref)));
+}
+// Dessin de la tache dans un contexte 2D (pixels), centrée en (cx, cy), rv = rayon physique au bord
+function peindreTache(g, cx, cy, Rpx, d, rv) {
+  const P = profil(d, rv), nb = P.length, img = g.createImageData(2 * Rpx, 2 * Rpx), D = img.data;
+  for (let y = 0; y < 2 * Rpx; y++) for (let x = 0; x < 2 * Rpx; x++) {
+    const j = Math.floor(Math.hypot(x - Rpx + 0.5, y - Rpx + 0.5) / Rpx * nb), o = 4 * (y * 2 * Rpx + x);
+    if (j < nb) { const m = Math.max(...P[j]), a = Math.min(1, 6 * m); D[o] = 255 * P[j][0] / (a || 1); D[o + 1] = 255 * P[j][1] / (a || 1); D[o + 2] = 255 * P[j][2] / (a || 1); D[o + 3] = 255 * a; } else D[o + 3] = 0;
+  }
+  return img;
+}
+
+// =====================================================================================
+// [À ADAPTER] Scène 3D : lentille ou doublet, faisceau coloré, écran et tache
+// =====================================================================================
+const V = scene3D($('v3d'), {cam:[-3.2, 3.2, 10], target:[1.2, 0, 0]});
+const G = new THREE.Group(); V.scene.add(G);
+const matCrown = new THREE.MeshStandardMaterial({color:0x64b5f6, transparent:true, opacity:0.3, roughness:0.15, side:THREE.DoubleSide, depthWrite:false});
+const matFlint = new THREE.MeshStandardMaterial({color:0xb39ddb, transparent:true, opacity:0.35, roughness:0.15, side:THREE.DoubleSide, depthWrite:false});
+const lentilles = [new THREE.Mesh(new THREE.BufferGeometry(), matCrown), new THREE.Mesh(new THREE.BufferGeometry(), matFlint)];
+for (const m of lentilles) { m.renderOrder = 2; G.add(m); }
+const geoRay = new THREE.BufferGeometry(), rayons3D = new THREE.LineSegments(geoRay, new THREE.LineBasicMaterial({vertexColors:true, transparent:true, opacity:0.85, blending:THREE.AdditiveBlending, depthWrite:false}));
+rayons3D.renderOrder = 4; G.add(rayons3D);
+const cvTache = document.createElement('canvas'); cvTache.width = cvTache.height = 256;
+const texTache = new THREE.CanvasTexture(cvTache);
+const ecran = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({map:texTache, transparent:true, side:THREE.DoubleSide, depthWrite:false}));
+ecran.rotation.y = Math.PI / 2; ecran.renderOrder = 5; G.add(ecran);
+const cadre = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints([[-.5,-.5],[.5,-.5],[.5,.5],[-.5,.5]].map(([a, b]) => new THREE.Vector3(0, a, b))), new THREE.LineBasicMaterial({color:0x9aa3ad}));
+G.add(cadre);
+const axe3D = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({color:0x9aa3ad, dashSize:0.4, gapSize:0.3, transparent:true, opacity:0.6}));
+G.add(axe3D);
+
+// Profils des lentilles (épaisseurs schématiques) : pour chaque verre, surfaces gauche xg(r) et droite xd(r)
+// Flèche d'une surface sphérique de rayon signé Rs (Rs > 0 : centre à droite), sommet en 0
+const fleche = (Rs, r) => Rs - Math.sign(Rs) * Math.sqrt(Math.max(Rs * Rs - r * r, 0));
+function formes() {
+  const A = A_LENT, te = 0.12;
+  if (S.sys === 'S') {
+    const R1 = 2 * (S.verre[0] - 1) / S.sy.elts[0].phiD, s = fleche(R1, A), tc = te + 2 * s;
+    return [{xg:r => -tc / 2 + fleche(R1, r), xd:r => tc / 2 + fleche(-R1, r), mat:0}];
+  }
+  const [c, f] = S.sy.elts, R1 = 2 * (c.nd - 1) / c.phiD, tc = te + 2 * fleche(R1, A);
+  const Ra = -R1, Rb = 1 / (1 / Ra - f.phiD / (f.nd - 1)), tf = te;
+  return [{xg:r => -tc + fleche(R1, r), xd:r => fleche(Ra, r), mat:0}, {xg:r => fleche(Ra, r), xd:r => tf + fleche(Rb, r), mat:1}];
+}
+
+function majScene3D() {
+  const xa = -8, xb = S.fD + S.zr + 0.25 * S.fD, sc = 12 / (xb - xa);
+  G.scale.setScalar(sc); G.position.x = -sc * (xa + xb) / 2;
+  const fs = formes();
+  lentilles.forEach((m, k) => {
+    m.visible = k < fs.length; if (!m.visible) return;
+    const F = fs[k], pts = [];
+    for (let j = 0; j <= 24; j++) { const r = A_LENT * j / 24; pts.push(new THREE.Vector2(r, F.xg(r))); }
+    for (let j = 24; j >= 0; j--) { const r = A_LENT * j / 24; pts.push(new THREE.Vector2(r, F.xd(r))); }
+    m.geometry.dispose(); m.geometry = new THREE.LatheGeometry(pts, 72).rotateZ(-Math.PI / 2); m.material = F.mat ? matFlint : matCrown;
+  });
+  axe3D.geometry.dispose(); axe3D.geometry = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(xa, 0, 0), new THREE.Vector3(xb, 0, 0)]); axe3D.computeLineDistances();
+  // Faisceau : quelques couleurs × 8 azimuts, au bord et à mi-hauteur
+  const pos = [], col = [], dE = S.fD + S.z, xEnd = Math.max(dE, S.fmax) + 0.12 * S.fD;
+  const wl3 = S.blanc ? [400, 450, 500, 550, 600, 650, 700] : [S.wl];
+  for (const wl of wl3) {
+    const fl = focale(S.sy, wl), c = wl2rgb(wl).map(v => v * (S.blanc ? 0.75 : 1));
+    for (const hh of [S.h, S.h / 2]) for (let k = 0; k < 8; k++) {
+      const ph = 2 * Math.PI * k / 8 + (hh < S.h ? Math.PI / 8 : 0), cy = Math.cos(ph), cz = Math.sin(ph), y = x => hh * (1 - x / fl);
+      pos.push(xa, hh * cy, hh * cz, 0, hh * cy, hh * cz, 0, hh * cy, hh * cz, xEnd, y(xEnd) * cy, y(xEnd) * cz);
+      col.push(...c, ...c, ...c, ...c);
+    }
+  }
+  geoRay.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geoRay.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  // Écran avec la tache en vraies couleurs
+  const rv = Math.max(...S.fl.map(f => rayonEn(f, dE)), 0.004 * S.fD) * 1.25, g = cvTache.getContext('2d');
+  g.clearRect(0, 0, 256, 256); g.fillStyle = 'rgba(232,234,237,0.07)'; g.fillRect(0, 0, 256, 256);
+  const tmp = document.createElement('canvas'); tmp.width = tmp.height = 200; tmp.getContext('2d').putImageData(peindreTache(tmp.getContext('2d'), 100, 100, 100, dE, rv), 0, 0);
+  g.drawImage(tmp, 28, 28); texTache.needsUpdate = true;
+  const side = 2 * rv * 256 / 200 * Math.max(1, 1.2 / (2 * rv));   // l'écran fait au moins 1,2 cm de côté
+  ecran.scale.set(side, side, 1); ecran.position.x = dE; cadre.scale.set(1, side, side); cadre.position.x = dE;
+}
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+for (const k in VERRES) $('selVerre').add(new Option(`${k} (nd = ${fr(VERRES[k][0], 4)}, νd = ${fr(VERRES[k][1], 1)})`, k));
+const pF = slider('sF', 'vF', F_RANGE, {init:F_INIT, format:y => `${fr(y, 1)} cm`, onChange:updateParametres});
+const pH = slider('sH', 'vH', H_RANGE, {init:H_INIT, format:y => `${fr(y, 2)} cm`, onChange:updateParametres});
+const pWl = slider('sWl', 'vWl', WL_SPEC, {init:550, format:y => `${fr(y, 0)} nm`, onChange:updateParametres});
+const pZ = slider('sZ', 'vZ', [-1, 1], {init:0, format:y => `${fr(Math.abs(y) < 1e-7 ? 0 : 10 * y * (S.zr || 1), 2)} mm`, onChange:() => { $('cAuto').checked = false; updateParametres(); }});
+for (const b of document.querySelectorAll('#segSys button')) b.addEventListener('click', () => { S.sys = b.dataset.sys; updateParametres(); });
+for (const id of ['selVerre', 'cBlanc', 'cAuto']) $(id).addEventListener('change', updateParametres);
+
+const mm = (x, d = 2) => `${fr(Math.abs(x) < 1e-7 ? 0 : 10 * x, d)} mm`;
+function updateParametres() {
+  calculer();
+  for (const b of document.querySelectorAll('#segSys button')) b.classList.toggle('on', b.dataset.sys === S.sys);
+  $('rowVerre').classList.toggle('off', S.sys === 'D'); $('selVerre').disabled = S.sys === 'D';
+  $('rowWl').classList.toggle('off', S.blanc); $('sWl').disabled = S.blanc;
+  if ($('cAuto').checked) pZ.set((S.dLC - S.fD) / S.zr); else pZ.set(pZ.value);
+  S.z = pZ.value * S.zr;
+  const fF = focale(S.sy, LF), fDd = focale(S.sy, LD), fC = focale(S.sy, LC), d47 = focale(S.sy, 700) - focale(S.sy, 400), dE = S.fD + S.z;
+  const nomV = S.sys === 'S' ? $('selVerre').value : 'crown BK7 + flint F2', ab = S.sy.elts[0].ab;
+  $('l1').textContent = S.sys === 'S' ? `Loi de Cauchy : n(λ) = A + B/λ², A = ${fr(ab[0], 4)}, B = ${fr(ab[1], 0)} nm² (${nomV})` : `Doublet accolé ${nomV} : φ = φ₁ + φ₂, avec φ₁/ν₁ + φ₂/ν₂ = 0`;
+  $('l2').textContent = `Focales : f′F (486 nm) = ${fr(fF, 3)} cm ; f′D (589 nm) = ${fr(fDd, 3)} cm ; f′C (656 nm) = ${fr(fC, 3)} cm`;
+  $('l3').innerHTML = Math.abs(fC - fF) < 1e-6 ? `<span class="ok">Aberration chromatique longitudinale corrigée : f′C − f′F = 0</span>`
+    : `Aberration chromatique longitudinale : f′C − f′F = ${mm(fC - fF)} (≈ f′/νd = ${mm(S.fD / S.verre[1])}) ; de 400 à 700 nm : ${mm(d47)}`;
+  $('l4').textContent = S.blanc ? `Cercle de moindre confusion : z = ${mm(S.dLC - S.fD)}, diamètre ${mm(2 * S.rLC, 3)}` : `Lumière monochromatique : foyer à z = ${mm(S.fl[0] - S.fD)}`;
+  if (S.sys === 'D') { const [c, f] = S.sy.elts; $('l5').textContent = `Crown convergent f′₁ = ${fr(1 / c.phiD, 2)} cm, flint divergent f′₂ = ${fr(1 / f.phiD, 2)} cm`; }
+  else $('l5').textContent = `Lentille biconvexe symétrique : R = 2(nd − 1)f′ = ${fr(2 * (S.verre[0] - 1) * S.fD, 2)} cm ; ouverture N = f′/D = ${fr(S.fD / (2 * S.h), 2)}`;
+  $('l6').textContent = `Tache sur l'écran (z = ${mm(S.z)}) : diamètre ${mm(2 * Math.max(...S.fl.map(f => rayonEn(f, dE))), 3)}`;
+  majScene3D();
+  initPlot();
+}
+function initPlot() {
+  $('titre').innerHTML = `<b>${S.sys === 'S' ? 'Lentille simple' : 'Doublet achromatique'}</b>`;
+  $('titreC').innerHTML = `<b>Coupe méridienne</b>`;
+  $('titreZ').innerHTML = `<b>Zone focale agrandie</b> &nbsp;(échelle verticale dilatée)`;
+  $('titreT').innerHTML = `<b>Tache sur l'écran</b>`;
+  drawState();
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+function drawState() {
+  $('temps').textContent = `z = ${mm(S.z)}`;
+  drawGraphes();
+}
+function drawGraphes() { drawCoupe(); drawZoom(); drawTache(); drawCourbe(); }
+function pasJoli(span, n = 6) { const p = 10 ** Math.floor(Math.log10(span / n)); for (const m of [1, 2, 5, 10]) if (span / (m * p) <= n) return m * p; return 10 * p; }
+const decs = pas => Math.max(0, -Math.floor(Math.log10(pas) + 1e-9));
+const couleursDessin = () => S.blanc ? Array.from({length:16}, (_, k) => 400 + 20 * k) : [S.wl];
+
+// Coupe méridienne, échelle égale en x et y
+function drawCoupe() {
+  const [g, W, H] = fitCanvas($('cC'));
+  g.clearRect(0, 0, W, H);
+  const xa = -8, xb = S.fD + S.zr + 0.25 * S.fD, ym = A_LENT + 0.8, sc = Math.min((W - 16) / (xb - xa), (H - 44) / (2 * ym));
+  const X = x => 8 + (x - xa) * sc, cy = 26 + (H - 26) / 2, Y = y => cy - y * sc;
+  g.setLineDash([6, 5]); g.strokeStyle = 'rgba(154,163,173,0.5)'; g.lineWidth = 1; g.beginPath(); g.moveTo(0, cy); g.lineTo(W, cy); g.stroke(); g.setLineDash([]);
+  for (const F of formes()) {   // lentille(s)
+    g.fillStyle = F.mat ? 'rgba(179,157,219,0.25)' : 'rgba(100,181,246,0.2)'; g.strokeStyle = F.mat ? '#b39ddb' : COL.bleu; g.lineWidth = 1.5; g.beginPath();
+    for (let j = 0; j <= 40; j++) { const r = -A_LENT + 2 * A_LENT * j / 40; j ? g.lineTo(X(F.xg(Math.abs(r))), Y(r)) : g.moveTo(X(F.xg(Math.abs(r))), Y(r)); }
+    for (let j = 40; j >= 0; j--) { const r = -A_LENT + 2 * A_LENT * j / 40; g.lineTo(X(F.xd(Math.abs(r))), Y(r)); }
+    g.closePath(); g.fill(); g.stroke();
+  }
+  const wls = couleursDessin(), dE = S.fD + S.z;
+  g.globalCompositeOperation = 'lighter'; g.lineWidth = 1.5;
+  for (const sgn of [1, -1]) {
+    g.strokeStyle = 'rgba(232,234,237,0.6)'; g.beginPath(); g.moveTo(X(xa), Y(sgn * S.h)); g.lineTo(X(0), Y(sgn * S.h)); g.stroke();
+    for (const wl of wls) { const fl = focale(S.sy, wl); g.strokeStyle = css(wl2rgb(wl), S.blanc ? 0.55 : 1); g.beginPath(); g.moveTo(X(0), Y(sgn * S.h)); g.lineTo(X(xb), Y(sgn * S.h * (1 - xb / fl))); g.stroke(); }
+  }
+  g.globalCompositeOperation = 'source-over';
+  g.strokeStyle = 'rgba(232,234,237,0.75)'; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(X(dE), Y(ym * 0.5)); g.lineTo(X(dE), Y(-ym * 0.5)); g.stroke(); g.setLineDash([]);
+  g.font = '13px "Source Sans 3", sans-serif'; g.fillStyle = COL.mute; g.textAlign = 'left';
+  g.fillText(S.sys === 'D' ? 'Bleu : crown (convergent) ; violet : flint (divergent). Pointillés : écran' : 'Pointillés : écran', 8, H - 8);
+}
+
+// Zone focale : z horizontal, échelle verticale dilatée ; foyers F′λ marqués sur l'axe
+function drawZoom() {
+  const [g, W, H] = fitCanvas($('cZm'));
+  g.clearRect(0, 0, W, H);
+  const ml = 14, mr = 14, mt = 48, mb = 44, z0 = -S.zr, z1 = S.zr, yr = S.h * S.zr / S.fD * 1.15 + 1e-6;
+  const X = z => ml + (z - z0) / (z1 - z0) * (W - ml - mr), cy = mt + (H - mt - mb) / 2, sy = (H - mt - mb) / 2 / yr, Y = y => cy - y * sy;
+  g.save(); g.beginPath(); g.rect(0, mt - 8, W, H - mt - mb + 16); g.clip();
+  g.strokeStyle = 'rgba(154,163,173,0.5)'; g.setLineDash([6, 5]); g.beginPath(); g.moveTo(0, cy); g.lineTo(W, cy); g.stroke(); g.setLineDash([]);
+  const wls = S.blanc ? Array.from({length:31}, (_, k) => 400 + 10 * k) : [S.wl];
+  g.globalCompositeOperation = 'lighter'; g.lineWidth = 1.6;
+  for (const wl of wls) {
+    const fl = focale(S.sy, wl), y = z => S.h * (1 - (S.fD + z) / fl);
+    g.strokeStyle = css(wl2rgb(wl), S.blanc ? 0.6 : 1);
+    for (const sgn of [1, -1]) { g.beginPath(); g.moveTo(X(z0), Y(sgn * y(z0))); g.lineTo(X(z1), Y(sgn * y(z1))); g.stroke(); }
+  }
+  g.globalCompositeOperation = 'source-over';
+  if (S.blanc) { g.strokeStyle = COL.vert; g.lineWidth = 3; g.beginPath(); g.moveTo(X(S.dLC - S.fD), Y(S.rLC)); g.lineTo(X(S.dLC - S.fD), Y(-S.rLC)); g.stroke(); }
+  g.strokeStyle = 'rgba(232,234,237,0.85)'; g.lineWidth = 1; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(X(S.z), mt - 8); g.lineTo(X(S.z), H - mb + 8); g.stroke(); g.setLineDash([]);
+  g.restore();
+  // Foyers des raies F, D, C (et des extrémités du spectre)
+  g.font = '13px "Source Sans 3", sans-serif'; g.textAlign = 'center';
+  const marques = S.blanc ? [[400, '400'], [LF, 'F′F'], [LD, 'F′D'], [LC, 'F′C'], [700, '700']] : [[S.wl, `F′ (${fr(S.wl, 0)} nm)`]];
+  let dernier = -1e9;
+  for (const [wl, nom] of marques) {
+    const xm = X(focale(S.sy, wl) - S.fD); if (xm < ml - 4 || xm > W - mr + 4) continue;
+    g.fillStyle = css(wl2rgb(wl)); g.beginPath(); g.arc(xm, cy, 4, 0, 2 * Math.PI); g.fill();
+    if (xm - dernier > 34) { g.fillText(nom, xm, H - mb + 18); dernier = xm; }
+  }
+  if (S.blanc) { g.fillStyle = COL.vert; g.fillText('cercle de moindre confusion', Math.min(W - 100, Math.max(100, X(S.dLC - S.fD))), mt - 14); }
+  g.fillStyle = COL.mute; g.textAlign = 'left'; g.fillText(`→ sens de la lumière ; largeur ${mm(z1 - z0, 1)}, hauteur ${mm(2 * yr, 2)}`, ml, H - 6);
+}
+
+// Tache sur l'écran, en vraies couleurs
+function drawTache() {
+  const [g, W, H] = fitCanvas($('cT')), dpr = Math.min(devicePixelRatio, 2);
+  g.clearRect(0, 0, W, H);
+  const dE = S.fD + S.z, rv = Math.max(...S.fl.map(f => rayonEn(f, dE)), S.blanc ? S.rLC : 0, 0.003 * S.fD) * 1.15;
+  const Rcss = Math.max(10, Math.floor(Math.min(W / 2 - 14, (H - 64) / 2))), cx = W / 2, cy = 30 + (H - 60) / 2, Rpx = Math.floor(Rcss * dpr);
+  const img = peindreTache(g, 0, 0, Rpx, dE, rv);
+  const tmp = document.createElement('canvas'); tmp.width = tmp.height = 2 * Rpx; tmp.getContext('2d').putImageData(img, 0, 0);
+  g.drawImage(tmp, cx - Rcss, cy - Rcss, 2 * Rcss, 2 * Rcss);
+  if (S.blanc) { g.strokeStyle = COL.vert; g.setLineDash([5, 4]); g.lineWidth = 1.5; g.beginPath(); g.arc(cx, cy, S.rLC / rv * Rcss, 0, 2 * Math.PI); g.stroke(); g.setLineDash([]); }
+  const pas = pasJoli(2 * rv * 10, 3) / 10, lb = pas / rv * Rcss;
+  g.strokeStyle = g.fillStyle = COL.ink; g.lineWidth = 2; g.beginPath(); g.moveTo(14, H - 18); g.lineTo(14 + lb, H - 18); g.stroke();
+  g.font = '13px "Source Sans 3", sans-serif'; g.textAlign = 'left'; g.fillText(mm(pas, decs(pas * 10)), 18 + lb, H - 14);
+  g.textAlign = 'right'; g.fillStyle = COL.mute; g.fillText(`z = ${mm(S.z)}`, W - 10, 44);
+  if (S.blanc) {
+    const zr = S.z - (S.dLC - S.fD), txt = Math.abs(zr) < 0.02 * S.zr ? 'meilleure mise au point' : zr < 0 ? 'avant : bord rouge' : 'après : bord bleu-violet';
+    g.fillStyle = COL.ink; g.fillText(txt, W - 10, H - 14);
+  }
+}
+
+// Focale en fonction de la longueur d'onde : lentille simple et doublet
+function drawCourbe() {
+  const xs = [], yS = [], yD = [];
+  for (let wl = 400; wl <= 700; wl += 5) { xs.push(wl); yS.push(focale(S.syS, wl)); yD.push(focale(S.syD, wl)); }
+  const lo = Math.min(...yS, ...yD), hi = Math.max(...yS, ...yD), pad = 0.12 * (hi - lo) + 0.002 * S.fD;
+  const nomS = `Lentille simple (${$('selVerre').value})`, actS = S.sys === 'S';
+  const {g, X, Y, W, H} = plot2D($('cG'), {xlim:[400, 700], ylim:[lo - pad, hi + pad], xticks:[400, 450, 500, 550, 600, 650, 700], yticks:[], zero:false,
+    xlabel:'Longueur d\'onde λ (nm)', ylabel:'f′ (cm)', vlines:[LF, LD, LC].map(x => ({x, color:'rgba(232,234,237,0.4)'})),
+    series:[{x:xs, y:yS, color:COL.orange, label:'Lentille simple', dash:actS ? [] : [5, 4]}, {x:xs, y:yD, color:COL.vert, label:'Doublet achromatique', dash:actS ? [5, 4] : []}]});
+  const py = pasJoli(hi - lo + 2 * pad, 4), dy = decs(py);
+  g.font = '13px "Source Sans 3", sans-serif'; g.fillStyle = COL.mute; g.textAlign = 'right';
+  for (let t = Math.ceil((lo - pad) / py) * py; t <= hi + pad; t += py) g.fillText(fr(t, dy), 48, Y(t) + 4);
+  g.textAlign = 'center'; for (const [x, n] of [[LF, 'F'], [LD, 'D'], [LC, 'C']]) g.fillText(n, X(x), 24);
+  if (!S.blanc) { const f = focale(S.sy, S.wl); g.fillStyle = css(wl2rgb(S.wl)); g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath(); g.arc(X(S.wl), Y(f), 5.5, 0, 2 * Math.PI); g.fill(); g.stroke(); }
+}
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+bStart.addEventListener('click', () => { S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', () => { S.running = false; bStart.classList.remove('on'); });
+$('bInit').addEventListener('click', () => { pF.set(F_INIT); pH.set(H_INIT); pWl.set(550); $('cBlanc').checked = true; $('cAuto').checked = true; S.dir = 1; updateParametres(); });
+$('bCam').addEventListener('click', V.reset);
+
+const ro = new ResizeObserver(() => { V.resize(); drawGraphes(); });
+for (const id of ['v3d', 'vC', 'vZm', 'vT', 'vG']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) {   // l'écran fait l'aller-retour à travers la zone focale
+    $('cAuto').checked = false;
+    let u = pZ.value + S.dir * 2 * V_ECR * dt;
+    if (u >= 1) { u = 1; S.dir = -1; } else if (u <= -1) { u = -1; S.dir = 1; }
+    pZ.set(u); updateParametres();
+  }
+  V.render();
+  requestAnimationFrame(loop);
+}
+updateParametres();
+V.resize();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

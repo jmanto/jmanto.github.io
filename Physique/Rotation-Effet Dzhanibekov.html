@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rotation – Effet Dzhanibekov</title>
+<meta name="claude:search" content="Simulation three.js de l'effet Dzhanibekov (théorème de la raquette de tennis) : parallélépipède en rotation libre, équations d'Euler et quaternions, vecteurs vitesse angulaire ω et moment cinétique L dans le référentiel du laboratoire, composantes de ω dans le repère du solide et angle entre ω et L. Tiré de Rotation-Effet_Dzhanibekov.py.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     ROTATION – EFFET DZHANIBEKOV (three.js) — Jean-Marie Antonietti, 2026
+     Version web de Rotation-Effet_Dzhanibekov.py, construite sur claude/Canevas-Simulation.html.
+     Ne modifier que les sections marquées [À ADAPTER].
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+/* Rangée de plusieurs figures côte à côte : colonnes réglées par --cols ; .col empile des figures dans une colonne */
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+/* Notation vectorielle : flèche dessinée au-dessus de la lettre (le caractère combinant U+20D7 s'affiche mal selon les polices) */
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Règles propres à cette simulation ---------- */
+.chk{display:flex;align-items:center;gap:8px;margin:4px 0 8px;font-weight:600;cursor:pointer}
+.chk input{width:18px;height:18px;accent-color:var(--acc);margin:0}
+.cap.g{left:52px;right:auto;max-width:calc(100% - 230px)}
+.cap.g span{background:rgba(23,26,30,.85);padding:0 4px;border-radius:3px}
+.leg i{font-style:normal;font-weight:700}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres (même ordre que dans l'app PyQt) ---------- -->
+  <aside class="box">
+    <h1>Effet Dzhanibekov</h1>
+    <div class="row">
+      <label for="selAxe">Axe de rotation initial</label>
+      <select id="selAxe">
+        <option value="0">Rotation autour de e₁ (I₁ minimal)</option>
+        <option value="1" selected>Rotation autour de e₂ (I₂ intermédiaire)</option>
+        <option value="2">Rotation autour de e₃ (I₃ maximal)</option>
+      </select>
+    </div>
+    <label class="chk"><input type="checkbox" id="cbL" checked>Afficher le moment cinétique L</label>
+    <label class="chk"><input type="checkbox" id="cbTrace" checked>Afficher la trace de ω</label>
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <button id="bCam">Vue initiale de la caméra</button>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p></div>
+    <p class="hint">Rotation libre (aucun moment de force) : L reste fixe dans le référentiel du laboratoire, alors que ω se déplace. La rotation est stable autour des axes de moment d'inertie extrême (e₁, e₃) et instable autour de l'axe intermédiaire (e₂).</p>
+    <p class="hint">Vue 3D : glisser pour tourner, molette pour zoomer, clic droit pour déplacer.</p>
+  </aside>
+  <!-- ---------- Zone des résultats : vue 3D, puis rangée de deux graphiques ---------- -->
+  <main class="box res" style="--rows:minmax(320px,3fr) minmax(200px,1.6fr); --rows-m:340px auto">
+    <div class="fig" id="v3d"><div class="cap"><span id="titre"></span><span class="val" id="temps"></span></div></div>
+    <div class="multi" style="--cols:1.6fr 1fr">
+      <div class="fig" id="vG1"><canvas id="cG1"></canvas><div class="cap g"><span>Vitesse angulaire dans le repère du solide</span></div></div>
+      <div class="fig" id="vG2"><canvas id="cG2"></canvas><div class="cap g"><span>Angle entre ω et L</span></div></div>
+    </div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');          // équivalent de :.3g, virgule décimale
+const fr = (x, d) => x.toFixed(d).replace('.', ',');                            // nombre fixe de décimales
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1;
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke();
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+function scene3D(container, {cam, target, fov = 34, fovNarrow = 58}) {
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0x171a1e);
+  container.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(fov, 2, 0.1, 100);
+  const C0 = new THREE.Vector3(...cam), T0 = new THREE.Vector3(...target);
+  camera.position.copy(C0); camera.lookAt(T0);
+  let controls = null;
+  if (THREE.OrbitControls) { controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.copy(T0); controls.enableDamping = true; }
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(-2, 4, 5); scene.add(dl);
+  const resize = () => { const w = container.clientWidth, h = container.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.fov = w / h < 1.4 ? fovNarrow : fov; camera.updateProjectionMatrix(); };
+  const reset = () => { camera.position.copy(C0); if (controls) controls.target.copy(T0); camera.lookAt(T0); };
+  return {renderer, scene, camera, controls, resize, reset, render(){ if (controls) controls.update(); renderer.render(scene, camera); }};
+}
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et physique (repris de Rotation-Effet_Dzhanibekov.py)
+// =====================================================================================
+const I = [1.0, 2.0, 3.0];          // kg·m², moments d'inertie principaux (I₂ : axe intermédiaire, instable)
+const OMEGA0 = 5.0;                 // rad/s, vitesse angulaire initiale (ω₀ = -5 rad/s selon l'axe choisi)
+const PERTURB = 0.01;               // rad/s, petite composante initiale selon les deux autres axes
+const T_FIN = 20;                   // s, durée simulée (t_span = (0, 20))
+const H_INT = 1e-3;                 // s, pas d'intégration (Runge-Kutta 4)
+const N_SOUS = 10;                  // un échantillon enregistré tous les 10 pas (0,01 s)
+const DT_S = H_INT * N_SOUS;
+const N = Math.round(T_FIN / DT_S) + 1;
+const RALENTI = 1;                  // facteur de ralenti de l'animation
+const DEMI = [1.0, 0.6, 0.3];       // m, demi-dimensions du parallélépipède (a, b, c)
+const L_FL = 1.5, L_AXE = 1.3;      // longueurs affichées des flèches ω, L et des axes principaux
+const VIOLET = '#b388ff';           // couleur du moment cinétique L (violet comme dans la version Python)
+const COUL_AXES = [COL.bleu, COL.rose, COL.vert];
+const S = {t:0, running:false, axe:1, t_:null, w:null, q:null, ang:null, angMax:10, flips:[]};
+
+// Équations d'Euler (moment nul) et cinématique des quaternions dq/dt = ½ q ⊗ (0, ω)
+function euler(y) {
+  const [w1, w2, w3, q0, q1, q2, q3] = y;
+  return [
+    (I[1] - I[2]) / I[0] * w2 * w3,
+    (I[2] - I[0]) / I[1] * w3 * w1,
+    (I[0] - I[1]) / I[2] * w1 * w2,
+    0.5 * (-q1 * w1 - q2 * w2 - q3 * w3),
+    0.5 * ( q0 * w1 - q3 * w2 + q2 * w3),
+    0.5 * ( q3 * w1 + q0 * w2 - q1 * w3),
+    0.5 * (-q2 * w1 + q1 * w2 + q0 * w3)];
+}
+function rk4(y, h) {
+  const add = (a, b, f) => a.map((v, i) => v + f * b[i]);
+  const k1 = euler(y), k2 = euler(add(y, k1, h / 2)), k3 = euler(add(y, k2, h / 2)), k4 = euler(add(y, k3, h));
+  return y.map((v, i) => v + h / 6 * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]));
+}
+
+// Intégration complète sur [0, T_FIN], comme solve_ivp dans la version Python
+function simuler() {
+  let y = [PERTURB, PERTURB, PERTURB, 1, 0, 0, 0];
+  y[S.axe] = -OMEGA0;
+  S.t_ = new Float64Array(N); S.w = [new Float64Array(N), new Float64Array(N), new Float64Array(N)];
+  S.q = new Float64Array(4 * N); S.ang = new Float64Array(N);
+  for (let n = 0; n < N; n++) {
+    if (n) for (let k = 0; k < N_SOUS; k++) y = rk4(y, H_INT);
+    const nq = Math.hypot(y[3], y[4], y[5], y[6]); for (let k = 3; k < 7; k++) y[k] /= nq;   // renormalisation
+    S.t_[n] = n * DT_S;
+    for (let k = 0; k < 3; k++) S.w[k][n] = y[k];
+    for (let k = 0; k < 4; k++) S.q[4 * n + k] = y[3 + k];
+    const L = [I[0] * y[0], I[1] * y[1], I[2] * y[2]];
+    const c = (L[0] * y[0] + L[1] * y[1] + L[2] * y[2]) / (Math.hypot(...L) * Math.hypot(y[0], y[1], y[2]));
+    S.ang[n] = Math.acos(Math.min(1, Math.max(-1, c))) * 180 / Math.PI;
+  }
+  S.angMax = Math.max(10, Math.ceil((Math.max(...S.ang) + 3) / 10) * 10);
+  // Retournements : changements de signe de la composante de ω selon l'axe initial
+  S.flips = [];
+  const wa = S.w[S.axe];
+  for (let n = 1; n < N; n++) if (wa[n - 1] * wa[n] < 0) S.flips.push(S.t_[n - 1] + DT_S * wa[n - 1] / (wa[n - 1] - wa[n]));
+}
+
+// =====================================================================================
+// [À ADAPTER] Scène 3D. Repère de simulation (x, y, z vers le haut) → three.js (y vers le haut)
+// =====================================================================================
+const V = scene3D($('v3d'), {cam:[1.4, 2.1, 5.3], target:[0, 0, 0]});
+const labo = new THREE.Group();     // référentiel du laboratoire, coordonnées de la simulation
+labo.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0)));
+V.scene.add(labo);
+const solide = new THREE.Group();   // repère du solide (e₁, e₂, e₃), orienté par le quaternion q(t)
+labo.add(solide);
+
+// Étiquette texte (sprite) pour les flèches
+function etiquette(txt, color) {
+  const cv = document.createElement('canvas'); cv.width = 128; cv.height = 64;
+  const g = cv.getContext('2d'); g.font = '600 44px "Source Sans 3", sans-serif'; g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(txt, 64, 34);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(cv), depthTest:false, transparent:true}));
+  sp.scale.set(0.36, 0.18, 1); sp.renderOrder = 10; return sp;
+}
+// Flèche pleine (cylindre + cône), orientée selon dir et de longueur len
+function fleche(color, r = 0.025, txt = '', dLab = 0.14) {
+  const grp = new THREE.Group(), mat = new THREE.MeshStandardMaterial({color, roughness:0.45});
+  const tige = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 1, 16), mat), tete = new THREE.Mesh(new THREE.ConeGeometry(2.6 * r, 1, 20), mat);
+  grp.add(tige, tete);
+  const lab = txt ? etiquette(txt, color) : null; if (lab) grp.add(lab);
+  const Y = new THREE.Vector3(0, 1, 0);
+  grp.set = (dir, len) => {
+    const hl = 0.15 * len;
+    tige.scale.y = len - hl; tige.position.y = (len - hl) / 2;
+    tete.scale.y = hl; tete.position.y = len - hl / 2;
+    if (lab) lab.position.y = len + dLab;
+    grp.quaternion.setFromUnitVectors(Y, dir.clone().normalize());
+  };
+  return grp;
+}
+
+// Parallélépipède : faces colorées par paire selon l'axe principal normal (e₁ bleu, e₂ rose, e₃ vert)
+{
+  const mats = [0, 0, 1, 1, 2, 2].map(k => new THREE.MeshStandardMaterial({color:COUL_AXES[k], transparent:true, opacity:0.5, depthWrite:false, side:THREE.DoubleSide, roughness:0.6}));
+  const geo = new THREE.BoxGeometry(2 * DEMI[0], 2 * DEMI[1], 2 * DEMI[2]);
+  solide.add(new THREE.Mesh(geo, mats));
+  solide.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({color:0xffffff, transparent:true, opacity:0.8})));
+}
+// Axes principaux du solide (liés au solide)
+['e₁', 'e₂', 'e₃'].forEach((nom, k) => {
+  const f = fleche(COUL_AXES[k], 0.022, nom), d = new THREE.Vector3(); d.setComponent(k, 1);
+  f.set(d, L_AXE); solide.add(f);
+});
+// Axes fixes du laboratoire (gris, discrets)
+{
+  const pts = [];
+  for (let k = 0; k < 3; k++) { const a = new THREE.Vector3(), b = new THREE.Vector3(); a.setComponent(k, -1.9); b.setComponent(k, 1.9); pts.push(a, b); }
+  labo.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({color:0x4a525c})));
+}
+// Vecteurs ω et L (référentiel du laboratoire, normalisés à 1,5 comme dans la version Python)
+const flOmega = fleche(COL.jaune, 0.03, 'ω', 0.36); labo.add(flOmega);   // étiquette plus loin : lisible quand ω et L sont alignés
+const flL = fleche(VIOLET, 0.045, 'L'); labo.add(flL);                    // un peu plus épaisse : visible autour de ω
+// Trace de l'extrémité de ω dans le référentiel du laboratoire
+const traceGeo = new THREE.BufferGeometry();
+traceGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * N), 3));
+const trace = new THREE.Line(traceGeo, new THREE.LineBasicMaterial({color:0xffd54f, transparent:true, opacity:0.55}));
+labo.add(trace);
+
+const qn = n => new THREE.Quaternion(S.q[4 * n + 1], S.q[4 * n + 2], S.q[4 * n + 3], S.q[4 * n]);
+const omegaLab = n => new THREE.Vector3(S.w[0][n], S.w[1][n], S.w[2][n]).applyQuaternion(qn(n));
+const LLab = n => new THREE.Vector3(I[0] * S.w[0][n], I[1] * S.w[1][n], I[2] * S.w[2][n]).applyQuaternion(qn(n));
+
+function calculTrace() {
+  const p = traceGeo.attributes.position.array;
+  for (let n = 0; n < N; n++) { const w = omegaLab(n).normalize().multiplyScalar(L_FL); p[3 * n] = w.x; p[3 * n + 1] = w.y; p[3 * n + 2] = w.z; }
+  traceGeo.attributes.position.needsUpdate = true; traceGeo.computeBoundingSphere();
+}
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+$('selAxe').addEventListener('change', updateParametres);
+$('cbL').addEventListener('change', () => { flL.visible = $('cbL').checked; });
+$('cbTrace').addEventListener('change', () => { trace.visible = $('cbTrace').checked; });
+
+function updateParametres() {
+  S.axe = +$('selAxe').value;
+  simuler(); calculTrace();
+  const L0 = I[S.axe] * OMEGA0, E0 = 0.5 * I[S.axe] * OMEGA0 ** 2;
+  $('l1').textContent = `Moments d'inertie : I₁ = ${fmt3(I[0])}, I₂ = ${fmt3(I[1])}, I₃ = ${fmt3(I[2])} kg·m²`;
+  $('l2').innerHTML = `Moment cinétique : |${vec('L')}| = I·ω₀ ≈ ${fmt3(L0)} kg·m²/s (constant)`;
+  $('l3').textContent = `Énergie cinétique : E = ½ I ω₀² ≈ ${fmt3(E0)} J (constante)`;
+  if (S.flips.length >= 2) {
+    const dts = S.flips.slice(1).map((t, i) => t - S.flips[i]);
+    $('l4').textContent = `Retournements : ${S.flips.length} en ${T_FIN} s, un toutes les ${fmt3(dts.reduce((a, b) => a + b) / dts.length)} s`;
+  } else if (S.flips.length === 1) $('l4').textContent = `Retournements : 1 en ${T_FIN} s (t ≈ ${fr(S.flips[0], 2)} s)`;
+  else $('l4').textContent = `Retournements : aucun (rotation stable)`;
+  initPlot();
+}
+function initPlot() {
+  S.t = 0;
+  $('titre').innerHTML = `<b>Effet Dzhanibekov</b> &nbsp;<span class="leg">(axes <i style="color:${COL.bleu}">e₁</i>, <i style="color:${COL.rose}">e₂</i>, <i style="color:${COL.vert}">e₃</i> liés au solide ; <i style="color:${COL.jaune}">ω</i> et <i style="color:${VIOLET}">L</i> dans le labo)</span>`;
+  drawState();
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+const indice = () => Math.min(N - 1, Math.round(S.t / DT_S));
+function drawState() {
+  const n = indice();
+  solide.quaternion.copy(qn(n));
+  flOmega.set(omegaLab(n), L_FL);
+  flL.set(LLab(n), L_FL);
+  traceGeo.setDrawRange(0, n + 1);
+  const w = [S.w[0][n], S.w[1][n], S.w[2][n]];
+  $('temps').textContent = `t = ${fr(S.t, 2)} s  |  ω = (${w.map(v => fr(v, 2)).join(' ; ')}) rad/s  |  angle(ω, L) = ${fr(S.ang[n], 1)}°`;
+  drawGraphes();
+}
+function drawGraphes() {
+  const n = indice(), t = S.t_[n], xt = Array.from({length:11}, (_, i) => 2 * i);
+  const noms = ['ω₁', 'ω₂', 'ω₃'];
+  const p1 = plot2D($('cG1'), {xlim:[0, T_FIN], ylim:[-6, 6], xticks:xt, yticks:[-6, -4, -2, 0, 2, 4, 6],
+    xlabel:'Temps t (s)', ylabel:'ω (rad/s)', vlines:[{x:t}],
+    series:[0, 1, 2].map(k => ({x:S.t_, y:S.w[k], color:COUL_AXES[k], label:noms[k]}))});
+  for (let k = 0; k < 3; k++) { p1.g.fillStyle = COUL_AXES[k]; p1.g.beginPath(); p1.g.arc(p1.X(t), p1.Y(S.w[k][n]), 4, 0, 2 * Math.PI); p1.g.fill(); }
+  const ym = S.angMax, dy = ym <= 10 ? 2 : ym <= 40 ? 10 : 20;
+  const p2 = plot2D($('cG2'), {xlim:[0, T_FIN], ylim:[0, ym], xticks:xt.filter(x => x % 4 === 0), yticks:Array.from({length:Math.floor(ym / dy) + 1}, (_, i) => i * dy),
+    xlabel:'Temps t (s)', ylabel:'Angle (°)', vlines:[{x:t}], series:[{x:S.t_, y:S.ang, color:COL.orange}]});
+  p2.g.fillStyle = COL.orange; p2.g.beginPath(); p2.g.arc(p2.X(t), p2.Y(S.ang[n]), 4, 0, 2 * Math.PI); p2.g.fill();
+}
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+const stop = () => { S.running = false; bStart.classList.remove('on'); };
+bStart.addEventListener('click', () => { if (S.t >= T_FIN) S.t = 0; S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', stop);
+$('bInit').addEventListener('click', initPlot);
+$('bCam').addEventListener('click', V.reset);
+
+const ro = new ResizeObserver(() => { V.resize(); drawGraphes(); });
+for (const id of ['v3d', 'vG1', 'vG2']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) { S.t = Math.min(S.t + dt / RALENTI, T_FIN); drawState(); if (S.t >= T_FIN) stop(); }
+  V.render();
+  requestAnimationFrame(loop);
+}
+updateParametres();
+V.resize();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

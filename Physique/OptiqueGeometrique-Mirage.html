@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Optique géométrique – Mirages et gradient d'indice</title>
+<meta name="claude:search" content="Simulation de la propagation de la lumière dans un milieu à gradient d'indice : mirage inférieur sur une route chaude, mirage supérieur au-dessus d'une couche d'inversion, et fibre optique à gradient d'indice. Les rayons courbes sont tracés exactement ; l'image vue par l'observateur montre le reflet du ciel et l'image renversée de l'objet ; pour la fibre, on compare la dispersion intermodale avec une fibre à saut d'indice.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     SIMULATION WEB — Mirages et milieux à gradient d'indice
+     Construite à partir de claude/Canevas-Simulation.html (sans vue 3D). Seules les sections [À ADAPTER] diffèrent.
+     Air : n − 1 = 0,0844 K / T (pression normale). Rayons : y″ = (1 + y′²)·n′(y)/n(y), intégrés par Runge-Kutta d'ordre 4.
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+/* Rangée de plusieurs figures côte à côte : colonnes réglées par --cols ; .col empile des figures dans une colonne */
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+/* Notation vectorielle : flèche dessinée au-dessus de la lettre (le caractère combinant U+20D7 s'affiche mal selon les polices) */
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Styles propres à cette simulation ---------- */
+.row.off{opacity:.45}
+.ok{color:var(--vert)} .ko{color:var(--rose)}
+.seg{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-bottom:12px}
+.seg button{margin:0;font-size:14px}
+.chk{display:flex;align-items:center;gap:8px;margin:2px 0 8px;font-weight:600;cursor:pointer}
+.chk input{width:18px;height:18px;accent-color:var(--acc);margin:0}
+@media(max-width:900px){.multi .fig{min-height:300px}}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres (même ordre que dans les apps PyQt) ---------- -->
+  <aside class="box">
+    <h1>Mirages et gradient d'indice</h1>
+    <div class="seg" id="segMode">
+      <button data-m="MI">Mirage inférieur</button><button data-m="MS">Mirage supérieur</button><button data-m="F">Fibre à gradient</button>
+    </div>
+    <div id="pMirage">
+      <div class="row">
+        <div class="lab"><label for="sDT" id="labDT">Écart de température ΔT</label><span class="val" id="vDT"></span></div>
+        <input type="range" id="sDT" min="0" max="200" step="1">
+      </div>
+      <div class="row">
+        <div class="lab"><label for="sL" id="labL">Épaisseur de la couche</label><span class="val" id="vL"></span></div>
+        <input type="range" id="sL" min="0" max="200" step="1">
+      </div>
+      <div class="row">
+        <div class="lab"><label for="sD">Distance de l'objet D</label><span class="val" id="vD"></span></div>
+        <input type="range" id="sD" min="0" max="200" step="1">
+      </div>
+      <div class="row">
+        <div class="lab"><label for="sHo">Hauteur de l'œil</label><span class="val" id="vHo"></span></div>
+        <input type="range" id="sHo" min="0" max="200" step="1">
+      </div>
+    </div>
+    <div id="pFibre">
+      <div class="row">
+        <label for="selProf">Profil d'indice du tracé</label>
+        <select id="selProf"><option value="G">Gradient parabolique</option><option value="S">Saut d'indice</option></select>
+      </div>
+      <div class="row">
+        <div class="lab"><label for="sDel">Contraste d'indice Δ</label><span class="val" id="vDel"></span></div>
+        <input type="range" id="sDel" min="0" max="200" step="1">
+      </div>
+      <div class="row">
+        <div class="lab"><label for="sTh">Angle d'injection maximal (fraction de l'acceptance)</label><span class="val" id="vTh"></span></div>
+        <input type="range" id="sTh" min="0" max="200" step="1">
+      </div>
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sNr">Nombre de rayons</label><span class="val" id="vNr"></span></div>
+      <input type="range" id="sNr" min="0" max="200" step="1">
+    </div>
+    <button id="bStart">Démarrer</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p><p id="l5"></p></div>
+    <p class="hint" id="aide"></p>
+  </aside>
+  <!-- ---------- [COMMUN] Zone des résultats : coupe, puis deux figures côte à côte ---------- -->
+  <main class="box res" style="--rows: minmax(260px,1.5fr) minmax(280px,1.6fr); --rows-m: 300px auto">
+    <div class="fig" id="vC"><div class="cap"><span id="titreC"></span><span class="val" id="temps"></span></div><canvas id="cC"></canvas></div>
+    <div class="multi" style="--cols:1.3fr 1fr">
+      <div class="fig" id="vA"><div class="cap"><span id="titreA"></span></div><canvas id="cA"></canvas></div>
+      <div class="fig" id="vB"><div class="cap"><span id="titreB"></span></div><canvas id="cB"></canvas></div>
+    </div>
+  </main>
+</div>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');          // équivalent de :.3g, virgule décimale
+const fr = (x, d) => x.toFixed(d).replace('.', ',');                            // nombre fixe de décimales
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+// Notation vectorielle en HTML (à insérer avec innerHTML) : vec('p', '₁') → p₁ surmonté d'une flèche.
+// Dans les canvas 2D (graphiques), écrire simplement « p₁ » : la flèche CSS n'y est pas disponible.
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);                     // slider → valeur (linéaire)
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1; // Aléatoire reproductible (équivalent de np.random.default_rng(1))
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+// Slider : relie un <input range>, son label de valeur et une grandeur physique
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+// Canvas 2D net quelle que soit la densité de l'écran
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+// Graphique 2D standard (équivalent d'un axe matplotlib avec le style apps.mplstyle)
+// opt = {xlim, ylim, xticks, yticks, xlabel, ylabel, series:[{x, y, color, label, dash}], vlines:[{x, color, dash}], zero:true}
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke();
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+// Scène three.js standard : fond, caméra, lumières, contrôle orbital, redimensionnement
+function scene3D(container, {cam, target, fov = 34, fovNarrow = 58}) {
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0x171a1e);
+  container.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(fov, 2, 0.1, 100);
+  const C0 = new THREE.Vector3(...cam), T0 = new THREE.Vector3(...target);
+  camera.position.copy(C0); camera.lookAt(T0);
+  let controls = null;
+  if (THREE.OrbitControls) { controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.copy(T0); controls.enableDamping = true; }
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(-2, 4, 5); scene.add(dl);
+  const resize = () => { const w = container.clientWidth, h = container.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.fov = w / h < 1.4 ? fovNarrow : fov; camera.updateProjectionMatrix(); };
+  const reset = () => { camera.position.copy(C0); if (controls) controls.target.copy(T0); camera.lookAt(T0); };
+  return {renderer, scene, camera, controls, resize, reset, render(){ if (controls) controls.update(); renderer.render(scene, camera); }};
+}
+
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et physique de la simulation
+// =====================================================================================
+const KAIR = 0.0844;                 // K, n − 1 = KAIR / T pour l'air à pression normale
+const C_LUM = 2.998e8;               // m/s
+const N_PAS = 1400;                  // pas d'intégration le long de x
+// Réglages propres à chaque mirage (distances en m)
+const CAS = {
+  MI:{nom:'Mirage inférieur', Ta:303, dT:[0, 30, 25], L:[0.05, 1, 0.15], D:[50, 600, 400], ho:[0.5, 3, 1.5], H:1.6, yVue:2.6,
+      labL:'Épaisseur de la couche chaude', objet:'voiture'},
+  MS:{nom:'Mirage supérieur', Ta:283, dT:[0, 20, 12], L:[5, 60, 22], D:[2000, 30000, 16000], ho:[2, 40, 8], H:25, yVue:70,
+      labL:'Hauteur de la couche d\'inversion', objet:'bateau'}};
+const S = {mode:'MI', running:false, dir:1, t:0};
+
+// Profil de température et dérivée de l'indice : renvoie [n, dn/dy]
+function indiceAir(y) {
+  const c = CAS[S.mode];
+  let T, dT;
+  if (S.mode === 'MI') { const e = Math.exp(-Math.max(y, 0) / S.L); T = c.Ta + S.dT * e; dT = -S.dT / S.L * e; }   // sol plus chaud que l'air
+  else { const w = 0.2 * S.L, s = 1 / (1 + Math.exp(-(y - S.L) / w)); T = c.Ta + S.dT * s; dT = S.dT * s * (1 - s) / w; }   // air plus chaud au-dessus de l'inversion
+  return [1 + KAIR / T, -KAIR / (T * T) * dT, T];
+}
+
+// Tracé d'un rayon depuis l'œil, sous l'angle d'élévation a (rad) : principe du retour inverse de la lumière
+function tracer(a, garder = false) {
+  const xFar = 2.2 * S.D, h = xFar / N_PAS, yTop = 4 * CAS[S.mode].yVue;
+  const f = (y, p) => { const [n, dn] = indiceAir(y); return (1 + p * p) * dn / n; };
+  let x = 0, y = S.ho, p = Math.tan(a), yD = null, pts = garder ? [[0, y]] : null;
+  for (let k = 0; k < N_PAS; k++) {
+    const k1y = p, k1p = f(y, p), k2y = p + h / 2 * k1p, k2p = f(y + h / 2 * k1y, p + h / 2 * k1p);
+    const k3y = p + h / 2 * k2p, k3p = f(y + h / 2 * k2y, p + h / 2 * k2p), k4y = p + h * k3p, k4p = f(y + h * k3y, p + h * k3p);
+    const yn = y + h / 6 * (k1y + 2 * k2y + 2 * k3y + k4y), pn = p + h / 6 * (k1p + 2 * k2p + 2 * k3p + k4p), xn = x + h;
+    if (yD === null && xn >= S.D) yD = y + (yn - y) * (S.D - x) / h;
+    if (yn <= 0) { const xs = x + y / (y - yn) * h; if (garder) pts.push([xs, 0]); return {yD, sol:xs, pente:pn, pts}; }
+    x = xn; y = yn; p = pn;
+    if (garder && k % 7 === 0) pts.push([x, y]);
+    if (y > yTop && p > 0) break;
+  }
+  if (garder) pts.push([x, y]);
+  return {yD, sol:Infinity, pente:p, pts};
+}
+
+// Plage d'angles d'élévation montrée (rad)
+function plageAngles() {
+  const c = CAS[S.mode];
+  return S.mode === 'MI' ? [-2.4 * S.ho / S.D, 1.9 * c.H / S.D] : [-1.2 * S.ho / S.D, Math.max(3.2 * (S.L + c.H) / S.D, 2.2 * c.H / S.D)];
+}
+
+// ---------- Fibre à gradient d'indice (profil parabolique) : solutions exactes ----------
+const A_COEUR = 25, A_GAINE = 40;    // µm, rayon du cœur et de la gaine
+const N1 = 1.48;
+// Rayon injecté sur l'axe sous l'angle θ (dans le verre) : y(x) = yt·sin(kx) pour le gradient, zigzag pour le saut d'indice
+function rayonFibre(th, prof) {
+  const D = S.Del, beta = N1 * Math.cos(th);
+  if (prof === 'G') {
+    const u = Math.sin(th) / Math.sqrt(2 * D), yt = u * A_COEUR, k = N1 * Math.sqrt(2 * D) / (A_COEUR * beta);
+    const tau = N1 * N1 * (1 - D * u * u) / (beta * C_LUM);   // temps par unité de longueur (exact pour le profil parabolique)
+    return {y:x => yt * Math.sin(k * x), tau, periode:2 * Math.PI / k};
+  }
+  const t = Math.tan(th), demi = th === 0 ? Infinity : A_COEUR / Math.abs(t);   // distance entre deux réflexions / 2
+  const tri = x => { if (!isFinite(demi)) return 0; const q = ((x + demi) % (4 * demi) + 4 * demi) % (4 * demi); return Math.sign(th) * A_COEUR * (q < 2 * demi ? (q - demi) / demi : (3 * demi - q) / demi); };
+  return {y:tri, tau:N1 / (Math.cos(th) * C_LUM), periode:4 * demi};
+}
+const nFibre = (y, prof) => { const r = Math.abs(y) / A_COEUR, n2 = N1 * Math.sqrt(1 - 2 * S.Del); return r >= 1 ? n2 : prof === 'G' ? N1 * Math.sqrt(1 - 2 * S.Del * r * r) : N1; };
+
+function calculer() {
+  if (S.mode === 'F') {
+    S.Del = pDel.value / 100; S.thA = Math.asin(Math.sqrt(2 * S.Del) * 1);   // angle d'acceptance dans le verre (rayon sur l'axe)
+    S.prof = $('selProf').value; S.nr = Math.round(pNr.value);
+    S.ths = Array.from({length:S.nr}, (_, k) => S.nr > 1 ? pTh.value * S.thA * (2 * k / (S.nr - 1) - 1) : 0);
+    S.Lf = 3.2 * rayonFibre(S.ths.reduce((a, b) => Math.abs(b) > Math.abs(a) ? b : a, 1e-3), 'G').periode;
+    return;
+  }
+  S.dT = pDT.value; S.L = pL.value; S.D = pD.value; S.ho = pHo.value; S.nr = Math.round(pNr.value);
+  const [a0, a1] = plageAngles(); S.a0 = a0; S.a1 = a1;
+  S.rays = Array.from({length:S.nr}, (_, k) => { const a = a0 + (a1 - a0) * k / Math.max(1, S.nr - 1); return {a, ...tracer(a, true)}; });
+  // Vue de l'observateur : une ligne par angle d'élévation
+  S.vue = []; const nl = 260;
+  for (let k = 0; k < nl; k++) { const a = a1 - (a1 - a0) * k / (nl - 1); S.vue.push({a, ...tracer(a)}); }
+}
+
+
+// Images de l'objet dans la vue : lignes consécutives où l'objet est visible, découpées là où yD change de sens de variation
+function imagesObjet() {
+  const H = CAS[S.mode].H, out = []; let cur = null;
+  S.vue.forEach((v, k) => {
+    const ok = v.yD !== null && v.yD >= 0 && v.yD <= H && v.sol > S.D;
+    if (!ok) { if (cur) out.push(cur); cur = null; return; }
+    if (cur && cur.fin === k - 1) {
+      const sens = Math.sign(v.yD - S.vue[k - 1].yD);
+      if (cur.sens === 0 || sens === 0 || sens === cur.sens) { cur.fin = k; if (sens) cur.sens = sens; return; }
+      out.push(cur); cur = {deb:k - 1, fin:k, sens}; return;
+    }
+    if (cur) out.push(cur); cur = {deb:k, fin:k, sens:0};
+  });
+  if (cur) out.push(cur);
+  return out.filter(m => m.fin - m.deb >= 2);   // les lignes vont du haut (a grand) vers le bas : sens < 0 → image droite
+}
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+const fM = y => y >= 1000 ? `${fr(y / 1000, 1)} km` : y >= 10 ? `${fr(y, 0)} m` : y >= 1 ? `${fr(y, 2)} m` : `${fr(100 * y, 0)} cm`;
+const pDT = slider('sDT', 'vDT', [0, 30], {init:15, format:y => `${fr(y, 1)} K`, onChange:updateParametres});
+const pL = slider('sL', 'vL', [0.05, 1], {init:0.3, format:fM, onChange:updateParametres});
+const pD = slider('sD', 'vD', [50, 600], {init:250, format:fM, onChange:updateParametres});
+const pHo = slider('sHo', 'vHo', [0.5, 3], {init:1.6, format:fM, onChange:updateParametres});
+const pNr = slider('sNr', 'vNr', [3, 41], {init:21, format:y => String(Math.round(y)), onChange:updateParametres});
+const pDel = slider('sDel', 'vDel', [0.2, 2], {init:1, format:y => `${fr(y, 2)} %`, onChange:updateParametres});
+const pTh = slider('sTh', 'vTh', [0.1, 1], {init:0.9, format:y => `${fr(100 * y, 0)} %`, onChange:updateParametres});
+$('selProf').addEventListener('change', updateParametres);
+for (const b of document.querySelectorAll('#segMode button')) b.addEventListener('click', () => choisirMode(b.dataset.m));
+
+function choisirMode(m) {
+  S.mode = m; S.t = 0;
+  if (m !== 'F') {
+    const c = CAS[m];
+    pDT.setRange(c.dT.slice(0, 2)); pDT.set(c.dT[2]);
+    pL.setRange(c.L.slice(0, 2)); pL.set(c.L[2]); $('labL').textContent = c.labL;
+    pD.setRange(c.D.slice(0, 2)); pD.set(c.D[2]);
+    pHo.setRange(c.ho.slice(0, 2)); pHo.set(c.ho[2]);
+    $('labDT').textContent = m === 'MI' ? 'Écart de température sol – air ΔT' : 'Écart de température de l\'inversion ΔT';
+    pNr.set(21);
+  } else pNr.set(9);
+  updateParametres();
+}
+
+function updateParametres() {
+  calculer();
+  for (const b of document.querySelectorAll('#segMode button')) b.classList.toggle('on', b.dataset.m === S.mode);
+  $('pMirage').style.display = S.mode === 'F' ? 'none' : ''; $('pFibre').style.display = S.mode === 'F' ? '' : 'none';
+  if (S.mode === 'F') {
+    const tG = S.ths.map(t => rayonFibre(t, 'G').tau), tS = S.ths.map(t => rayonFibre(t, 'S').tau), t0 = N1 / C_LUM;
+    const dG = (Math.max(...tG) - t0) * 1e3 * 1e9, dS = (Math.max(...tS) - t0) * 1e3 * 1e9;
+    $('l1').textContent = `Cœur : n₁ = ${fr(N1, 3)} sur l'axe ; gaine : n₂ = ${fr(N1 * Math.sqrt(1 - 2 * S.Del), 4)} (Δ = ${fr(100 * S.Del, 2)} %)`;
+    $('l2').textContent = `Profil parabolique : n² = n₁²(1 − 2Δ r²/a²) ; les rayons sont des sinusoïdes, de période ≈ 2πa/√(2Δ) = ${fr(2 * Math.PI * A_COEUR / Math.sqrt(2 * S.Del) / 1000, 2)} mm`;
+    $('l3').textContent = `Angle d'acceptance dans le verre : ${fr(S.thA * 180 / Math.PI, 2)}° ; ouverture numérique ON = n₁√(2Δ) = ${fr(N1 * Math.sqrt(2 * S.Del), 3)}`;
+    $('l4').textContent = `Écart de temps d'arrivée par km : saut d'indice ${fr(dS, 1)} ns, gradient ${fr(dG, 3)} ns`;
+    $('l5').innerHTML = `<span class="ok">Le gradient réduit la dispersion intermodale d'un facteur ≈ ${fr(dS / Math.max(dG, 1e-9), 0)} (rayon limite du profil parabolique : 2/Δ = ${fr(2 / S.Del, 0)})</span>`;
+    $('aide').textContent = 'Les rayons qui s\'écartent de l\'axe vont plus loin, mais dans un verre d\'indice plus faible, donc plus vite : ils arrivent presque en même temps. Démarrer envoie des impulsions (écarts de temps amplifiés ×30).';
+  } else {
+    const c = CAS[S.mode], [n0] = indiceAir(0), [nh] = indiceAir(c.yVue);
+    $('l1').textContent = S.mode === 'MI' ? `Air à ${fr(c.Ta - 273.15, 0)} °C, sol à ${fr(c.Ta + S.dT - 273.15, 0)} °C` : `Surface à ${fr(c.Ta - 273.15, 0)} °C, air à ${fr(c.Ta + S.dT - 273.15, 0)} °C au-dessus de ${fM(S.L)}`;
+    $('l2').textContent = `Indice : n − 1 = ${fr((n0 - 1) * 1e6, 1)}·10⁻⁶ au sol, ${fr((nh - 1) * 1e6, 1)}·10⁻⁶ à ${fM(c.yVue)} (écart ${fr(Math.abs(nh - n0) * 1e6, 2)}·10⁻⁶)`;
+    $('l3').textContent = 'Le rayon se courbe vers les couches d\'indice le plus élevé (air plus froid) ; n·cos θ reste constant le long du rayon';
+    const imgs = imagesObjet(), nbR = imgs.filter(m => m.sens > 0).length;
+    $('l4').innerHTML = imgs.length > 1 ? `<span class="ok">L'observateur voit ${imgs.length} images de l'objet, dont ${nbR} renversée${nbR > 1 ? 's' : ''}</span>`
+      : imgs.length ? 'L\'observateur voit une seule image de l\'objet' : '<span class="ko">L\'objet est caché</span>';
+    const flaque = S.mode === 'MI' && S.vue.some(v => v.a < 0 && !isFinite(v.sol));
+    $('l5').textContent = S.mode === 'MI' ? (flaque ? 'Sous l\'horizontale, une partie du ciel est vue « dans la route » : c\'est la flaque d\'eau du mirage' : 'Pas de reflet du ciel sur la route')
+      : 'Les rayons montants sont rabattus vers le sol : l\'objet paraît plus haut, et une image renversée peut apparaître au-dessus';
+    $('aide').textContent = 'Les rayons sont tracés depuis l\'œil (retour inverse de la lumière). Échelle verticale très dilatée : les angles réels sont de l\'ordre du dixième de degré. Démarrer fait varier ΔT. La courbure de la Terre est négligée.';
+  }
+  initPlot();
+}
+function initPlot() {
+  if (S.mode === 'F') {
+    $('titreC').innerHTML = `<b>Fibre ${S.prof === 'G' ? 'à gradient d\'indice' : 'à saut d\'indice'}</b> &nbsp;(coupe le long de l'axe)`;
+    $('titreA').innerHTML = '<b>Écart de temps d\'arrivée</b> &nbsp;(par km de fibre)'; $('titreB').innerHTML = '<b>Profil d\'indice n(r)</b>';
+  } else {
+    $('titreC').innerHTML = `<b>${CAS[S.mode].nom}</b> &nbsp;(rayons issus de l'œil)`;
+    $('titreA').innerHTML = '<b>Ce que voit l\'observateur</b>'; $('titreB').innerHTML = '<b>Profil de l\'air</b>';
+  }
+  drawState();
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+function drawState() {
+  $('temps').textContent = S.mode === 'F' ? '' : `ΔT = ${fr(S.dT, 1)} K`;
+  drawGraphes();
+}
+function drawGraphes() { if (S.mode === 'F') { drawFibre(); drawTemps(); drawProfilFibre(); } else { drawCoupe(); drawVue(); drawProfilAir(); } }
+
+// Couleurs de l'objet (bandes, de haut en bas) et du décor
+const BANDES = ['#e53935', '#fdd835', '#1e88e5'];
+const couleurObjet = (y, H) => BANDES[Math.min(2, Math.floor((1 - y / H) * 3))];
+function couleurCiel(p, span) { const t = Math.min(1, Math.max(0, p / (1.5 * span))); return `rgb(${Math.round(205 - 130 * t)},${Math.round(220 - 90 * t)},${Math.round(232 - 40 * t)})`; }
+function couleurSol(xs) { const t = Math.min(1, xs / (2.2 * S.D)); return `rgb(${Math.round(70 + 120 * t * t)},${Math.round(72 + 128 * t * t)},${Math.round(76 + 140 * t * t)})`; }
+
+function drawCoupe() {
+  const [g, W, H] = fitCanvas($('cC')), c = CAS[S.mode];
+  g.clearRect(0, 0, W, H);
+  const mt = 28, mb = 30, ml = 50, mr = 14, xM = 1.15 * S.D, yM = c.yVue;
+  const X = x => ml + x / xM * (W - ml - mr), Y = y => H - mb - y / yM * (H - mt - mb);
+  // Fond : température de l'air (rouge = plus chaud)
+  for (let j = 0; j < 40; j++) {
+    const y = yM * (j + 0.5) / 40, [, , T] = indiceAir(y), e = (T - c.Ta) / Math.max(S.dT, 1e-9);
+    g.fillStyle = `rgba(244,67,54,${0.32 * Math.max(0, Math.min(1, e))})`; g.fillRect(ml, Y(yM * (j + 1) / 40), W - ml - mr, Y(yM * j / 40) - Y(yM * (j + 1) / 40) + 1);
+  }
+  g.fillStyle = S.mode === 'MI' ? '#4a4d52' : '#2f5d7c'; g.fillRect(ml, Y(0), W - ml - mr, 6);
+  // Objet (bandes colorées) et observateur
+  const xo = X(S.D), wo = 10;
+  for (let k = 0; k < 3; k++) { g.fillStyle = BANDES[k]; g.fillRect(xo - wo / 2, Y(c.H * (3 - k) / 3), wo, Y(c.H * (2 - k) / 3) - Y(c.H * (3 - k) / 3)); }
+  g.fillStyle = COL.brun; g.fillRect(X(0) - 3, Y(S.ho), 6, Y(0) - Y(S.ho)); g.beginPath(); g.arc(X(0), Y(S.ho), 5, 0, 2 * Math.PI); g.fill();
+  // Rayons, colorés selon ce qu'ils atteignent
+  g.save(); g.beginPath(); g.rect(ml, mt - 4, W - ml - mr, H - mt - mb + 8); g.clip();
+  for (const r of S.rays) {
+    const touche = r.yD !== null && r.yD >= 0 && r.yD <= c.H && r.sol > S.D;
+    g.strokeStyle = touche ? couleurObjet(r.yD, c.H) : isFinite(r.sol) ? 'rgba(154,163,173,0.55)' : 'rgba(129,212,250,0.7)';
+    g.lineWidth = touche ? 2 : 1.2; g.beginPath();
+    let fin = r.pts.length; if (touche) fin = r.pts.findIndex(p => p[0] >= S.D) + 1 || fin;
+    r.pts.slice(0, fin).forEach(([x, y], i) => { const px = Math.min(x, touche ? S.D : x); i ? g.lineTo(X(px), Y(y)) : g.moveTo(X(px), Y(y)); });
+    g.stroke();
+  }
+  g.restore();
+  // Axes
+  g.font = '12px "Source Sans 3", sans-serif'; g.fillStyle = COL.mute; g.textAlign = 'right';
+  const py = pasJoli(yM, 4); for (let t = 0; t <= yM + 1e-9; t += py) g.fillText(fM(t), ml - 6, Y(t) + 4);
+  g.textAlign = 'center'; const px = pasJoli(xM, 6); for (let t = 0; t <= xM; t += px) g.fillText(fM(t), X(t), H - 10);
+  g.textAlign = 'left'; g.fillStyle = COL.mute;
+  const ev = `échelle verticale ×${fr(xM / yM * (H - mt - mb) / (W - ml - mr), 0)}`;
+  g.fillText(W > 700 ? `Rayons : couleur de la bande d'objet atteinte, gris = sol, bleu clair = ciel ; ${ev}` : ev, ml + 4, mt + 10);
+}
+function pasJoli(span, n = 6) { const p = 10 ** Math.floor(Math.log10(span / n)); for (const m of [1, 2, 5, 10]) if (span / (m * p) <= n) return m * p; return 10 * p; }
+
+// Image vue par l'observateur : chaque ligne correspond à un angle d'élévation
+function drawVue() {
+  const [g, W, H] = fitCanvas($('cA')), c = CAS[S.mode];
+  g.clearRect(0, 0, W, H);
+  const mt = 30, mb = 12, x0 = 8, x1 = W - 8, lh = (H - mt - mb) / S.vue.length, span = S.a1 - S.a0;
+  const ox0 = x0 + 0.4 * (x1 - x0), ox1 = x0 + 0.6 * (x1 - x0);
+  S.vue.forEach((v, k) => {
+    const y = mt + k * lh, fond = isFinite(v.sol) ? couleurSol(v.sol) : couleurCiel(v.pente, span);
+    g.fillStyle = fond; g.fillRect(x0, y, x1 - x0, lh + 0.6);
+    if (v.yD !== null && v.yD >= 0 && v.yD <= c.H && v.sol > S.D) { g.fillStyle = couleurObjet(v.yD, c.H); g.fillRect(ox0, y, ox1 - ox0, lh + 0.6); }
+  });
+  // Horizontale de l'œil et étiquettes des images de l'objet
+  const ya = a => mt + (S.a1 - a) / span * (H - mt - mb);
+  g.strokeStyle = 'rgba(255,255,255,0.6)'; g.setLineDash([5, 4]); g.lineWidth = 1; g.beginPath(); g.moveTo(x0, ya(0)); g.lineTo(x1, ya(0)); g.stroke(); g.setLineDash([]);
+  g.font = '12px "Source Sans 3", sans-serif'; g.fillStyle = '#111'; g.textAlign = 'left'; g.fillText('horizontale', x0 + 4, ya(0) - 4);
+  for (const m of imagesObjet()) {
+    const ym = mt + (m.deb + m.fin + 1) / 2 * lh;
+    g.fillStyle = '#111'; g.font = '600 13px "Source Sans 3", sans-serif'; g.textAlign = 'left';
+    g.fillText(m.sens < 0 ? 'image droite' : 'image renversée', ox1 + 8, ym + 4);
+    g.strokeStyle = '#111'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(ox1 + 4, mt + m.deb * lh + 1); g.lineTo(ox1 + 4, mt + (m.fin + 1) * lh - 1); g.stroke();
+  }
+  g.fillStyle = 'rgba(23,26,30,0.75)'; g.fillRect(x0, H - mb - 18, 230, 18); g.fillStyle = COL.ink; g.textAlign = 'left'; g.font = '12px "Source Sans 3", sans-serif';
+  g.fillText(`Champ vertical : ${fr(span * 180 / Math.PI * 60, 1)}′ d'angle (très agrandi)`, x0 + 4, H - mb - 5);
+}
+
+// Profil de l'air : indice (et température) en fonction de la hauteur
+function drawProfilAir() {
+  const c = CAS[S.mode], ys = [], ns = [];
+  for (let k = 0; k <= 200; k++) { const y = c.yVue * k / 200; ys.push(y); ns.push((indiceAir(y)[0] - 1) * 1e6); }
+  const lo = Math.min(...ns), hi = Math.max(...ns), pad = Math.max(0.1 * (hi - lo), 0.3);
+  const {g, X, Y, W} = plot2D($('cB'), {xlim:[lo - pad, hi + pad], ylim:[0, c.yVue], xticks:[], yticks:[], zero:false, xlabel:'(n − 1) × 10⁶', ylabel:'Hauteur',
+    series:[{x:ns, y:ys, color:COL.bleu, label:''}]});
+  g.font = '12px "Source Sans 3", sans-serif'; g.fillStyle = COL.mute;
+  const px = pasJoli(hi - lo + 2 * pad, 4), dx = px < 1 ? 1 : 0; g.textAlign = 'center';
+  for (let t = Math.ceil((lo - pad) / px) * px; t <= hi + pad; t += px) g.fillText(fr(t, dx), X(t), Y(0) + 15);
+  g.textAlign = 'right'; const py = pasJoli(c.yVue, 4); for (let t = 0; t <= c.yVue + 1e-9; t += py) g.fillText(fM(t), 48, Y(t) + 4);
+  g.textAlign = 'left'; g.fillStyle = COL.rose;
+  const [, , T0] = indiceAir(0), [, , T1] = indiceAir(c.yVue);
+  g.fillText(`T = ${fr(T0 - 273.15, 0)} °C`, X(ns[0]) + 6, Y(0) - 6); g.fillText(`T = ${fr(T1 - 273.15, 0)} °C`, X(ns[200]) + 6, Y(c.yVue) + 14);
+  g.fillStyle = COL.ink; g.textAlign = 'right'; g.fillText('air chaud → indice plus faible', W - 20, Y(c.yVue * 0.5));
+}
+
+// ---------- Fibre ----------
+function drawFibre() {
+  const [g, W, H] = fitCanvas($('cC'));
+  g.clearRect(0, 0, W, H);
+  const mt = 30, mb = 26, ml = 14, mr = 14, L = S.Lf, X = x => ml + x / L * (W - ml - mr), cy = mt + (H - mt - mb) / 2, sy = (H - mt - mb) / 2 / A_GAINE, Y = y => cy - y * sy;
+  // Cœur coloré selon l'indice, gaine
+  for (let j = -40; j < 40; j++) {
+    const y = A_GAINE * (j + 0.5) / 40, n = nFibre(y, S.prof), e = (n - N1 * Math.sqrt(1 - 2 * S.Del)) / (N1 - N1 * Math.sqrt(1 - 2 * S.Del) || 1);
+    g.fillStyle = Math.abs(y) < A_COEUR ? `rgba(100,181,246,${0.08 + 0.32 * e})` : 'rgba(176,190,197,0.12)';
+    g.fillRect(ml, Y(A_GAINE * (j + 1) / 40), W - ml - mr, sy * A_GAINE / 40 + 0.5);
+  }
+  g.strokeStyle = 'rgba(100,181,246,0.7)'; g.lineWidth = 1; for (const s of [1, -1]) { g.beginPath(); g.moveTo(ml, Y(s * A_COEUR)); g.lineTo(W - mr, Y(s * A_COEUR)); g.stroke(); }
+  // Rayons et impulsions
+  const maxT = Math.max(...S.ths.map(Math.abs)) || 1;
+  S.ths.forEach(th => {
+    const r = rayonFibre(th, S.prof), col = `rgba(${[100, 181, 246].map((c, q) => Math.round(c + (Math.abs(th) / maxT) * ([244, 143, 177][q] - c))).join(',')},0.9)`;
+    g.strokeStyle = col; g.lineWidth = 1.6; g.beginPath();
+    for (let k = 0; k <= 600; k++) { const x = L * k / 600; k ? g.lineTo(X(x), Y(r.y(x))) : g.moveTo(X(x), Y(r.y(x))); } g.stroke();
+    if (S.running || S.t > 0) {   // impulsion : vitesse le long de l'axe ∝ 1/τ, écarts amplifiés
+      const v = 1 / (1 + 30 * (r.tau * C_LUM / N1 - 1)), x = (S.t % 1.5) * L * v;
+      if (x <= L) { g.fillStyle = '#fff'; g.beginPath(); g.arc(X(x), Y(r.y(x)), 4, 0, 2 * Math.PI); g.fill(); }
+    }
+  });
+  g.font = '12px "Source Sans 3", sans-serif'; g.fillStyle = COL.mute; g.textAlign = 'left';
+  g.fillText(`Longueur montrée : ${fr(L / 1000, 2)} mm ; cœur de ${2 * A_COEUR} µm (échelle verticale ×${fr(L / (2 * A_GAINE) * (H - mt - mb) / (W - ml - mr), 0)})`, ml, H - 8);
+}
+function drawTemps() {
+  const t0 = N1 / C_LUM, ang = [], dG = [], dS = [];
+  for (let k = 0; k <= 60; k++) { const th = S.thA * k / 60; ang.push(th * 180 / Math.PI); dG.push((rayonFibre(th, 'G').tau - t0) * 1e12); dS.push((rayonFibre(th, 'S').tau - t0) * 1e12); }
+  const ym = Math.max(...dS) * 1.08;
+  const {g, X, Y} = plot2D($('cA'), {xlim:[0, ang[60]], ylim:[0, ym], xticks:[], yticks:[], zero:false, xlabel:'Angle du rayon dans le verre (°)', ylabel:'Retard (ns/km)',
+    series:[{x:ang, y:dS, color:COL.orange, label:'Saut d\'indice'}, {x:ang, y:dG, color:COL.vert, label:'Gradient parabolique'}],
+    vlines:[{x:pTh.value * ang[60], color:'rgba(232,234,237,0.6)'}]});
+  g.font = '12px "Source Sans 3", sans-serif'; g.fillStyle = COL.mute;
+  const px = pasJoli(ang[60], 5), py = pasJoli(ym, 4); g.textAlign = 'center';
+  for (let t = 0; t <= ang[60] + 1e-9; t += px) g.fillText(fr(t, px < 1 ? 1 : 0), X(t), Y(0) + 15);
+  g.textAlign = 'right'; for (let t = 0; t <= ym; t += py) g.fillText(fr(t, py < 1 ? 1 : 0), 48, Y(t) + 4);
+}
+function drawProfilFibre() {
+  const ys = [], nG = [], nS = [];
+  for (let k = -100; k <= 100; k++) { const y = A_GAINE * k / 100; ys.push(y); nG.push(nFibre(y, 'G')); nS.push(nFibre(y, 'S')); }
+  const lo = Math.min(...nG) - 0.002, hi = N1 + 0.002;
+  const {g, X, Y} = plot2D($('cB'), {xlim:[lo, hi], ylim:[-1.25 * A_GAINE, 1.25 * A_GAINE], xticks:[], yticks:[], zero:false, xlabel:'Indice n', ylabel:'r (µm)',
+    series:[{x:nS, y:ys, color:COL.orange, label:'Saut', dash:S.prof === 'S' ? [] : [5, 4]}, {x:nG, y:ys, color:COL.vert, label:'Gradient', dash:S.prof === 'G' ? [] : [5, 4]}]});
+  g.font = '12px "Source Sans 3", sans-serif'; g.fillStyle = COL.mute; g.textAlign = 'center';
+  const px = pasJoli(hi - lo, 4); for (let t = Math.ceil(lo / px) * px; t <= hi; t += px) g.fillText(fr(t, 3), X(t), Y(-A_GAINE) + 15);
+  g.textAlign = 'right'; for (const t of [-40, -25, 0, 25, 40]) g.fillText(String(t), 48, Y(t) + 4);
+}
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+bStart.addEventListener('click', () => { S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', () => { S.running = false; bStart.classList.remove('on'); });
+$('bInit').addEventListener('click', () => { S.running = false; bStart.classList.remove('on'); choisirMode(S.mode); });
+
+const ro = new ResizeObserver(() => drawGraphes());
+for (const id of ['vC', 'vA', 'vB']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) {
+    if (S.mode === 'F') { S.t += dt; drawFibre(); }   // impulsions dans la fibre
+    else {                                             // ΔT varie entre 0 et sa valeur maximale
+      const [lo, hi] = CAS[S.mode].dT; let v = pDT.value + S.dir * 0.2 * (hi - lo) * dt;
+      if (v >= hi) { v = hi; S.dir = -1; } else if (v <= lo) { v = lo; S.dir = 1; }
+      pDT.set(v); updateParametres();
+    }
+  }
+  requestAnimationFrame(loop);
+}
+choisirMode('MI');
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

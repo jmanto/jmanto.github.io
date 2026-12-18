@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Optique géométrique – Systèmes à deux lentilles</title>
+<meta name="claude:search" content="Simulation three.js des systèmes à deux lentilles minces : lunette de Kepler, lunette de Galilée et microscope. L'image intermédiaire donnée par l'objectif sert d'objet, réel ou virtuel, à l'oculaire ; rayons principaux et rayons de construction, mode afocal, cercle oculaire et grossissement angulaire, avec une vue de ce que voit l'œil à travers l'instrument.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- ======================================================================================
+     SIMULATION WEB (three.js) — Systèmes à deux lentilles (lunettes, microscope)
+     Construite à partir de claude/Canevas-Simulation.html. Seules les sections [À ADAPTER] diffèrent.
+     Convention : distances réelles positives, 1/s + 1/s′ = 1/f (loilentille dans phys_math_tools).
+     ====================================================================================== -->
+<style>
+/* ---------- [COMMUN] Jetons de style : ne pas modifier d'une simulation à l'autre ---------- */
+:root{color-scheme:dark;
+  --bg:#1e2227;--panel:#272c33;--line:#3a414b;--fig:#171a1e;
+  --ink:#e8eaed;--mute:#9aa3ad;--acc:#448aff;
+  --jaune:#ffd54f;--bleu:#64b5f6;--rose:#f48fb1;--vert:#81c784;--orange:#ffb74d;--brun:#a1887f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px;min-height:100vh}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+h1{font-size:20px;margin:0 0 12px;font-weight:700}
+h2{font-size:13px;color:var(--mute);font-weight:600;margin:16px 0 8px}
+.row{display:grid;gap:4px;margin-bottom:12px}
+.row label{font-weight:600}
+.lab{display:flex;justify-content:space-between;gap:8px}
+.val{color:var(--jaune);font-variant-numeric:tabular-nums;white-space:nowrap}
+select,button{font:inherit;font-size:16px;color:var(--ink);background:#323842;border:1px solid var(--line);border-radius:6px;min-height:40px;padding:6px 10px;width:100%}
+button{cursor:pointer;font-weight:600;margin-top:6px}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--jaune);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.calc p{margin:4px 0;font-variant-numeric:tabular-nums}
+.hint{color:var(--mute);font-size:13px;margin-top:12px}
+.res{display:grid;grid-template-rows:var(--rows,minmax(300px,3fr) minmax(170px,1.4fr) 92px);gap:10px;padding:10px}
+.fig{position:relative;border-radius:6px;overflow:hidden;background:var(--fig)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:10px;right:10px;top:6px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;pointer-events:none;z-index:2}
+.cap b{font-weight:600}
+/* Rangée de plusieurs figures côte à côte : colonnes réglées par --cols ; .col empile des figures dans une colonne */
+.multi{display:grid;grid-template-columns:var(--cols,1fr 1fr);gap:10px}
+.multi .col{display:grid;grid-auto-rows:1fr;gap:10px}
+.multi .fig{min-height:110px}
+/* Notation vectorielle : flèche dessinée au-dessus de la lettre (le caractère combinant U+20D7 s'affiche mal selon les polices) */
+.vec{position:relative;display:inline-block}
+.vec::after{content:'→';position:absolute;left:50%;transform:translateX(-50%);top:-0.42em;font-size:0.62em;line-height:1}
+@media(max-width:900px){.app{grid-template-columns:1fr}.res{grid-template-rows:var(--rows-m,260px 200px 92px)}
+  .multi{grid-template-columns:1fr}.multi .fig{min-height:240px}}
+/* ---------- [À ADAPTER] Styles propres à cette simulation ---------- */
+.chk{display:flex;align-items:center;gap:8px;margin:2px 0 8px;font-weight:600;cursor:pointer}
+.chk input{width:18px;height:18px;accent-color:var(--acc);margin:0}
+.row.off{opacity:.45}
+.ok{color:var(--vert)} .ko{color:var(--rose)}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:12px}
+.seg button{margin:0;font-size:15px}
+.lbl3d{position:absolute;font-size:13px;color:var(--ink);background:rgba(23,26,30,.72);padding:1px 6px;border-radius:4px;pointer-events:none;white-space:nowrap;z-index:1;transform:translate(8px,-50%)}
+@media(max-width:900px){.multi .fig{min-height:280px}}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ---------- [À ADAPTER] Panneau des paramètres (même ordre que dans les apps PyQt) ---------- -->
+  <aside class="box">
+    <h1>Systèmes à deux lentilles</h1>
+    <div class="row"><label>Instrument</label></div>
+    <div class="seg" id="segInst">
+      <button data-p="K">Lunette de Kepler</button><button data-p="G">Lunette de Galilée</button>
+      <button data-p="M">Microscope</button><button data-p="L">Montage libre</button>
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sF1">Objectif L₁ : focale f₁</label><span class="val" id="vF1"></span></div>
+      <input type="range" id="sF1" min="0" max="200" step="1">
+    </div>
+    <div class="row">
+      <div class="lab"><label for="sF2">Oculaire L₂ : focale |f₂|</label><span class="val" id="vF2"></span></div>
+      <input type="range" id="sF2" min="0" max="200" step="1">
+    </div>
+    <label class="chk"><input type="checkbox" id="cDiv"> Oculaire divergent (f₂ &lt; 0)</label>
+    <div class="row" id="rowE">
+      <div class="lab"><label for="sE">Distance entre les lentilles e</label><span class="val" id="vE"></span></div>
+      <input type="range" id="sE" min="0" max="200" step="1">
+    </div>
+    <label class="chk"><input type="checkbox" id="cInf"> Objet à l'infini</label>
+    <div class="row" id="rowA">
+      <div class="lab"><label for="sA">Direction de l'objet α</label><span class="val" id="vA"></span></div>
+      <input type="range" id="sA" min="0" max="200" step="1">
+    </div>
+    <div class="row" id="rowS">
+      <div class="lab"><label for="sS">Distance objet s (devant L₁)</label><span class="val" id="vS"></span></div>
+      <input type="range" id="sS" min="0" max="200" step="1">
+    </div>
+    <div class="row" id="rowH">
+      <div class="lab"><label for="sH">Hauteur de l'objet h</label><span class="val" id="vH"></span></div>
+      <input type="range" id="sH" min="0" max="200" step="1">
+    </div>
+    <label class="chk"><input type="checkbox" id="cAfo" checked> Réglage à l'infini (œil au repos)</label>
+    <label class="chk"><input type="checkbox" id="cCons" checked> Rayons de construction pour L₂</label>
+    <button id="bStart">Démarrer : on fait varier e</button>
+    <button id="bStop">Mettre en pause</button>
+    <button id="bInit">Initialiser</button>
+    <button id="bCam">Vue initiale de la caméra</button>
+    <h2>Grandeurs calculées</h2>
+    <div class="calc"><p id="l1"></p><p id="l2"></p><p id="l3"></p><p id="l4"></p><p id="l5"></p><p id="l6"></p></div>
+    <p class="hint">Rayons issus de l'objet : 1 (rose) parallèle à l'axe, 2 (vert) par O₁, 3 (bleu) par F₁. Violet : rayons de construction de L₂ (A₁B₁ joue le rôle d'objet). Tirets : prolongements virtuels.</p>
+    <p class="hint">Réglage à l'infini : e = f₁ + f₂ pour un objet à l'infini (système afocal) ; A₁B₁ dans le plan focal de L₂ pour un objet proche.</p>
+    <p class="hint">Vue 3D : glisser pour tourner, molette pour zoomer, clic droit pour déplacer.</p>
+  </aside>
+  <!-- ---------- [COMMUN] Zone des résultats : schéma, vue 3D et vue de l'œil, bandeau ---------- -->
+  <main class="box res" style="--rows: minmax(300px,2.2fr) minmax(220px,1.5fr) 100px; --rows-m: 340px auto 150px">
+    <div class="fig" id="vR"><div class="cap"><span id="titreR"></span><span class="val" id="temps"></span></div><canvas id="cR"></canvas></div>
+    <div class="multi" style="--cols:1.3fr 1fr">
+      <div class="fig" id="v3d"><div class="cap"><span id="titre"></span></div></div>
+      <div class="fig" id="vO"><div class="cap"><span id="titreO"></span></div><canvas id="cO"></canvas></div>
+    </div>
+    <div class="fig" id="vG2"><canvas id="cG2"></canvas></div>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+// =====================================================================================
+// [COMMUN] Utilitaires — identiques dans toutes les simulations
+// =====================================================================================
+const $ = id => document.getElementById(id);
+const COL = {ink:'#e8eaed', mute:'#9aa3ad', grid:'#3a414b', axe:'#8a94a0', jaune:'#ffd54f', bleu:'#64b5f6', rose:'#f48fb1', vert:'#81c784', orange:'#ffb74d', brun:'#a1887f'};
+const N_SLD = 200;
+const fmt3 = x => String(Number(x.toPrecision(3))).replace('.', ',');          // équivalent de :.3g, virgule décimale
+const fr = (x, d) => x.toFixed(d).replace('.', ',');                            // nombre fixe de décimales
+const siFormat = (x, u) => { for (const [f,p] of [[1e9,"G"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= f) return `${fmt3(x/f)} ${p}${u}`; return `${fmt3(x)} ${u}`; };
+// Notation vectorielle en HTML (à insérer avec innerHTML) : vec('p', '₁') → p₁ surmonté d'une flèche.
+// Dans les canvas 2D (graphiques), écrire simplement « p₁ » : la flèche CSS n'y est pas disponible.
+const vec = (l, ind = '') => `<span class="vec">${l}</span>${ind}`;
+const linRange = (v, r) => r[0] + v / N_SLD * (r[1] - r[0]);                     // slider → valeur (linéaire)
+const linRangeInv = (y, r) => Math.round((y - r[0]) / (r[1] - r[0]) * N_SLD);
+const logRange = (v, r) => 10 ** (Math.log10(r[0]) + v / N_SLD * (Math.log10(r[1]) - Math.log10(r[0])));
+const logRangeInv = (y, r) => Math.round((Math.log10(y) - Math.log10(r[0])) / (Math.log10(r[1]) - Math.log10(r[0])) * N_SLD);
+let seed = 1; // Aléatoire reproductible (équivalent de np.random.default_rng(1))
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+// Slider : relie un <input range>, son label de valeur et une grandeur physique
+function slider(id, idVal, range, {log=false, init, format, onChange}) {
+  const s = $(id), v = $(idVal), f = log ? logRange : linRange, fi = log ? logRangeInv : linRangeInv;
+  const obj = {value:init,
+    set(y){ this.value = y; s.value = fi(y, range); v.textContent = format(y); },
+    setRange(r){ range = r; }};
+  s.addEventListener('input', () => { obj.value = f(+s.value, range); v.textContent = format(obj.value); onChange(); });
+  obj.set(init);
+  return obj;
+}
+
+// Canvas 2D net quelle que soit la densité de l'écran
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return [g, r.width, r.height];
+}
+
+// Graphique 2D standard (équivalent d'un axe matplotlib avec le style apps.mplstyle)
+// opt = {xlim, ylim, xticks, yticks, xlabel, ylabel, series:[{x, y, color, label, dash}], vlines:[{x, color, dash}], zero:true}
+function plot2D(cv, opt) {
+  const [g, W, H] = fitCanvas(cv);
+  const ml = opt.ylabel ? 52 : 40, mr = 14, mt = 12, mb = 34;
+  const [x0, x1] = opt.xlim, [y0, y1] = opt.ylim;
+  const X = x => ml + (x - x0) / (x1 - x0) * (W - ml - mr), Y = y => mt + (y1 - y) / (y1 - y0) * (H - mt - mb);
+  g.clearRect(0, 0, W, H);
+  g.font = '13px "Source Sans 3", sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = COL.grid; g.fillStyle = COL.mute; g.textAlign = 'center';
+  for (const t of opt.xticks || []) { g.beginPath(); g.moveTo(X(t), mt); g.lineTo(X(t), H - mb); g.stroke(); g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), X(t), H - mb + 15); }
+  if (opt.xlabel) g.fillText(opt.xlabel, (ml + W - mr) / 2, H - 4);
+  g.textAlign = 'right';
+  for (const t of opt.yticks || []) g.fillText(fr(t, Number.isInteger(t) ? 0 : 1), ml - 6, Y(t) + 4);
+  if (opt.ylabel) { g.save(); g.translate(13, (mt + H - mb) / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(opt.ylabel, 0, 0); g.restore(); }
+  if (opt.zero !== false && y0 < 0 && y1 > 0) { g.strokeStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(ml, Y(0)); g.lineTo(W - mr, Y(0)); g.stroke(); }
+  g.save(); g.beginPath(); g.rect(ml, mt, W - ml - mr, H - mt - mb); g.clip();
+  for (const s of opt.series || []) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.x.forEach((x, i) => i ? g.lineTo(X(x), Y(s.y[i])) : g.moveTo(X(x), Y(s.y[i]))); g.stroke();
+  }
+  for (const v of opt.vlines || []) { g.strokeStyle = v.color || COL.jaune; g.lineWidth = 1; g.setLineDash(v.dash || [5, 4]); g.beginPath(); g.moveTo(X(v.x), mt); g.lineTo(X(v.x), H - mb); g.stroke(); }
+  g.restore(); g.setLineDash([]);
+  let ly = mt + 14; g.textAlign = 'left';
+  for (const s of (opt.series || []).filter(s => s.label)) {
+    const lx = W - mr - 150; g.strokeStyle = s.color; g.lineWidth = 2; g.beginPath(); g.moveTo(lx, ly - 4); g.lineTo(lx + 22, ly - 4); g.stroke();
+    g.fillStyle = COL.ink; g.fillText(s.label, lx + 28, ly); ly += 18;
+  }
+  return {g, X, Y, W, H};
+}
+
+// Scène three.js standard : fond, caméra, lumières, contrôle orbital, redimensionnement
+function scene3D(container, {cam, target, fov = 34, fovNarrow = 58}) {
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0x171a1e);
+  container.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(fov, 2, 0.1, 100);
+  const C0 = new THREE.Vector3(...cam), T0 = new THREE.Vector3(...target);
+  camera.position.copy(C0); camera.lookAt(T0);
+  let controls = null;
+  if (THREE.OrbitControls) { controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.copy(T0); controls.enableDamping = true; }
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.8); dl.position.set(-2, 4, 5); scene.add(dl);
+  const resize = () => { const w = container.clientWidth, h = container.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.fov = w / h < 1.4 ? fovNarrow : fov; camera.updateProjectionMatrix(); };
+  const reset = () => { camera.position.copy(C0); if (controls) controls.target.copy(T0); camera.lookAt(T0); };
+  return {renderer, scene, camera, controls, resize, reset, render(){ if (controls) controls.update(); renderer.render(scene, camera); }};
+}
+
+
+// =====================================================================================
+// [À ADAPTER] Paramètres, état et physique de la simulation
+// =====================================================================================
+// Distances en cm, angles en radians. L₁ en x = 0, L₂ en x = e ; la lumière va de gauche à droite.
+// Rayons paraxiaux : y hauteur, u pente ; une lentille mince change la pente de −y/f.
+const DEG = Math.PI / 180, D_VISION = 25;   // cm, distance minimale de vision distincte (grossissement commercial)
+const PRESETS = {
+  K:{nom:'Lunette de Kepler', f1:40, f2:10, div:false, inf:true, a:2, s:120, h:5, e:50, afo:true},
+  G:{nom:'Lunette de Galilée', f1:40, f2:10, div:true, inf:true, a:2, s:120, h:5, e:30, afo:true},
+  M:{nom:'Microscope', f1:3, f2:6, div:false, inf:false, a:2, s:3.5, h:0.3, e:25, afo:true},
+  L:{nom:'Montage libre'}};
+const COLR = ['#f48fb1', '#81c784', '#64b5f6'], COL_CONS = '#b39ddb', COL_A1 = '#ffb74d', COL_A2 = '#ff8a65';
+const V_E = 0.18;                           // variation relative de e par seconde (animation)
+const S = {p:'K', running:false, dir:1};
+
+// Image par une lentille mince : objet à la distance s (s < 0 : objet virtuel), renvoie s′ (Infinity si s = f)
+const conj = (s, f) => Math.abs(s - f) < 1e-9 * Math.abs(f) ? Infinity : s * f / (s - f);
+
+function calculer() {
+  const {f1, f2, e, inf} = S;
+  // Image intermédiaire A₁B₁ (abscisse x1, hauteur h1)
+  if (inf) { S.x1 = f1; S.h1 = -f1 * S.a; }
+  else { const sp = conj(S.s, f1); S.x1 = sp; S.h1 = isFinite(sp) ? -sp / S.s * S.h : NaN; }
+  // Pour L₂ : A₁B₁ est un objet à la distance s2 = e − x1 (réel si s2 > 0)
+  S.s2 = e - S.x1; S.sp2 = isFinite(S.s2) ? conj(S.s2, f2) : f2;
+  S.infFin = !isFinite(S.sp2) || Math.abs(S.sp2) > 1e5;
+  S.x2 = e + S.sp2; S.h2 = S.infFin ? NaN : -S.sp2 / S.s2 * S.h1;
+  // Grossissement angulaire : angle sous lequel on voit l'image depuis l'oculaire / angle à l'œil nu
+  S.alphaRef = inf ? S.a : S.h / D_VISION;
+  S.alphaP = isFinite(S.h1) && Math.abs(S.s2) > 1e-9 ? S.h1 / S.s2 : NaN;
+  S.G = S.alphaP / S.alphaRef;
+  // Cercle oculaire : image de L₁ par L₂
+  const spP = conj(e, f2); S.xPup = spP > 0 && isFinite(spP) ? e + spP : NaN;
+  // Fenêtre du schéma
+  const L = Math.max(e, Math.abs(f1), 1);
+  S.xmin = inf ? -0.32 * Math.max(e, f1) : -1.12 * S.s - 0.03 * L;
+  S.xmax = e + Math.max(1.3 * Math.abs(f2), 0.3 * Math.max(e, f1));
+  if (isFinite(S.xPup)) S.xmax = Math.max(S.xmax, S.xPup + 0.12 * L);
+  if (!S.infFin && S.x2 > e && S.x2 < e + 1.5 * L) S.xmax = Math.max(S.xmax, S.x2 + 0.06 * L);
+  S.aFais = 0.12 * f1;                                     // demi-largeur du faisceau incident (objet à l'infini)
+  S.ymax = inf ? 1.3 * Math.max(S.aFais + Math.abs(S.h1), 1.5 * Math.abs(S.h1)) : 1.25 * Math.max(2 * S.h, Math.abs(S.h1) || 0);
+  construireRayons();
+}
+
+// Segments de rayons en coordonnées physiques : {pts, col, tirets, fin}
+function construireRayons() {
+  const {f1, f2, e} = S, segs = [], xa = S.xmin, xb = S.xmax;
+  const suite = (y2, u2, col, fin) => {   // après L₂ : rayon émergent, et prolongement virtuel vers l'image finale
+    segs.push({pts:[[e, y2], [xb, y2 + u2 * (xb - e)]], col, fin});
+    if (!S.infFin && S.sp2 < 0) { const xv = Math.max(S.x2, xa - 0.5 * (xb - xa)); segs.push({pts:[[e, y2], [xv, y2 + u2 * (xv - e)]], col, tirets:true, fin}); }
+  };
+  // Rayons issus de l'objet : y0 hauteur sur L₁, u0 pente avant L₁
+  const depart = [];
+  if (S.inf) for (const [k, y] of [[0, S.aFais], [1, 0], [2, -S.aFais]]) depart.push([k, y, -S.a]);
+  else {
+    const {s, h} = S;
+    depart.push([0, h, 0], [1, 0, -h / s]);
+    if (Math.abs(s - f1) > 1e-6 * f1) { const u = -h / (s - f1); depart.push([2, h + s * u, u]); }
+  }
+  for (const [k, y0, u0] of depart) {
+    const col = COLR[k], u1 = u0 - y0 / f1, y2 = y0 + e * u1, u2 = u1 - y2 / f2;
+    const x0 = S.inf ? xa : -S.s;
+    segs.push({pts:[[x0, y0 + u0 * x0], [0, y0], [e, y2]], col, w:2});
+    if (S.x1 > e && isFinite(S.x1)) segs.push({pts:[[e, y2], [S.x1, S.h1]], col, tirets:true});   // A₁B₁ objet virtuel pour L₂
+    if (S.x1 < 0 && isFinite(S.x1)) segs.push({pts:[[0, y0], [S.x1, S.h1]], col, tirets:true});   // A₁B₁ image virtuelle de L₁
+    suite(y2, u2, col, false);
+  }
+  // Rayons de construction de L₂, issus de (ou dirigés vers) B₁
+  S.cons = [];
+  if ($('cCons').checked && isFinite(S.x1) && isFinite(S.h1)) {
+    const d = e - S.x1, arr = [[S.h1, 0]];
+    if (Math.abs(d) > 1e-6) arr.push([0, -S.h1 / d]);
+    const xF = e - f2; if (Math.abs(xF - S.x1) > 1e-6) { const u = -S.h1 / (xF - S.x1); arr.push([S.h1 + d * u, u]); }
+    for (const [y2, u] of arr) {
+      S.cons.push({pts:[[S.x1, S.h1], [e, y2]], col:COL_CONS, tirets:true, w:1.2});
+      const u2 = u - y2 / f2;
+      S.cons.push({pts:[[e, y2], [xb, y2 + u2 * (xb - e)]], col:COL_CONS, w:1.2, a:0.75});
+      if (!S.infFin && S.sp2 < 0) { const xv = Math.max(S.x2, xa - 0.5 * (xb - xa)); S.cons.push({pts:[[e, y2], [xv, y2 + u2 * (xv - e)]], col:COL_CONS, tirets:true, w:1.2}); }
+    }
+  }
+  S.segs = segs;
+}
+
+// Échelles : x commun, y éventuellement dilatée ou comprimée pour rester lisible
+function echelles(W, H, mt, mb) {
+  const sx = (W - 24) / (S.xmax - S.xmin), demiH = (H - mt - mb) / 2;
+  let sy = sx;
+  if (S.ymax * sx > demiH) sy = demiH / S.ymax; else if (S.ymax * sx < 0.45 * demiH) sy = 0.75 * demiH / S.ymax;
+  return {sx, sy, k:sy / sx};
+}
+
+// =====================================================================================
+// [À ADAPTER] Scène 3D : les deux lentilles, objet, images, rayons
+// =====================================================================================
+const V = scene3D($('v3d'), {cam:[-2.5, 3.2, 10.5], target:[0, 0, 0]});
+const G = new THREE.Group(); V.scene.add(G);
+const matL = new THREE.MeshStandardMaterial({color:0x64b5f6, transparent:true, opacity:0.32, roughness:0.15, side:THREE.DoubleSide, depthWrite:false});
+const L1m = new THREE.Mesh(new THREE.BufferGeometry(), matL), L2m = new THREE.Mesh(new THREE.BufferGeometry(), matL);
+L1m.renderOrder = L2m.renderOrder = 2; G.add(L1m); G.add(L2m);
+const grpR = new THREE.Group(); G.add(grpR);
+const axe3D = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({color:0x9aa3ad, dashSize:0.3, gapSize:0.2, transparent:true, opacity:0.6}));
+G.add(axe3D);
+const oeil = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), new THREE.MeshStandardMaterial({color:0xe8eaed, roughness:0.4}));
+G.add(oeil);
+function fleche3D(color) {
+  const mat = new THREE.MeshStandardMaterial({color, transparent:true, roughness:0.5}), grp = new THREE.Group();
+  const tige = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 10), mat), pointe = new THREE.Mesh(new THREE.ConeGeometry(1, 1, 14), mat);
+  grp.add(tige); grp.add(pointe); G.add(grp);
+  return {set(x, h, opa, vis, ep, ky) {   // ky : dilatation verticale du groupe (les flèches gardent leur forme)
+    grp.visible = vis && isFinite(h) && isFinite(x); if (!grp.visible) return;
+    const hp = Math.min(0.3 * Math.abs(h) * ky, 2.4 * ep) / ky, sg = Math.sign(h) || 1;
+    grp.position.set(x, 0, 0);
+    tige.scale.set(ep, Math.abs(h) - hp, ep / ky * ky); tige.position.y = sg * (Math.abs(h) - hp) / 2;
+    pointe.scale.set(2.4 * ep, hp, 2.4 * ep); pointe.position.y = sg * (Math.abs(h) - hp / 2); pointe.rotation.z = sg < 0 ? Math.PI : 0;
+    mat.opacity = opa;
+  }};
+}
+const obj3D = fleche3D(0xffd54f), a13D = fleche3D(0xffb74d), a23D = fleche3D(0xff8a65);
+
+function geoLentille(f, A, ep) {
+  const conv = f > 0, t0 = conv ? 2.2 * ep : 0.5 * ep, te = conv ? 0.4 * ep : 2.4 * ep, pts = [];
+  for (let k = 0; k <= 20; k++) { const r = A * k / 20; pts.push(new THREE.Vector2(r, (t0 + (te - t0) * (r / A) ** 2) / 2)); }
+  for (let k = 20; k >= 0; k--) { const r = A * k / 20; pts.push(new THREE.Vector2(r, -(t0 + (te - t0) * (r / A) ** 2) / 2)); }
+  return new THREE.LatheGeometry(pts, 56).rotateZ(-Math.PI / 2);
+}
+
+function majScene3D() {
+  const Lx = S.xmax - S.xmin, sc = 11 / Lx, ky = Math.min(4, Math.max(1, 0.28 * Lx / S.ymax));
+  G.scale.set(sc, sc * ky, sc * ky); G.position.x = -sc * (S.xmin + S.xmax) / 2;
+  const A = 0.85 * S.ymax, ep = 0.012 * Lx;
+  // Les lentilles sont dessinées dans le repère dilaté : on compense l'échelle en x pour garder leur épaisseur
+  L1m.geometry.dispose(); L1m.geometry = geoLentille(S.f1, A, ep); L1m.position.x = 0;
+  L2m.geometry.dispose(); L2m.geometry = geoLentille(S.f2, A, ep); L2m.position.x = S.e;
+  L1m.scale.set(1, 1, 1); L2m.scale.set(1, 1, 1);
+  axe3D.geometry.dispose(); axe3D.geometry = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(S.xmin, 0, 0), new THREE.Vector3(S.xmax, 0, 0)]); axe3D.computeLineDistances();
+  for (const c of [...grpR.children]) { c.geometry.dispose(); c.material.dispose(); grpR.remove(c); }
+  for (const sg of [...S.segs, ...S.cons]) {
+    const geo = new THREE.BufferGeometry().setFromPoints(sg.pts.map(([x, y]) => new THREE.Vector3(x, Math.max(-3 * S.ymax, Math.min(3 * S.ymax, y)), 0)));
+    const mat = sg.tirets ? new THREE.LineDashedMaterial({color:sg.col, dashSize:0.015 * Lx, gapSize:0.012 * Lx, transparent:true, opacity:0.8}) : new THREE.LineBasicMaterial({color:sg.col, transparent:true, opacity:sg.a || 1});
+    const l = new THREE.Line(geo, mat); if (sg.tirets) l.computeLineDistances(); grpR.add(l);
+  }
+  const ep2 = 0.006 * Lx, visY = h => Math.abs(h) < 2.5 * S.ymax;
+  obj3D.set(S.inf ? S.xmin + 0.02 * Lx : -S.s, S.inf ? S.ymax * 0.5 : S.h, 1, true, ep2, ky);
+  a13D.set(S.x1, S.h1, S.x1 > 0 && S.x1 < S.e ? 0.95 : 0.4, isFinite(S.x1) && S.x1 > S.xmin && S.x1 < S.xmax && visY(S.h1), ep2, ky);
+  a23D.set(S.x2, S.h2, S.sp2 > 0 ? 0.95 : 0.4, !S.infFin && S.x2 > S.xmin && S.x2 < S.xmax && visY(S.h2), ep2, ky);
+  oeil.visible = isFinite(S.xPup) && S.xPup < S.xmax; oeil.position.set(S.xPup + 0.015 * Lx, 0, 0); oeil.scale.set(0.012 * Lx, 0.012 * Lx / ky, 0.012 * Lx / ky);
+}
+
+// =====================================================================================
+// [À ADAPTER] Contrôles
+// =====================================================================================
+const fmtCm = y => `${fr(y, y < 10 ? 2 : 1)} cm`;
+const pF1 = slider('sF1', 'vF1', [1, 80], {log:true, init:40, format:fmtCm, onChange:libre});
+const pF2 = slider('sF2', 'vF2', [1, 40], {log:true, init:10, format:fmtCm, onChange:libre});
+const pE = slider('sE', 'vE', [1, 130], {init:50, format:fmtCm, onChange:() => { $('cAfo').checked = false; libre(); }});
+const pA = slider('sA', 'vA', [-5, 5], {init:2, format:y => `${fr(y, 2)}°`, onChange:updateParametres});
+const pS = slider('sS', 'vS', [0.5, 200], {log:true, init:120, format:fmtCm, onChange:() => { $('cAfo').checked = false; libre(); }});
+const pH = slider('sH', 'vH', [0.05, 10], {log:true, init:5, format:fmtCm, onChange:updateParametres});
+function libre() { updateParametres(); }
+for (const b of document.querySelectorAll('#segInst button')) b.addEventListener('click', () => chargerPreset(b.dataset.p));
+for (const id of ['cDiv', 'cInf', 'cAfo', 'cCons']) $(id).addEventListener('change', updateParametres);
+
+function chargerPreset(p) {
+  S.p = p; const P = PRESETS[p];
+  if (P.f1) { pF1.set(P.f1); pF2.set(P.f2); $('cDiv').checked = P.div; $('cInf').checked = P.inf; pA.set(P.a); pS.set(P.s); pH.set(P.h); pE.set(P.e); $('cAfo').checked = P.afo; }
+  updateParametres();
+}
+
+const cm = (x, d = 2) => `${fr(x, d)} cm`;
+function updateParametres() {
+  S.f1 = pF1.value; S.f2 = ($('cDiv').checked ? -1 : 1) * pF2.value; S.inf = $('cInf').checked; S.a = pA.value * DEG; S.h = pH.value;
+  // Réglage à l'infini : objet à l'infini → e = f₁ + f₂ ; objet proche → A₁B₁ dans le plan focal objet de L₂
+  if ($('cAfo').checked) {
+    if (S.inf) pE.set(Math.max(1, S.f1 + S.f2));
+    else { const x1 = pE.value - S.f2; if (x1 > S.f1 * 1.001) pS.set(x1 * S.f1 / (x1 - S.f1)); }
+  }
+  S.e = pE.value; S.s = pS.value;
+  for (const b of document.querySelectorAll('#segInst button')) b.classList.toggle('on', b.dataset.p === S.p);
+  $('rowA').classList.toggle('off', !S.inf); $('sA').disabled = !S.inf;
+  for (const r of ['rowS', 'rowH']) $(r).classList.toggle('off', S.inf);
+  $('sS').disabled = $('sH').disabled = S.inf;
+  calculer();
+  // Grandeurs calculées
+  $('l1').textContent = `Objectif f₁ = ${cm(S.f1)} ; oculaire f₂ = ${cm(S.f2)} ; e = ${cm(S.e)}` + (Math.abs(S.e - S.f1 - S.f2) < 1e-6 * S.e ? ' = f₁ + f₂ (afocal)' : '');
+  $('l2').textContent = S.inf ? `Image intermédiaire A₁B₁ dans le plan focal de L₁ (x = ${cm(S.f1)}), A₁B₁ = f₁·α = ${cm(Math.abs(S.h1), 3)}`
+    : !isFinite(S.x1) ? 'Objet dans le plan focal de L₁ : A₁B₁ à l\'infini'
+    : `Image intermédiaire : s₁′ = ${cm(S.x1)}, γ₁ = ${fr(-S.x1 / S.s, 2)} (${S.x1 > 0 ? 'réelle' : 'virtuelle'})`;
+  $('l3').innerHTML = !isFinite(S.s2) ? '' : `Pour L₂, A₁B₁ est un objet <b>${S.s2 > 0 ? 'réel' : 'virtuel'}</b> : s₂ = e − s₁′ = ${cm(S.s2)}`;
+  $('l4').innerHTML = S.infFin ? '<span class="ok">Image finale à l\'infini : rayons émergents parallèles, l\'œil n\'accommode pas</span>'
+    : `Image finale : s₂′ = ${cm(S.sp2)} (${S.sp2 > 0 ? 'réelle, après L₂' : 'virtuelle, avant L₂'})` + (S.inf ? '' : `, γ = γ₁γ₂ = ${fr(S.h2 / S.h, 2)}`);
+  $('l5').textContent = S.inf ? `Grossissement G = α′/α = ${fr(S.G, 2)}` + (Math.abs(S.e - S.f1 - S.f2) < 1e-6 * S.e ? ` = −f₁/f₂` : '')
+    : `Grossissement commercial G = α′/(h/25 cm) = ${fr(S.G, 1)}` + (S.infFin ? ` ; objectif γ₁ = ${fr(-S.x1 / S.s, 1)}, oculaire 25 cm/f₂ = ${fr(D_VISION / S.f2, 1)}` : '');
+  $('l6').textContent = isFinite(S.xPup) ? `Cercle oculaire (image de L₁ par L₂) à ${cm(S.xPup - S.e)} après l'oculaire : c'est là qu'on place l'œil` : 'Pas de cercle oculaire réel (image de L₁ par L₂ virtuelle)';
+  majScene3D();
+  initPlot();
+}
+function initPlot() {
+  $('titreR').innerHTML = `<b>${PRESETS[S.p].nom}</b> &nbsp;(schéma)`;
+  $('titre').innerHTML = `<b>Vue en perspective</b>`;
+  $('titreO').innerHTML = `<b>Ce que voit l'œil</b>`;
+  drawState();
+}
+
+// =====================================================================================
+// [À ADAPTER] Dessin d'un instant
+// =====================================================================================
+function drawState() {
+  $('temps').textContent = `G = ${isFinite(S.G) ? fr(S.G, S.inf ? 2 : 1) : '∞'}`;
+  drawGraphes();
+}
+function drawGraphes() { drawSchema(); drawOeil(); drawChaine(); }
+
+function drawSchema() {
+  const [g, W, H] = fitCanvas($('cR'));
+  g.clearRect(0, 0, W, H);
+  const mt = 26, mb = 22, {sx, sy, k} = echelles(W, H, mt, mb), cy = mt + (H - mt - mb) / 2;
+  const X = x => 12 + (x - S.xmin) * sx, Y = y => cy - y * sy;
+  g.save(); g.beginPath(); g.rect(0, mt - 2, W, H - mt + 2); g.clip();
+  g.setLineDash([6, 5]); g.strokeStyle = 'rgba(154,163,173,0.55)'; g.lineWidth = 1; g.beginPath(); g.moveTo(0, cy); g.lineTo(W, cy); g.stroke(); g.setLineDash([]);
+  // Lentilles et foyers
+  const A = 0.85 * S.ymax;
+  const lentille = (x, f, nom) => {
+    g.strokeStyle = g.fillStyle = COL.bleu; g.lineWidth = 2.5; g.beginPath(); g.moveTo(X(x), Y(-A)); g.lineTo(X(x), Y(A)); g.stroke();
+    const a = 9; for (const syy of [1, -1]) { const yE = Y(syy * A), d = (f > 0 ? -syy : syy) * a; g.beginPath(); g.moveTo(X(x), yE + d); g.lineTo(X(x) - 0.8 * a, yE); g.lineTo(X(x) + 0.8 * a, yE); g.closePath(); g.fill(); }
+    g.font = '600 13px "Source Sans 3", sans-serif'; g.textAlign = 'center'; g.fillText(nom, X(x), Y(A) - 14);
+  };
+  lentille(0, S.f1, 'L₁'); lentille(S.e, S.f2, 'L₂');
+  g.font = '12px "Source Sans 3", sans-serif'; g.textAlign = 'center';
+  const foyer = (x, nom, col) => { if (x < S.xmin || x > S.xmax) return; g.fillStyle = col; g.beginPath(); g.arc(X(x), cy, 3.2, 0, 2 * Math.PI); g.fill(); g.fillText(nom, X(x), cy + 15); };
+  const conf = Math.abs(S.f1 - (S.e - S.f2)) < 1e-6 * S.e;
+  foyer(-S.f1, 'F₁', COL.jaune); foyer(S.f1, conf ? 'F₁′ = F₂' : 'F₁′', COL.jaune); if (!conf) foyer(S.e - S.f2, 'F₂', '#cfd8dc'); foyer(S.e + S.f2, 'F₂′', '#cfd8dc');
+  // Rayons (construction de L₂ d'abord, en dessous)
+  const trace = sg => {
+    g.globalAlpha = sg.a || 1; g.strokeStyle = sg.col; g.lineWidth = sg.w || (sg.tirets ? 1.3 : 2); g.setLineDash(sg.tirets ? [5, 4] : []);
+    g.beginPath(); sg.pts.forEach(([x, y], i) => i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y))); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
+  };
+  S.cons.forEach(trace); S.segs.forEach(trace);
+  // Objet, image intermédiaire, image finale
+  const flecheV = (x, h, col, tirets, nom) => {
+    if (!isFinite(x) || !isFinite(h) || x < S.xmin || x > S.xmax || Math.abs(h) * sy > H) return;
+    const p0 = cy, p1 = Y(h);
+    g.strokeStyle = g.fillStyle = col; g.lineWidth = 3; g.setLineDash(tirets ? [5, 4] : []); g.beginPath(); g.moveTo(X(x), p0); g.lineTo(X(x), p1); g.stroke(); g.setLineDash([]);
+    const sgn = p1 < p0 ? 1 : -1; g.beginPath(); g.moveTo(X(x), p1); g.lineTo(X(x) - 6, p1 + sgn * 10); g.lineTo(X(x) + 6, p1 + sgn * 10); g.closePath(); g.fill();
+    g.font = '600 13px "Source Sans 3", sans-serif'; g.textAlign = 'left'; g.fillText(nom, X(x) + 7, p1 + (sgn > 0 ? 4 : 10));
+  };
+  if (!S.inf) flecheV(-S.s, S.h, COL.jaune, false, 'AB');
+  else { g.fillStyle = COL.jaune; g.font = '13px "Source Sans 3", sans-serif'; g.textAlign = 'left'; g.fillText(`objet à l'infini (α = ${fr(S.a / DEG, 1)}°)`, X(S.xmin) + 4, mt + 14); }
+  flecheV(S.x1, S.h1, COL_A1, !(S.x1 > 0 && S.x1 < S.e), 'A₁B₁');
+  if (!S.infFin) flecheV(S.x2, S.h2, COL_A2, S.sp2 < 0, 'A′B′');
+  // Œil au cercle oculaire
+  if (isFinite(S.xPup) && S.xPup < S.xmax) {
+    const xo = X(S.xPup) + 10; g.strokeStyle = '#e8eaed'; g.lineWidth = 1.5;
+    g.beginPath(); g.arc(xo, cy, 9, Math.PI * 0.62, Math.PI * 1.38, true); g.stroke(); g.beginPath(); g.arc(xo - 3, cy, 3, 0, 2 * Math.PI); g.fillStyle = '#e8eaed'; g.fill();
+    g.font = '12px "Source Sans 3", sans-serif'; g.textAlign = 'center'; g.fillText('œil', xo, cy + 24);
+  }
+  g.restore();
+  g.font = '13px "Source Sans 3", sans-serif'; g.fillStyle = COL.mute; g.textAlign = 'left';
+  g.fillText(Math.abs(k - 1) > 0.05 ? `Échelle verticale ×${fr(k, k < 10 ? 1 : 0)} par rapport à l'horizontale` : 'Échelles égales', 8, H - 6);
+}
+
+// Ce que voit l'œil : même objet, à l'œil nu et à travers l'instrument (tailles angulaires)
+function drawOeil() {
+  const [g, W, H] = fitCanvas($('cO'));
+  g.clearRect(0, 0, W, H);
+  const R = Math.max(20, Math.min(W / 4 - 14, (H - 80) / 2)), cy = 34 + R + 6;
+  const a0 = S.alphaRef, a1 = isFinite(S.alphaP) ? S.alphaP : 0, kk = 0.8 * R / Math.max(Math.abs(a0), Math.abs(a1), 1e-9);
+  for (const [cx, a, titre, col] of [[W / 4, a0, S.inf ? 'À l\'œil nu' : 'À l\'œil nu (à 25 cm)', COL.jaune], [3 * W / 4, a1, 'Avec l\'instrument', COL_A2]]) {
+    g.fillStyle = '#0f1114'; g.strokeStyle = '#3a414b'; g.lineWidth = 2; g.beginPath(); g.arc(cx, cy, R, 0, 2 * Math.PI); g.fill(); g.stroke();
+    const L = Math.max(Math.abs(a * kk), 3), sgn = a >= 0 ? 1 : -1, y0 = cy + sgn * L / 2, y1 = cy - sgn * L / 2;
+    g.strokeStyle = g.fillStyle = col; g.lineWidth = Math.max(2, Math.min(5, L / 12));
+    g.beginPath(); g.moveTo(cx, y0); g.lineTo(cx, y1); g.stroke();
+    const t = Math.min(10, L / 3); g.beginPath(); g.moveTo(cx, y1); g.lineTo(cx - t * 0.7, y1 + sgn * t); g.lineTo(cx + t * 0.7, y1 + sgn * t); g.closePath(); g.fill();
+    g.font = '600 13px "Source Sans 3", sans-serif'; g.textAlign = 'center'; g.fillStyle = COL.ink; g.fillText(titre, cx, cy + R + 20);
+    g.font = '12px "Source Sans 3", sans-serif'; g.fillStyle = COL.mute;
+    g.fillText(`${fr(Math.abs(a) / DEG, Math.abs(a) / DEG < 1 ? 3 : 2)}°`, cx, cy + R + 36);
+  }
+  g.font = '13px "Source Sans 3", sans-serif'; g.fillStyle = COL.ink; g.textAlign = 'center';
+  const txt = !isFinite(S.G) ? '' : `G = ${fr(S.G, S.inf ? 2 : 1)} : image ${Math.abs(S.G) >= 1 ? 'agrandie' : 'réduite'} et ${S.G < 0 ? 'renversée' : 'droite'}`;
+  g.fillText(txt, W / 2, H - 8);
+}
+
+// Bandeau : chaîne des images
+function drawChaine() {
+  const [g, W, H] = fitCanvas($('cG2'));
+  g.clearRect(0, 0, W, H); g.font = '600 13px "Source Sans 3", sans-serif';
+  const boites = [
+    ['Objet AB', S.inf ? 'à l\'infini' : `s = ${cm(S.s, 1)}`, COL.jaune],
+    ['L₁', `f₁ = ${cm(S.f1, 1)}`, COL.bleu],
+    ['A₁B₁', isFinite(S.x1) ? `${S.x1 > 0 && S.x1 < S.e ? 'réelle' : S.x1 >= S.e ? 'objet virtuel' : 'virtuelle'}` : 'à l\'infini', COL_A1],
+    ['L₂', `f₂ = ${cm(S.f2, 1)}`, COL.bleu],
+    ['A′B′', S.infFin ? 'à l\'infini' : S.sp2 > 0 ? 'réelle' : 'virtuelle', COL_A2]];
+  const n = boites.length, gap = W < 600 ? 12 : 26, bw = Math.min(170, (W - 20 - gap * (n - 1)) / n), x0 = (W - (n * bw + (n - 1) * gap)) / 2, y = 22, bh = 48;
+  boites.forEach(([t, st, c], i) => {
+    const x = x0 + i * (bw + gap);
+    g.fillStyle = c; g.globalAlpha = 0.14; g.beginPath(); g.roundRect ? g.roundRect(x, y, bw, bh, 8) : g.rect(x, y, bw, bh); g.fill(); g.globalAlpha = 1;
+    g.strokeStyle = c; g.lineWidth = 1.5; g.stroke();
+    g.fillStyle = c; g.textAlign = 'center'; g.font = `600 ${W < 600 ? 12 : 14}px "Source Sans 3", sans-serif`; g.fillText(t, x + bw / 2, y + 20);
+    g.fillStyle = COL.ink; g.font = `${W < 600 ? 10 : 12}px "Source Sans 3", sans-serif`; g.fillText(W < 600 ? st.replace(' cm', '') : st, x + bw / 2, y + 38);
+    if (i < n - 1) { const xa = x + bw + 4, xb = x + bw + gap - 4, ym = y + bh / 2; g.strokeStyle = COL.mute; g.lineWidth = 1.5; g.beginPath(); g.moveTo(xa, ym); g.lineTo(xb, ym); g.lineTo(xb - 5, ym - 4); g.moveTo(xb, ym); g.lineTo(xb - 5, ym + 4); g.stroke(); }
+  });
+  g.font = '12px "Source Sans 3", sans-serif'; g.fillStyle = COL.mute; g.textAlign = 'center';
+  if (H > 90) g.fillText('L\'image donnée par L₁ sert d\'objet à L₂', W / 2, y + bh + 20);
+}
+
+// =====================================================================================
+// [COMMUN] Boutons, redimensionnement et boucle d'animation
+// =====================================================================================
+const bStart = $('bStart');
+bStart.addEventListener('click', () => { if (!S.running) { S.e0 = pE.value; S.ph = 0; } S.running = true; bStart.classList.add('on'); });
+$('bStop').addEventListener('click', () => { S.running = false; bStart.classList.remove('on'); });
+$('bInit').addEventListener('click', () => { S.running = false; bStart.classList.remove('on'); chargerPreset(S.p === 'L' ? 'K' : S.p); });
+$('bCam').addEventListener('click', V.reset);
+
+const ro = new ResizeObserver(() => { V.resize(); drawGraphes(); });
+for (const id of ['vR', 'v3d', 'vO', 'vG2']) ro.observe($(id));
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (S.running) {   // e oscille de ±30 % autour de sa valeur de départ (mise au point)
+    $('cAfo').checked = false; S.ph += 2 * Math.PI * V_E * dt;
+    pE.set(Math.max(1, Math.min(130, S.e0 * (1 + 0.3 * Math.sin(S.ph))))); updateParametres();
+  }
+  V.render(); 
+  requestAnimationFrame(loop);
+}
+chargerPreset('K');
+V.resize();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
