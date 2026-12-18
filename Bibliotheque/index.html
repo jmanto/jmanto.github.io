@@ -47,6 +47,7 @@ td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .t{font-family:var(--serif);font-weight:500;font-size:16px}
 .sub{color:var(--muted);font-size:13px;margin-top:2px;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
 .unread{display:inline-block;font-size:11px;font-weight:600;color:var(--accent);border:1px solid var(--accent);border-radius:99px;padding:0 6px;margin-left:6px;vertical-align:2px;font-family:var(--sans)}
+.tag.type{background:var(--accent-soft);border-color:var(--accent);color:var(--accent);font-weight:600}
 .tag{display:inline-block;font-size:12px;background:var(--bg);border:1px solid var(--line);border-radius:99px;padding:1px 8px;margin:0 4px 3px 0;white-space:nowrap}
 .detail td{background:var(--paper);padding:0}
 .detail .box{padding:14px 18px 18px;display:grid;grid-template-columns:minmax(220px,300px) 1fr;gap:16px 28px}
@@ -102,6 +103,9 @@ dialog h2{font-family:var(--serif);margin:0 0 14px;font-size:22px}
   <input id="q" type="search" placeholder="Rechercher un titre, une nouvelle, un auteur, un éditeur…" autocomplete="off">
   <select id="fDomaine"><option value="">Tous les domaines</option></select>
   <select id="fLangue"><option value="">Toutes les langues</option></select>
+  <select id="fType"><option value="">Tous les types</option></select>
+  <select id="fPeriode"><option value="">Toutes les périodes</option></select>
+  <select id="fLieu"><option value="">Tous les lieux</option></select>
   <select id="fFormat"><option value="">Tous les formats</option></select>
   <select id="fLu"><option value="">Lus et non lus</option><option value="1">Lus</option><option value="0">Non lus</option></select>
   <button id="btnReset" class="ghost">Réinitialiser</button>
@@ -114,7 +118,7 @@ dialog h2{font-family:var(--serif);margin:0 0 14px;font-size:22px}
       <th data-k="auteurs">Auteur(s) <span class="arr"></span></th>
       <th data-k="annee" class="num">Année <span class="arr"></span></th>
       <th data-k="pages" class="num hide-m">Pages <span class="arr"></span></th>
-      <th data-k="domaine" class="hide-m">Domaine <span class="arr"></span></th>
+      <th data-k="domaine" class="hide-m">Domaine / thèmes <span class="arr"></span></th>
       <th data-k="langue" class="hide-m">Langue <span class="arr"></span></th>
       <th data-k="format" class="hide-m">Format <span class="arr"></span></th>
       <th data-k="ajout" class="hide-m">Ajouté <span class="arr"></span></th>
@@ -134,6 +138,10 @@ dialog h2{font-family:var(--serif);margin:0 0 14px;font-size:22px}
     <label>Année de publication <input name="annee" type="number" step="1"></label>
     <label>Pages <input name="pages" type="number" min="0" step="1"></label>
     <label>Domaine <input name="domaine" list="dlDomaine"></label>
+    <label>Type (hors fiction) <input name="type" list="dlType" placeholder="Biographie, Histoire, Science…"></label>
+    <label>Thèmes (séparés par des virgules) <input name="theme" placeholder="Écrivain, Seconde Guerre mondiale…"></label>
+    <label>Période (séparées par des virgules) <input name="periode" placeholder="Antiquité, XIXe siècle…"></label>
+    <label>Lieu (séparés par des virgules) <input name="lieu" placeholder="France, Japon…"></label>
     <label>Langue <input name="langue" list="dlLangue"></label>
     <label>Maison d'édition <input name="editeur" list="dlEditeur"></label>
     <label>Format <input name="format" list="dlFormat"></label>
@@ -166,7 +174,7 @@ dialog h2{font-family:var(--serif);margin:0 0 14px;font-size:22px}
   </div>
 </form></dialog>
 
-<datalist id="dlAuteurs"></datalist><datalist id="dlDomaine"></datalist><datalist id="dlLangue"></datalist>
+<datalist id="dlAuteurs"></datalist><datalist id="dlType"></datalist><datalist id="dlDomaine"></datalist><datalist id="dlLangue"></datalist>
 <datalist id="dlEditeur"></datalist><datalist id="dlFormat"></datalist><datalist id="dlAchat"></datalist>
 <div id="toast"></div>
 
@@ -176,6 +184,23 @@ const DATA_URL = 'livres.json';
 const LS_PENDING = 'biblio.pending', LS_CFG = 'biblio.github';
 let books = [], view = [], shown = 200, openId = null;
 let sortKey = 'ajout', sortDir = -1;
+const FILTERS=['#fDomaine','#fType','#fPeriode','#fLieu','#fLangue','#fFormat','#fLu'];
+const PERIODES=['Préhistoire','Antiquité','Moyen Âge','XIIe siècle','XIIIe siècle','XIVe siècle','XVe siècle','Renaissance','XVIe siècle','XVIIe siècle','XVIIIe siècle','XIXe siècle','XXe siècle','XXIe siècle','Toutes époques'];
+// regroupement des lieux par continent (pour le filtre)
+const CONTINENTS={
+  'Europe':['France','Suisse','Royaume-Uni','Allemagne','Italie','Rome antique','Grèce','Belgique','Espagne','Portugal','Autriche','Irlande','Pologne','Pays-Bas','Russie','Ukraine','Scandinavie','Suède','Norvège','Balkans','Serbie','Hongrie','Tchéquie','Vatican','Alpes',"Europe de l'Est",'Arménie','Méditerranée'],
+  'Asie':['Chine','Japon','Inde','Tibet','Himalaya','Corée','Vietnam','Indonésie','Mongolie','Pakistan','Afghanistan','Birmanie','Asie centrale','Iran','Turquie'],
+  'Moyen-Orient':['Proche-Orient','Israël','Palestine','Syrie','Liban','Égypte','Babylone','Perse','Iran','Turquie'],
+  'Afrique':['Afrique du Nord','Afrique du Sud','Algérie','Tunisie','Libye','Égypte','Congo'],
+  'Amériques':['États-Unis','Canada','Mexique','Cuba','Jamaïque','Amérique du Nord','Amérique centrale','Amérique du Sud','Chili','Guyane','Martinique','Groenland'],
+  'Océanie':['Australie','Nouvelle-Zélande','Pacifique'],
+};
+const arr = v => Array.isArray(v) ? v : (v ? String(v).split(/\s*,\s*/).filter(Boolean) : []);
+function inLieu(b, f){
+  const l=arr(b.lieu); if(!f) return true;
+  if(f.startsWith('@')){ const c=f.slice(1); return l.includes(c) || l.some(x=>(CONTINENTS[c]||[]).includes(x)); }
+  return l.includes(f);
+}
 let dirty = false;
 const $ = s => document.querySelector(s);
 
@@ -213,7 +238,7 @@ function highlight(text, terms){
 }
 function index(b){
   b._t=natTitle(b.titre); b._a=natAuthor(b.auteurs);
-  b._s=norm([b.titre,b._t,b.details,b.auteurs,b._a,b.editeur,b.domaine,b.annee].join(' | '));
+  b._s=norm([b.titre,b._t,b.details,b.auteurs,b._a,b.editeur,b.domaine,b.annee,b.type,...arr(b.theme),...arr(b.periode),...arr(b.lieu)].join(' | '));
 }
 
 /* ---------- chargement ---------- */
@@ -255,6 +280,21 @@ function fillDatalist(id, values){
 function buildFilters(){
   fillSelect($('#fDomaine'), books.flatMap(b=>tags(b.domaine)), 'Tous les domaines');
   fillSelect($('#fLangue'), books.map(b=>b.langue), 'Toutes les langues');
+  fillSelect($('#fType'), books.map(b=>b.type), 'Tous les types');
+  // périodes : ordre chronologique
+  { const sel=$('#fPeriode'), cur=sel.value, cnt={};
+    books.forEach(b=>arr(b.periode).forEach(p=>cnt[p]=(cnt[p]||0)+1));
+    const keys=Object.keys(cnt).sort((a,b)=>{const i=PERIODES.indexOf(a),j=PERIODES.indexOf(b);return (i<0?99:i)-(j<0?99:j)||a.localeCompare(b,'fr');});
+    sel.innerHTML='<option value="">Toutes les périodes</option>'+keys.map(k=>`<option value="${esc(k)}">${esc(k)} (${cnt[k]})</option>`).join(''); sel.value=cur; }
+  // lieux : continents puis lieux précis
+  { const sel=$('#fLieu'), cur=sel.value, cnt={};
+    books.forEach(b=>arr(b.lieu).forEach(p=>cnt[p]=(cnt[p]||0)+1));
+    const cont=Object.keys(CONTINENTS).map(c=>[c,books.filter(b=>inLieu(b,'@'+c)).length]).filter(x=>x[1]);
+    const keys=Object.entries(cnt).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'fr'));
+    sel.innerHTML='<option value="">Tous les lieux</option><optgroup label="Continents">'+cont.map(([c,n])=>`<option value="@${esc(c)}">${esc(c)} (${n})</option>`).join('')+
+      '</optgroup><optgroup label="Lieux">'+keys.map(([k,n])=>`<option value="${esc(k)}">${esc(k)} (${n})</option>`).join('')+'</optgroup>';
+    sel.value=cur; }
+  fillDatalist('#dlType', books.map(b=>b.type));
   fillSelect($('#fFormat'), books.map(b=>b.format), 'Tous les formats');
   fillDatalist('#dlAuteurs', books.flatMap(b=>(b.auteurs||'').split(/\s*&\s*/)));
   fillDatalist('#dlDomaine', books.map(b=>b.domaine));
@@ -268,9 +308,9 @@ function buildFilters(){
 let terms=[];
 function apply(resetPage=true){
   terms=norm($('#q').value).split(/\s+/).filter(Boolean);
-  const fd=$('#fDomaine').value, fl=$('#fLangue').value, ff=$('#fFormat').value, fu=$('#fLu').value;
+  const fd=$('#fDomaine').value, fl=$('#fLangue').value, ff=$('#fFormat').value, fu=$('#fLu').value, ft=$('#fType').value, fp=$('#fPeriode').value, fg=$('#fLieu').value;
   view=books.filter(b=>
-    (!fd || tags(b.domaine).includes(fd)) && (!fl || b.langue===fl) && (!ff || b.format===ff) &&
+    (!fd || tags(b.domaine).includes(fd)) && (!ft || b.type===ft) && (!fp || arr(b.periode).includes(fp)) && inLieu(b,fg) && (!fl || b.langue===fl) && (!ff || b.format===ff) &&
     (fu==='' || (fu==='1')===!!b.lu) && terms.every(t=>b._s.includes(t)));
   const k=sortKey, d=sortDir;
   const key = b => k==='titre' ? b.titre : k==='auteurs' ? b.auteurs : b[k];
@@ -293,7 +333,7 @@ function render(){
       <td>${highlight(b._a,terms)}</td>
       <td class="num">${fmtYear(b.annee)}</td>
       <td class="num hide-m">${b.pages??''}</td>
-      <td class="hide-m">${tags(b.domaine).map(t=>`<span class="tag">${esc(t)}</span>`).join('')}</td>
+      <td class="hide-m">${b.type?`<span class="tag type">${esc(b.type)}</span>`:''}${arr(b.theme).map(t=>`<span class="tag">${esc(t)}</span>`).join('')}${!b.type?tags(b.domaine).map(t=>`<span class="tag">${esc(t)}</span>`).join(''):''}</td>
       <td class="hide-m">${esc(b.langue)}</td>
       <td class="hide-m">${esc(b.format)}</td>
       <td class="hide-m num">${fmtDate(b.ajout)}</td></tr>`);
@@ -320,6 +360,10 @@ function detailRow(b){
       <dt>Publication</dt><dd>${fmtYear(b.annee)}</dd>
       <dt>Pages</dt><dd>${b.pages??''}</dd>
       <dt>Domaine</dt><dd>${esc(b.domaine)}</dd>
+      ${b.type?`<dt>Type</dt><dd>${esc(b.type)}</dd>`:''}
+      ${arr(b.theme).length?`<dt>Thèmes</dt><dd>${esc(arr(b.theme).join(', '))}</dd>`:''}
+      ${arr(b.periode).length?`<dt>Période</dt><dd>${esc(arr(b.periode).join(', '))}</dd>`:''}
+      ${arr(b.lieu).length?`<dt>Lieu</dt><dd>${esc(arr(b.lieu).join(', '))}</dd>`:''}
       <dt>Langue</dt><dd>${esc(b.langue)}</dd>
       <dt>Éditeur</dt><dd>${esc(b.editeur)}</dd>
       <dt>Format</dt><dd>${esc(b.format)}</dd>
@@ -334,8 +378,8 @@ function detailRow(b){
 
 /* ---------- interactions ---------- */
 let qh; $('#q').addEventListener('input',()=>{clearTimeout(qh);qh=setTimeout(apply,120);});
-['#fDomaine','#fLangue','#fFormat','#fLu'].forEach(s=>$(s).addEventListener('change',()=>apply()));
-$('#btnReset').onclick=()=>{$('#q').value='';['#fDomaine','#fLangue','#fFormat','#fLu'].forEach(s=>$(s).value='');apply();};
+FILTERS.forEach(s=>$(s).addEventListener('change',()=>apply()));
+$('#btnReset').onclick=()=>{$('#q').value='';FILTERS.forEach(s=>$(s).value='');apply();};
 $('#btnMore').onclick=()=>{shown+=300;render();};
 document.querySelectorAll('th').forEach(th=>th.onclick=()=>{
   const k=th.dataset.k;
@@ -358,11 +402,12 @@ addEventListener('resize',setBarH); setBarH();
 /* ---------- formulaire ---------- */
 let editingId=null;
 const F=$('#fBook');
-const FIELDS=['titre','details','auteurs','annee','pages','domaine','langue','editeur','format','achat','ajout'];
+const FIELDS=['titre','details','auteurs','annee','pages','domaine','type','langue','editeur','format','achat','ajout'];
+const LISTS=['theme','periode','lieu'];
 function openForm(id){
   editingId=id??null;
   const b = id!=null ? books.find(x=>x.id===id) : {ajout:new Date().toISOString().slice(0,10), lu:false};
-  FIELDS.forEach(f=>F.elements[f].value=b[f]??'');
+  FIELDS.forEach(f=>F.elements[f].value=b[f]??''); LISTS.forEach(f=>F.elements[f].value=arr(b[f]).join(', '));
   F.elements.lu.checked=!!b.lu;
   $('#dlgTitle').textContent = id!=null?'Modifier le livre':'Ajouter un livre';
   $('#btnDelete').style.display = id!=null?'':'none';
@@ -373,8 +418,9 @@ $('#btnAdd').onclick=()=>openForm(null);
 F.addEventListener('submit',e=>{
   if(e.submitter && e.submitter.value!=='ok') return;
   const v={}; FIELDS.forEach(f=>v[f]=F.elements[f].value.trim());
+  LISTS.forEach(f=>v[f]=arr(F.elements[f].value)); if(!v.type){delete v.type; LISTS.forEach(f=>delete v[f]);}
   v.annee = v.annee===''?null:+v.annee; v.pages = v.pages===''?null:+v.pages; v.lu=F.elements.lu.checked;
-  if(editingId!=null){ const b=books.find(x=>x.id===editingId); Object.assign(b,v); index(b); toast('Livre modifié.'); }
+  if(editingId!=null){ const b=books.find(x=>x.id===editingId); if(!v.type){delete b.type; LISTS.forEach(f=>delete b[f]);} Object.assign(b,v); index(b); toast('Livre modifié.'); }
   else { const id=books.reduce((m,b)=>Math.max(m,b.id),0)+1; const b={id,...v}; index(b); books.unshift(b); openId=id; toast('Livre ajouté.'); }
   markDirty();
 });
@@ -428,7 +474,7 @@ $('#btnPublish').onclick=async()=>{
 $('#btnExport').onclick=async()=>{
   if(!window.XLSX){ await new Promise((ok,ko)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';s.onload=ok;s.onerror=ko;document.head.appendChild(s);}); }
   const rows=clean().map(b=>({'':b.lu?'o':'','Titre':b.titre,'Détails':b.details,'Auteurs':b.auteurs,'Publication':b.annee,'Pages':b.pages,
-    'Domaine':b.domaine,'Langue':b.langue,"Maison d'édition":b.editeur,'Format':b.format,'Acheté chez':b.achat,"Date de l'ajout":b.ajout?new Date(b.ajout):''}));
+    'Domaine':b.domaine,'Type':b.type||'','Thèmes':arr(b.theme).join(', '),'Période':arr(b.periode).join(', '),'Lieu':arr(b.lieu).join(', '),'Langue':b.langue,"Maison d'édition":b.editeur,'Format':b.format,'Acheté chez':b.achat,"Date de l'ajout":b.ajout?new Date(b.ajout):''}));
   const ws=XLSX.utils.json_to_sheet(rows,{cellDates:true}); const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Livres');
   XLSX.writeFile(wb,'Bibliotheque.xlsx');
 };

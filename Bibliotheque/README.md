@@ -2,6 +2,14 @@
 
 Liste consultable de mes livres : recherche (titres, nouvelles des recueils, auteurs, éditeurs), tri par colonne, filtres, ajout et modification.
 
+## Classement des ouvrages hors fiction
+
+Les livres hors fiction ont quatre champs supplémentaires dans `livres.json` :
+`type` (Biographie, Histoire, Science…), `theme` (liste : Écrivain, Politique, Seconde Guerre mondiale…),
+`periode` (liste : Antiquité, Moyen Âge, Renaissance, XVIIe siècle… ou Toutes époques) et `lieu` (liste : France, Japon, Monde…).
+Les romans, nouvelles, pièces, contes, poèmes, etc. n'en ont pas.
+Attention : `convertir_excel.py` régénère le fichier depuis l'Excel et **efface** ce classement.
+
 ## Fichiers
 
 - `index.html` : la page.
