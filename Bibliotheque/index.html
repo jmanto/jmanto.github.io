@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bibliothèque</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f6f1e7; --paper:#fffdf8; --ink:#2b2420; --muted:#7a6e63; --line:#e4dccd;
+  --accent:#8a3b2a; --accent-soft:#f3e3dc; --ok:#3e6b48; --warn:#a86a12;
+  --serif:'Fraunces',Georgia,serif; --sans:'Inter',system-ui,sans-serif;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#1c1916; --paper:#26221e; --ink:#ece4d8; --muted:#a3978a; --line:#3a342d;
+  --accent:#e08a6f; --accent-soft:#3a2a24; --ok:#7fb48a; --warn:#e0a84f;}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 var(--sans)}
+header{padding:28px 24px 8px;max-width:1280px;margin:0 auto;display:flex;flex-wrap:wrap;align-items:end;gap:12px 24px}
+h1{font-family:var(--serif);font-weight:700;font-size:34px;margin:0;letter-spacing:-.01em}
+.count{color:var(--muted);font-size:14px;padding-bottom:6px}
+.hdr-actions{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.bar{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+.bar-in{max-width:1280px;margin:0 auto;padding:12px 24px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+input,select,textarea{font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:-1px;border-color:transparent}
+#q{flex:1 1 280px;min-width:200px;font-size:16px;padding:10px 12px}
+select{max-width:200px}
+button{font:inherit;font-weight:500;cursor:pointer;border-radius:8px;border:1px solid var(--line);background:var(--paper);color:var(--ink);padding:8px 12px}
+button:hover{border-color:var(--accent)}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button.ghost{background:none;border-color:transparent;color:var(--muted)}
+button.ghost:hover{color:var(--accent)}
+.pending{background:var(--warn);border-color:var(--warn);color:#fff}
+main{max-width:1280px;margin:0 auto;padding:8px 24px 60px}
+table{width:100%;border-collapse:collapse;background:var(--paper);border:1px solid var(--line);border-radius:10px;border-collapse:separate;border-spacing:0}
+th{position:sticky;top:var(--barh,62px);background:var(--paper);text-align:left;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:600;padding:10px;border-bottom:1px solid var(--line);cursor:pointer;user-select:none;white-space:nowrap}
+th:hover{color:var(--accent)}
+th.sorted{color:var(--accent)}
+th .arr{display:inline-block;width:12px}
+td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+tr.row{cursor:pointer}
+tr.row:hover td{background:var(--accent-soft)}
+tr.open td{background:var(--accent-soft)}
+td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.t{font-family:var(--serif);font-weight:500;font-size:16px}
+.sub{color:var(--muted);font-size:13px;margin-top:2px;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+.unread{display:inline-block;font-size:11px;font-weight:600;color:var(--accent);border:1px solid var(--accent);border-radius:99px;padding:0 6px;margin-left:6px;vertical-align:2px;font-family:var(--sans)}
+.tag{display:inline-block;font-size:12px;background:var(--bg);border:1px solid var(--line);border-radius:99px;padding:1px 8px;margin:0 4px 3px 0;white-space:nowrap}
+.detail td{background:var(--paper);padding:0}
+.detail .box{padding:14px 18px 18px;display:grid;grid-template-columns:minmax(220px,300px) 1fr;gap:16px 28px}
+.detail dl{margin:0;display:grid;align-content:start;grid-template-columns:auto 1fr;gap:4px 12px;font-size:14px}
+.detail dt{color:var(--muted)}
+.detail dd{margin:0}
+.detail h4{margin:0 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.detail ol{margin:0;padding-left:22px;columns:2 300px;column-gap:28px;font-size:14px}
+.detail ol li{break-inside:avoid;margin-bottom:2px}
+mark{background:#f5d76e;color:inherit;border-radius:2px}
+@media (prefers-color-scheme:dark){mark{background:#7a6418}}
+.more{display:block;margin:16px auto}
+.empty{text-align:center;color:var(--muted);padding:40px}
+.edit-only{display:none}
+body.editing .edit-only{display:inline-block}
+@media (max-width:760px){
+  header{padding:18px 14px 6px} .bar-in,main{padding-left:14px;padding-right:14px}
+  .hide-m{display:none} .detail .box{grid-template-columns:1fr}
+  th{top:var(--barh,110px)}
+}
+/* modal */
+dialog{border:none;border-radius:14px;padding:0;background:var(--paper);color:var(--ink);width:min(720px,94vw);box-shadow:0 20px 60px rgba(0,0,0,.3)}
+dialog::backdrop{background:rgba(20,15,10,.45)}
+dialog form{padding:22px}
+dialog h2{font-family:var(--serif);margin:0 0 14px;font-size:22px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px}
+.grid label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
+.grid label.full{grid-column:1/-1}
+.grid label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--ink)}
+.grid input,.grid textarea,.grid select{width:100%}
+.dlg-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:18px;flex-wrap:wrap}
+.dlg-actions .left{margin-right:auto}
+.hint{font-size:13px;color:var(--muted);margin:0 0 12px}
+#toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:50;max-width:90vw}
+#toast.show{opacity:1}
+@media (max-width:560px){.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Bibliothèque</h1>
+  <div class="count" id="count">Chargement…</div>
+  <div class="hdr-actions">
+    <button id="btnPublish" class="pending edit-only" style="display:none"></button>
+    <button id="btnAdd" class="primary edit-only">+ Ajouter un livre</button>
+    <button id="btnExport" class="ghost" title="Télécharger la liste au format Excel">Exporter .xlsx</button>
+    <button id="btnEdit" class="ghost">Mode édition</button>
+    <button id="btnSettings" class="ghost edit-only" title="Connexion à GitHub">⚙︎ GitHub</button>
+  </div>
+</header>
+
+<div class="bar" id="bar"><div class="bar-in">
+  <input id="q" type="search" placeholder="Rechercher un titre, une nouvelle, un auteur, un éditeur…" autocomplete="off">
+  <select id="fDomaine"><option value="">Tous les domaines</option></select>
+  <select id="fLangue"><option value="">Toutes les langues</option></select>
+  <select id="fFormat"><option value="">Tous les formats</option></select>
+  <select id="fLu"><option value="">Lus et non lus</option><option value="1">Lus</option><option value="0">Non lus</option></select>
+  <button id="btnReset" class="ghost">Réinitialiser</button>
+</div></div>
+
+<main>
+  <table>
+    <thead><tr>
+      <th data-k="titre">Titre <span class="arr"></span></th>
+      <th data-k="auteurs">Auteur(s) <span class="arr"></span></th>
+      <th data-k="annee" class="num">Année <span class="arr"></span></th>
+      <th data-k="pages" class="num hide-m">Pages <span class="arr"></span></th>
+      <th data-k="domaine" class="hide-m">Domaine <span class="arr"></span></th>
+      <th data-k="langue" class="hide-m">Langue <span class="arr"></span></th>
+      <th data-k="format" class="hide-m">Format <span class="arr"></span></th>
+      <th data-k="ajout" class="hide-m">Ajouté <span class="arr"></span></th>
+    </tr></thead>
+    <tbody id="tb"></tbody>
+  </table>
+  <button id="btnMore" class="more" style="display:none"></button>
+</main>
+
+<!-- Formulaire livre -->
+<dialog id="dlgBook"><form method="dialog" id="fBook">
+  <h2 id="dlgTitle">Ajouter un livre</h2>
+  <div class="grid">
+    <label class="full">Titre * <input name="titre" required placeholder="ex. : flûtiste invisible, Le"></label>
+    <label class="full">Détails (sous-titre, ou titres des nouvelles séparés par « ; »)<textarea name="details" rows="3"></textarea></label>
+    <label class="full">Auteur(s) (Nom, Prénom — plusieurs séparés par « & ») <input name="auteurs" list="dlAuteurs"></label>
+    <label>Année de publication <input name="annee" type="number" step="1"></label>
+    <label>Pages <input name="pages" type="number" min="0" step="1"></label>
+    <label>Domaine <input name="domaine" list="dlDomaine"></label>
+    <label>Langue <input name="langue" list="dlLangue"></label>
+    <label>Maison d'édition <input name="editeur" list="dlEditeur"></label>
+    <label>Format <input name="format" list="dlFormat"></label>
+    <label>Acheté chez <input name="achat" list="dlAchat"></label>
+    <label>Date de l'ajout <input name="ajout" type="date"></label>
+    <label class="chk full"><input name="lu" type="checkbox" style="width:auto"> Lu</label>
+  </div>
+  <div class="dlg-actions">
+    <button type="button" id="btnDelete" class="ghost left" style="color:var(--accent)">Supprimer ce livre</button>
+    <button type="button" value="cancel" onclick="dlgBook.close()">Annuler</button>
+    <button type="submit" class="primary" value="ok">Enregistrer</button>
+  </div>
+</form></dialog>
+
+<!-- Réglages GitHub -->
+<dialog id="dlgSettings"><form method="dialog" id="fSettings">
+  <h2>Connexion à GitHub</h2>
+  <p class="hint">Pour que vos ajouts et modifications soient enregistrés dans le dépôt, la page a besoin d'un jeton d'accès GitHub (« fine-grained token ») limité à ce dépôt, avec la permission <b>Contents : Read and write</b>. Le jeton est conservé uniquement dans ce navigateur ; il n'est jamais écrit dans le dépôt.</p>
+  <div class="grid">
+    <label>Propriétaire (votre nom d'utilisateur) <input name="owner" placeholder="ex. : jdupont"></label>
+    <label>Dépôt <input name="repo" placeholder="ex. : bibliotheque"></label>
+    <label>Branche <input name="branch" placeholder="main"></label>
+    <label>Fichier de données <input name="path" placeholder="livres.json"></label>
+    <label class="full">Jeton d'accès <input name="token" type="password" autocomplete="off" placeholder="github_pat_…"></label>
+  </div>
+  <div class="dlg-actions">
+    <button type="button" id="btnForget" class="ghost left">Oublier le jeton</button>
+    <button type="button" onclick="dlgSettings.close()">Annuler</button>
+    <button type="submit" class="primary">Enregistrer</button>
+  </div>
+</form></dialog>
+
+<datalist id="dlAuteurs"></datalist><datalist id="dlDomaine"></datalist><datalist id="dlLangue"></datalist>
+<datalist id="dlEditeur"></datalist><datalist id="dlFormat"></datalist><datalist id="dlAchat"></datalist>
+<div id="toast"></div>
+
+<script>
+/* ---------- état ---------- */
+const DATA_URL = 'livres.json';
+const LS_PENDING = 'biblio.pending', LS_CFG = 'biblio.github';
+let books = [], view = [], shown = 200, openId = null;
+let sortKey = 'ajout', sortDir = -1;
+let dirty = false;
+const $ = s => document.querySelector(s);
+
+/* ---------- utilitaires ---------- */
+const norm = s => (s||'').toString().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+const esc = s => (s??'').toString().replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const ARTICLES = new Set(['the','a','an','le','la','les',"l'","l’",'un','une','des','der','die','das','ein','eine','il','lo','gli','el','los','las']);
+function natTitle(t){               // « flûtiste invisible, Le » -> « Le flûtiste invisible »
+  t=(t||'').trim(); const i=t.lastIndexOf(', ');
+  if(i<0) return t;
+  const art=t.slice(i+2);
+  if(!ARTICLES.has(art.toLowerCase())) return t;
+  const rest=t.slice(0,i);
+  return /['’]$/.test(art) ? art+rest : art+' '+rest;
+}
+function natAuthor(a){              // « Labro, Philippe » -> « Philippe Labro »
+  return (a||'').split(/\s*&\s*/).filter(Boolean).map(x=>{
+    const p=x.split(/,\s*/); return p.length===2 ? p[1]+' '+p[0] : x;}).join(', ');
+}
+const fmtYear = y => y==null||y==='' ? '' : (y<0 ? (-y)+' av. J.-C.' : y);
+const fmtDate = d => { if(!d) return ''; const [y,m,j]=d.split('-'); return j?`${j}.${m}.${y}`:d; };
+const tags = d => (d||'').split(/\s*[,;]\s*/).filter(Boolean);
+const stories = d => (d||'').split(/\s*;\s*/).map(s=>s.trim()).filter(Boolean);
+function toast(msg,ms=2600){const t=$('#toast');t.textContent=msg;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),ms);}
+function highlight(text, terms){
+  let h=esc(text); if(!terms.length) return h;
+  // surlignage insensible aux accents : on travaille sur la version normalisée
+  const n=norm(text), marks=[];
+  terms.forEach(t=>{let i=0;while((i=n.indexOf(t,i))>=0){marks.push([i,i+t.length]);i+=t.length;}});
+  if(!marks.length) return h;
+  marks.sort((a,b)=>a[0]-b[0]);
+  let out='',pos=0;
+  for(const [s,e] of marks){ if(s<pos) continue; out+=esc(text.slice(pos,s))+'<mark>'+esc(text.slice(s,e))+'</mark>'; pos=e; }
+  return out+esc(text.slice(pos));
+}
+function index(b){
+  b._t=natTitle(b.titre); b._a=natAuthor(b.auteurs);
+  b._s=norm([b.titre,b._t,b.details,b.auteurs,b._a,b.editeur,b.domaine,b.annee].join(' | '));
+}
+
+/* ---------- chargement ---------- */
+function cfg(){ try{return JSON.parse(localStorage.getItem(LS_CFG))||{};}catch{return {};} }
+async function load(){
+  let list=null;
+  const c=cfg();
+  // Si GitHub est configuré, on lit directement la dernière version du dépôt (évite le délai de GitHub Pages)
+  if(c.token && c.owner && c.repo){
+    try{
+      const r=await fetch(`https://api.github.com/repos/${c.owner}/${c.repo}/contents/${c.path||DATA_URL}?ref=${c.branch||'main'}`,
+        {headers:{Authorization:'Bearer '+c.token,Accept:'application/vnd.github.raw+json'},cache:'no-store'});
+      if(r.ok) list=await r.json();
+    }catch(e){}
+  }
+  if(!list){
+    if(window.EMBEDDED_BOOKS) list=window.EMBEDDED_BOOKS;
+    else { const r=await fetch(DATA_URL+'?v='+Date.now()); list=await r.json(); }
+  }
+  // modifications locales non publiées ?
+  const p=localStorage.getItem(LS_PENDING);
+  if(p){ try{ list=JSON.parse(p); dirty=true; }catch{} }
+  books=list; books.forEach(index);
+  buildFilters(); apply(); updatePublish();
+}
+
+/* ---------- filtres ---------- */
+function fillSelect(sel, values, label){
+  const cur=sel.value; const counts={};
+  values.forEach(v=>{ if(v) counts[v]=(counts[v]||0)+1; });
+  const opts=Object.entries(counts).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'fr'));
+  sel.innerHTML=`<option value="">${label}</option>`+opts.map(([v,n])=>`<option value="${esc(v)}">${esc(v)} (${n})</option>`).join('');
+  sel.value=cur;
+}
+function fillDatalist(id, values){
+  const u=[...new Set(values.filter(Boolean))].sort((a,b)=>a.localeCompare(b,'fr'));
+  $(id).innerHTML=u.map(v=>`<option value="${esc(v)}">`).join('');
+}
+function buildFilters(){
+  fillSelect($('#fDomaine'), books.flatMap(b=>tags(b.domaine)), 'Tous les domaines');
+  fillSelect($('#fLangue'), books.map(b=>b.langue), 'Toutes les langues');
+  fillSelect($('#fFormat'), books.map(b=>b.format), 'Tous les formats');
+  fillDatalist('#dlAuteurs', books.flatMap(b=>(b.auteurs||'').split(/\s*&\s*/)));
+  fillDatalist('#dlDomaine', books.map(b=>b.domaine));
+  fillDatalist('#dlLangue', books.map(b=>b.langue));
+  fillDatalist('#dlEditeur', books.map(b=>b.editeur));
+  fillDatalist('#dlFormat', books.map(b=>b.format));
+  fillDatalist('#dlAchat', books.map(b=>b.achat));
+}
+
+/* ---------- filtrage / tri ---------- */
+let terms=[];
+function apply(resetPage=true){
+  terms=norm($('#q').value).split(/\s+/).filter(Boolean);
+  const fd=$('#fDomaine').value, fl=$('#fLangue').value, ff=$('#fFormat').value, fu=$('#fLu').value;
+  view=books.filter(b=>
+    (!fd || tags(b.domaine).includes(fd)) && (!fl || b.langue===fl) && (!ff || b.format===ff) &&
+    (fu==='' || (fu==='1')===!!b.lu) && terms.every(t=>b._s.includes(t)));
+  const k=sortKey, d=sortDir;
+  const key = b => k==='titre' ? b.titre : k==='auteurs' ? b.auteurs : b[k];
+  view.sort((a,b)=>{
+    let x=key(a), y=key(b);
+    const ex=x==null||x==='', ey=y==null||y==='';
+    if(ex||ey) return ex===ey?0:ex?1:-1;            // les vides toujours en fin
+    if(typeof x==='number'&&typeof y==='number') return (x-y)*d;
+    return x.toString().localeCompare(y.toString(),'fr',{sensitivity:'base'})*d;
+  });
+  if(resetPage) shown=200;
+  render();
+}
+function render(){
+  const tb=$('#tb'); const rows=[];
+  for(const b of view.slice(0,shown)){
+    const det=b.details?`<div class="sub">${highlight(b.details,terms)}</div>`:'';
+    rows.push(`<tr class="row${openId===b.id?' open':''}" data-id="${b.id}">
+      <td><span class="t">${highlight(b._t,terms)}</span>${b.lu?'':'<span class="unread">non lu</span>'}${det}</td>
+      <td>${highlight(b._a,terms)}</td>
+      <td class="num">${fmtYear(b.annee)}</td>
+      <td class="num hide-m">${b.pages??''}</td>
+      <td class="hide-m">${tags(b.domaine).map(t=>`<span class="tag">${esc(t)}</span>`).join('')}</td>
+      <td class="hide-m">${esc(b.langue)}</td>
+      <td class="hide-m">${esc(b.format)}</td>
+      <td class="hide-m num">${fmtDate(b.ajout)}</td></tr>`);
+    if(openId===b.id) rows.push(detailRow(b));
+  }
+  tb.innerHTML=rows.join('') || `<tr><td colspan="8" class="empty">Aucun livre ne correspond à la recherche.</td></tr>`;
+  const n=view.length, tot=books.length, pages=view.reduce((s,b)=>s+(+b.pages||0),0);
+  $('#count').textContent = (n===tot?`${tot} livres`:`${n} sur ${tot} livres`)+` · ${pages.toLocaleString('fr-CH')} pages`;
+  const m=$('#btnMore'); if(n>shown){m.style.display='block';m.textContent=`Afficher plus (${n-shown} restants)`;} else m.style.display='none';
+  document.querySelectorAll('th').forEach(th=>{
+    const on=th.dataset.k===sortKey; th.classList.toggle('sorted',on);
+    th.querySelector('.arr').textContent=on?(sortDir>0?'▲':'▼'):'';
+  });
+}
+function detailRow(b){
+  const st=stories(b.details);
+  const det = !b.details ? '' : st.length>2
+    ? `<div><h4>Contenu (${st.length})</h4><ol>${st.map(s=>`<li>${highlight(s,terms)}</li>`).join('')}</ol></div>`
+    : `<div><h4>Détails</h4><div>${highlight(b.details,terms)}</div></div>`;
+  return `<tr class="detail"><td colspan="8"><div class="box">
+    <dl>
+      <dt>Titre</dt><dd>${esc(b.titre)}</dd>
+      <dt>Auteur(s)</dt><dd>${esc(b.auteurs)}</dd>
+      <dt>Publication</dt><dd>${fmtYear(b.annee)}</dd>
+      <dt>Pages</dt><dd>${b.pages??''}</dd>
+      <dt>Domaine</dt><dd>${esc(b.domaine)}</dd>
+      <dt>Langue</dt><dd>${esc(b.langue)}</dd>
+      <dt>Éditeur</dt><dd>${esc(b.editeur)}</dd>
+      <dt>Format</dt><dd>${esc(b.format)}</dd>
+      <dt>Acheté chez</dt><dd>${esc(b.achat)}</dd>
+      <dt>Ajouté le</dt><dd>${fmtDate(b.ajout)}</dd>
+      <dt>Lu</dt><dd>${b.lu?'Oui':'Non'}</dd>
+    </dl>
+    <div>${det||'<span style="color:var(--muted)">Pas de détails.</span>'}
+      <div style="margin-top:12px"><button class="edit-only" onclick="openForm(${b.id})">Modifier</button></div></div>
+  </div></td></tr>`;
+}
+
+/* ---------- interactions ---------- */
+let qh; $('#q').addEventListener('input',()=>{clearTimeout(qh);qh=setTimeout(apply,120);});
+['#fDomaine','#fLangue','#fFormat','#fLu'].forEach(s=>$(s).addEventListener('change',()=>apply()));
+$('#btnReset').onclick=()=>{$('#q').value='';['#fDomaine','#fLangue','#fFormat','#fLu'].forEach(s=>$(s).value='');apply();};
+$('#btnMore').onclick=()=>{shown+=300;render();};
+document.querySelectorAll('th').forEach(th=>th.onclick=()=>{
+  const k=th.dataset.k;
+  if(sortKey===k) sortDir=-sortDir; else {sortKey=k; sortDir=(k==='ajout'||k==='pages')?-1:1;}
+  apply(false);
+});
+$('#tb').addEventListener('click',e=>{
+  if(e.target.closest('button')) return;
+  const tr=e.target.closest('tr.row'); if(!tr) return;
+  const id=+tr.dataset.id; openId = openId===id?null:id; render();
+});
+$('#btnEdit').onclick=()=>{
+  document.body.classList.toggle('editing');
+  $('#btnEdit').textContent=document.body.classList.contains('editing')?'Quitter l\'édition':'Mode édition';
+  updatePublish();
+};
+function setBarH(){document.documentElement.style.setProperty('--barh',$('#bar').offsetHeight+'px');}
+addEventListener('resize',setBarH); setBarH();
+
+/* ---------- formulaire ---------- */
+let editingId=null;
+const F=$('#fBook');
+const FIELDS=['titre','details','auteurs','annee','pages','domaine','langue','editeur','format','achat','ajout'];
+function openForm(id){
+  editingId=id??null;
+  const b = id!=null ? books.find(x=>x.id===id) : {ajout:new Date().toISOString().slice(0,10), lu:false};
+  FIELDS.forEach(f=>F.elements[f].value=b[f]??'');
+  F.elements.lu.checked=!!b.lu;
+  $('#dlgTitle').textContent = id!=null?'Modifier le livre':'Ajouter un livre';
+  $('#btnDelete').style.display = id!=null?'':'none';
+  dlgBook.showModal(); F.elements.titre.focus();
+}
+window.openForm=openForm;
+$('#btnAdd').onclick=()=>openForm(null);
+F.addEventListener('submit',e=>{
+  if(e.submitter && e.submitter.value!=='ok') return;
+  const v={}; FIELDS.forEach(f=>v[f]=F.elements[f].value.trim());
+  v.annee = v.annee===''?null:+v.annee; v.pages = v.pages===''?null:+v.pages; v.lu=F.elements.lu.checked;
+  if(editingId!=null){ const b=books.find(x=>x.id===editingId); Object.assign(b,v); index(b); toast('Livre modifié.'); }
+  else { const id=books.reduce((m,b)=>Math.max(m,b.id),0)+1; const b={id,...v}; index(b); books.unshift(b); openId=id; toast('Livre ajouté.'); }
+  markDirty();
+});
+$('#btnDelete').onclick=()=>{
+  const b=books.find(x=>x.id===editingId); if(!b) return;
+  if(!confirm(`Supprimer « ${b._t} » de la liste ?`)) return;
+  books=books.filter(x=>x.id!==editingId); dlgBook.close(); openId=null; toast('Livre supprimé.'); markDirty();
+};
+function clean(){ return books.map(({_t,_a,_s,...b})=>b); }
+function markDirty(){
+  dirty=true; localStorage.setItem(LS_PENDING, JSON.stringify(clean()));
+  buildFilters(); apply(false); updatePublish();
+}
+function updatePublish(){
+  const p=$('#btnPublish');
+  p.style.display = dirty && document.body.classList.contains('editing') ? 'inline-block':'none';
+  p.textContent = cfg().token ? 'Publier sur GitHub' : 'Modifications non publiées';
+}
+
+/* ---------- GitHub ---------- */
+const S=$('#fSettings');
+$('#btnSettings').onclick=()=>{const c=cfg(); ['owner','repo','branch','path','token'].forEach(f=>S.elements[f].value=c[f]||''); dlgSettings.showModal();};
+S.addEventListener('submit',()=>{
+  const c={}; ['owner','repo','branch','path','token'].forEach(f=>c[f]=S.elements[f].value.trim());
+  c.branch=c.branch||'main'; c.path=c.path||DATA_URL;
+  localStorage.setItem(LS_CFG, JSON.stringify(c)); updatePublish(); toast('Réglages enregistrés.');
+});
+$('#btnForget').onclick=()=>{const c=cfg(); delete c.token; localStorage.setItem(LS_CFG,JSON.stringify(c)); S.elements.token.value=''; updatePublish(); toast('Jeton supprimé de ce navigateur.');};
+function b64(str){ const bytes=new TextEncoder().encode(str); let bin=''; for(let i=0;i<bytes.length;i+=0x8000) bin+=String.fromCharCode.apply(null,bytes.subarray(i,i+0x8000)); return btoa(bin); }
+function serialize(list){ return '[\n'+list.map(b=>JSON.stringify(b)).join(',\n')+'\n]\n'; }
+$('#btnPublish').onclick=async()=>{
+  const c=cfg();
+  if(!c.token||!c.owner||!c.repo){ toast('Configurez d\'abord la connexion GitHub (⚙︎ GitHub).'); $('#btnSettings').click(); return; }
+  const p=$('#btnPublish'); p.disabled=true; p.textContent='Publication…';
+  const url=`https://api.github.com/repos/${c.owner}/${c.repo}/contents/${c.path}`;
+  const H={Authorization:'Bearer '+c.token,Accept:'application/vnd.github+json'};
+  try{
+    const meta=await fetch(`${url}?ref=${c.branch}`,{headers:H,cache:'no-store'});
+    if(!meta.ok) throw new Error('lecture du fichier : '+meta.status+' '+(await meta.json()).message);
+    const {sha}=await meta.json();
+    const r=await fetch(url,{method:'PUT',headers:H,body:JSON.stringify({
+      message:'Mise à jour de la bibliothèque ('+new Date().toLocaleString('fr-CH')+')',
+      content:b64(serialize(clean())), sha, branch:c.branch})});
+    if(!r.ok) throw new Error(r.status+' '+(await r.json()).message);
+    dirty=false; localStorage.removeItem(LS_PENDING); toast('Publié. Le site sera à jour d\'ici une minute environ.',4000);
+  }catch(e){ toast('Échec de la publication : '+e.message,6000); }
+  p.disabled=false; updatePublish();
+};
+
+/* ---------- export Excel ---------- */
+$('#btnExport').onclick=async()=>{
+  if(!window.XLSX){ await new Promise((ok,ko)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';s.onload=ok;s.onerror=ko;document.head.appendChild(s);}); }
+  const rows=clean().map(b=>({'':b.lu?'o':'','Titre':b.titre,'Détails':b.details,'Auteurs':b.auteurs,'Publication':b.annee,'Pages':b.pages,
+    'Domaine':b.domaine,'Langue':b.langue,"Maison d'édition":b.editeur,'Format':b.format,'Acheté chez':b.achat,"Date de l'ajout":b.ajout?new Date(b.ajout):''}));
+  const ws=XLSX.utils.json_to_sheet(rows,{cellDates:true}); const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Livres');
+  XLSX.writeFile(wb,'Bibliotheque.xlsx');
+};
+
+load().catch(e=>{$('#count').textContent='Impossible de charger la liste ('+e.message+').';});
+</script>
+</body>
+</html>
